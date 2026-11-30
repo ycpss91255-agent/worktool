@@ -913,6 +913,20 @@ SH
     chmod +x "${stub}/agy"
 }
 
+@test "research-verify (node): any repoDir spelling yields a normalized scratch for agy and codex (#1098)" {
+    local dir
+    while IFS= read -r dir; do
+        run _rv_run "$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:7,question:"q"}')" "$(_rv_ok_replies)"
+        assert_success
+        run jq -cr '[(.calls[] | select(.role | test("^(agy|codex-verify):")) | .prompt | [
+            contains("cd '\''/a/b/worktree/.scratch/research-7-0123456789abcdef'\''"),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)])]' <<<"${output}"
+        assert_output '[[true,true],[true,true]]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${RESEARCH}"
+    assert_success
+}
+
 @test "research-verify resolves a fresh model before each agy research call" {
     local dir="${BATS_TEST_TMPDIR}/repo" json cmd
     local newest_list="${BATS_TEST_TMPDIR}/models"
