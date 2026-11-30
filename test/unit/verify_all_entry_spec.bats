@@ -59,3 +59,13 @@ EOF
     assert_output --partial 'verify-all.sh: cannot resolve the common Git directory of'
     assert [ ! -e "${FAKE_DOCKER_ARGS}" ]
 }
+
+@test "just test verify-all parses all options before help and rejects unknown options" {
+    run just -f "${REPO_ROOT}/justfile" test verify-all --help --invalid
+    assert_failure 2
+    assert_output --partial "verify-all.sh: unknown option '--invalid' (see --help)"
+    run just -f "${REPO_ROOT}/justfile" test verify-all --help
+    assert_success
+    assert_output --partial 'Usage: just test verify-all'
+    assert [ ! -e "${FAKE_DOCKER_ARGS}" ]
+}
