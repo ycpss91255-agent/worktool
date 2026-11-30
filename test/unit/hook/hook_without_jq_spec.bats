@@ -33,3 +33,67 @@ setup() {
     assert_failure 2
     assert_output --partial 'jq'
 }
+
+# Every hook below reads its payload with jq. With jq absent each must block
+# (exit 2) and name jq on stderr; none may exit 0 or fail with a bare
+# "command not found".
+_assert_closed() {
+    assert_failure 2
+    assert_output --partial 'jq'
+    refute_output --partial 'command not found'
+}
+
+@test "milestone ready evidence: a readiness comment is blocked without jq" {
+    run_hook_nojq enforce_milestone_ready_evidence \
+        "$(hook_json "gh pr comment 7 --repo ycpss91255/worktool --body-file ${BODY}")"
+    _assert_closed
+}
+
+@test "no attribution: a Co-Authored-By commit is blocked without jq" {
+    run_hook_nojq enforce_no_attribution \
+        "$(hook_json "git commit -m 'fix' -m 'Co-Authored-By: Someone <a@b.c>'")"
+    _assert_closed
+}
+
+@test "no local paths: a body naming a host path is blocked without jq" {
+    run_hook_nojq enforce_no_local_paths \
+        "$(hook_json "gh issue create --title t --body 'see /home/someone/x'")"
+    _assert_closed
+}
+
+@test "issue milestone: gh issue create without milestone intent is blocked without jq" {
+    run_hook_nojq enforce_issue_milestone \
+        "$(hook_json "gh issue create --title t --body-file ${BODY}")"
+    _assert_closed
+}
+
+@test "gh body file: an inline gh issue create body is blocked without jq" {
+    run_hook_nojq enforce_gh_body_file \
+        "$(hook_json "gh issue create --title t --body 'inline text'")"
+    _assert_closed
+}
+
+@test "shellcheck disable approval: a Write adding a disable is blocked without jq" {
+    run_hook_nojq enforce_shellcheck_disable_approval \
+        "$(jq -n --arg c "$(disable_line SC2034)" \
+            '{tool_name:"Write", tool_input:{file_path:"/x/a.sh", content:$c}}')"
+    _assert_closed
+}
+
+@test "codex apply_patch: a patch is blocked without jq" {
+    run_hook_nojq codex_apply_patch \
+        "$(jq -n '{tool_name:"apply_patch", tool_input:{command:"*** Begin Patch\n*** End Patch\n"}}')"
+    _assert_closed
+}
+
+@test "main session coordinates only: an edit payload is blocked without jq" {
+    run_hook_nojq enforce_main_session_coordinates_only \
+        "$(jq -n '{tool_name:"Write", tool_input:{file_path:"/x/a.sh", content:"x"}}')"
+    _assert_closed
+}
+
+@test "reply language: an English final reply is blocked without jq" {
+    run_hook_nojq enforce_reply_language \
+        "$(jq -n '{last_assistant_message:"This is a long English reply that should have been written in Chinese instead."}')"
+    _assert_closed
+}
