@@ -353,6 +353,8 @@ case " \$* " in
     *" issue view "*" --json body "*)
         [ -e "${BATS_TEST_TMPDIR}/gh.fail" ] && exit 1
         cat "${BATS_TEST_TMPDIR}/body.md" ;;
+    *" pr view "*" --json body,headRefOid,baseRefOid "*)
+        printf '%s\n' '{"body":"fixture","headRefOid":"abc","baseRefOid":"def"}' ;;
     *" pr view "*) echo abc ;;
 esac
 exit 0
@@ -2072,7 +2074,7 @@ _rv_assert_fails_closed() {
     run _pl_run '{"mode":"light","codex":"off"}'
     assert_success
     run jq -cr '[.error, [.calls[].role], ([.calls[].prompt | contains("codex exec")] | any)]' <<<"${output}"
-    assert_output '[null,["prepare:b","implement:#283","review:#283:light","gates:Light","publish:#283","locate:b","stage-check:Implement:#7","ci:#7"],false]'
+    assert_output '[null,["prepare:b","implement:#283","review:#283:light","gates:Light","publish:#283","locate:b","stage-check:Implement:#7","auto-body:#7:pending","ci:#7","auto-body:#7:green"],false]'
 }
 
 @test "milestone-fanout (node): forwards light mode to each child (#310)" {
@@ -4895,6 +4897,143 @@ Reason: 僅修正文句，沒有行為變更。'; do
             .result.blockingLeft == [] and .result.limitations == ["environment risk"] and
             .result.suggestions == ["optional cleanup"] and
             ([.calls[] | select(.role | startswith("fix:"))] | length) == 0' <<<"${json}"
+        assert_success
+    done
+}
+
+_pl_auto_gh() {
+    local root="$1"
+    cat > "$root/bin/gh" <<'SH'
+#!/bin/sh
+set -eu
+case "$1 $2" in
+    "pr view")
+        if [ "${*#*--jq}" != "$*" ]; then
+            case "${AUTO_HEAD_CHANGE:-}" in
+                before) printf '%s\n' def ;;
+                after) if [ -e "$AUTO_ROOT/watched" ]; then printf '%s\n' def; else printf '%s\n' abc; fi ;;
+                unreadable) exit 1 ;;
+                *) jq -r .headRefOid "$AUTO_ROOT/pr.json" ;;
+            esac
+        else
+            cat "$AUTO_ROOT/pr.json"
+        fi ;;
+    "pr edit")
+        while [ "$1" != --body-file ]; do shift; done
+        cp "$2" "$AUTO_ROOT/body"
+        jq --rawfile body "$2" '.body=$body' "$AUTO_ROOT/pr.json" > "$AUTO_ROOT/next.json"
+        mv "$AUTO_ROOT/next.json" "$AUTO_ROOT/pr.json"
+        ;;
+    "pr checks") exit 0 ;;
+    "run list")
+        if [ "${*#*--created}" != "$*" ]; then
+            printf '%s\n' '[{"databaseId":2,"createdAt":"2099-01-01T00:00:00Z","headSha":"abc","event":"pull_request"}]'
+        elif [ "${AUTO_DELAYED_OLD:-0}" = 1 ] && [ -e "$AUTO_ROOT/second-log" ]; then
+            printf '%s\n' '[{"databaseId":2}]'
+        else
+            printf '%s\n' '[{"databaseId":1,"createdAt":"2020-01-01T00:00:00Z","headSha":"abc","event":"pull_request"}]'
+        fi ;;
+    "run watch")
+        printf '%s\n' "$3" >> "$AUTO_ROOT/watched"
+        [ "${AUTO_FINAL_RED:-0}" != 1 ] ;;
+    *) exit 1 ;;
+esac
+SH
+}
+
+_pl_auto_git() {
+    local root="$1"
+    if [[ "${AUTO_REAL_GIT:-0}" != 1 ]]; then
+    cat > "$root/bin/git" <<'SH'
+#!/bin/sh
+set -eu
+case "$1" in
+    fetch) exit 0 ;;
+    log)
+        if [ -e "$AUTO_ROOT/first-log" ]; then touch "$AUTO_ROOT/second-log"; fi
+        touch "$AUTO_ROOT/first-log"
+        cat "$AUTO_ROOT/commits" ;;
+    *) exit 1 ;;
+esac
+SH
+    chmod +x "$root/bin/git"
+    fi
+}
+
+_pl_auto_job() {
+    local root="$1"
+    cat > "$root/bin/just" <<'SH'
+#!/bin/sh
+set -eu
+[ "$1" = job ]
+case "$2" in
+    start)
+        printf '%s\n' "$3" >> "$AUTO_ROOT/jobs"
+        shift 4
+        rc=0
+        "$@" > "$AUTO_ROOT/job-output" 2>/dev/null || rc=$?
+        printf '%s\n' "$rc" > "$AUTO_ROOT/job-rc" ;;
+    wait)
+        cat "$AUTO_ROOT/job-output"
+        exit "$(cat "$AUTO_ROOT/job-rc")" ;;
+    *) exit 1 ;;
+esac
+SH
+}
+
+_pl_auto_body() {
+    local root="$BATS_TEST_TMPDIR/auto" mode="${1:-full}"
+    mkdir -p "$root/bin" "$root/src" "$root/worktree/n"
+    _pl_auto_gh "$root"
+    _pl_auto_git "$root"
+    _pl_auto_job "$root"
+    # Fail immediately when a scenario deliberately exposes no fresh run.
+    if [[ "${AUTO_DELAYED_OLD:-0}" == 1 ]]; then
+        printf '#!/bin/sh\nexit 1\n' > "$root/bin/sleep"
+        chmod +x "$root/bin/sleep"
+    fi
+    chmod +x "$root/bin/gh" "$root/bin/just"
+    AUTO_ROOT="$root" PATH="$root/bin:$PATH" run _pl_run \
+        "$(jq -cn --arg dir "$root/src" --arg mode "$mode" '{repoDir:$dir,mode:$mode}')" \
+        '{"defects":[],"limitations":[],"suggestions":[],"answer":"ok"}' \
+        '{"evidence":"[{\"source\":\"body\",\"body\":\"## RED exemption\\nReason: fixture\"}]"}' exec-auto-body
+    assert_success
+}
+
+@test "pr-loop regenerates the machine head and full commit list after a push (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto" head base subject
+    mkdir -p "$root/worktree/n"
+    git init -q --bare "$root/remote.git"
+    git init -q "$root/worktree/n"
+    git -C "$root/worktree/n" config user.name Fixture
+    git -C "$root/worktree/n" config user.email '1+fixture@users.noreply.github.com'
+    git -C "$root/worktree/n" remote add origin "$root/remote.git"
+    printf 'base\n' > "$root/worktree/n/file"
+    git -C "$root/worktree/n" add file
+    git -C "$root/worktree/n" commit -qm base
+    base="$(git -C "$root/worktree/n" rev-parse HEAD)"
+    for subject in first second; do
+        printf '%s\n' "$subject" >> "$root/worktree/n/file"
+        git -C "$root/worktree/n" commit -qam "$subject commit"
+        git -C "$root/worktree/n" push -q origin HEAD:refs/heads/b
+        head="$(git -C "$root/worktree/n" rev-parse HEAD)"
+        if [[ "$subject" == first ]]; then
+            jq -n --arg head "$head" --arg base "$base" '{body:
+                "[codex]\r\nHuman  \r\n<!-- pr-loop:auto:start -->\nstale\n<!-- pr-loop:auto:end -->\r\nTail  \n",
+                headRefOid:$head,baseRefOid:$base}' > "$root/pr.json"
+        else
+            jq --arg head "$head" '.headRefOid=$head' "$root/pr.json" > "$root/next.json"
+            mv "$root/next.json" "$root/pr.json"
+        fi
+        AUTO_REAL_GIT=1 _pl_auto_body
+        run cat "$root/body"
+        assert_success
+        assert_output --partial "head: $head"
+        assert_output --partial 'first commit'
+        assert_output --partial "- ${head:0:7} $subject commit"
+        assert_output --partial 'CI: green'
+        run jq -e '.body | startswith("[codex]\r\nHuman  \r\n<!-- pr-loop:auto:start -->") and
+            endswith("<!-- pr-loop:auto:end -->\r\nTail  \n")' "$root/pr.json"
         assert_success
     done
 }
