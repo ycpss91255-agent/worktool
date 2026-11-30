@@ -617,14 +617,12 @@ _51_write_body() {
         || { guard_fail "closing the comment body failed"; return 1; }
 }
 
-# Publish this run's three lines, then verify THAT comment by id. An old
-# comment that looks the same must not be able to answer for this run, so the
-# body carries a per-run id and all three lines are required verbatim.
-_51_publish() {
-    local _tag="$1" _run_id="$2" _url _cid _posted
-    _51_write_body "${_tag}" "${_run_id}" || return 1
+# Post body file $1 to #ISSUE, then re-read THAT comment by id into $2 and
+# print the id. 5.1 and 5.4 share it; each judges the re-read JSON itself.
+_comment_post_readback() {
+    local _body="$1" _json="$2" _url _cid
     _url="$(guard_timed "${TIMEOUT_SHORT}" gh issue comment "${ISSUE}" --repo "${REPO}" \
-        --body-file "${_51_W}/body.md")" || { guard_fail "gh issue comment failed"; return 1; }
+        --body-file "${_body}")" || { guard_fail "gh issue comment failed"; return 1; }
     _cid="${_url##*-}"
     case "${_cid}" in
         '' | *[!0-9]*)
@@ -633,7 +631,17 @@ _51_publish() {
             ;;
     esac
     guard_timed "${TIMEOUT_SHORT}" gh api "repos/${REPO}/issues/comments/${_cid}" \
-        >"${_51_W}/posted.json" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
+        >"${_json}" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
+    printf '%s\n' "${_cid}"
+}
+
+# Publish this run's three lines, then verify THAT comment by id. An old
+# comment that looks the same must not be able to answer for this run, so the
+# body carries a per-run id and all three lines are required verbatim.
+_51_publish() {
+    local _tag="$1" _run_id="$2" _cid _posted
+    _51_write_body "${_tag}" "${_run_id}" || return 1
+    _cid="$(_comment_post_readback "${_51_W}/body.md" "${_51_W}/posted.json")" || return 1
     # jq's status is checked separately from its answer: a jq that died
     # half-way must not be read as "posted=0", or as anything else.
     _posted="$(jq -r --arg rid "${_run_id}" --arg tag "${_tag}" --arg iss "${ISSUE}" \

@@ -349,6 +349,20 @@ _54_require_tools() {
     guard_require setsid env bash distrobox just gh grep cmp mktemp mkdir rm mkfifo
 }
 
+# Persist this run's matrix as one issue comment and re-read it by id
+# through 5.1's helper, so the cells outlive the deleted evidence directory.
+_54_publish() {
+    local tag='M3 5.4 interrupt matrix' stamp host run_id fence='```'
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)" || { guard_fail 'date failed'; return 1; }
+    host="$(uname -sm)" || { guard_fail 'uname failed'; return 1; }
+    run_id="m3-54-${stamp}-$$"
+    [[ -z "${COMMENT_TAG}" ]] || tag="${COMMENT_TAG} ${tag}"
+    printf '%s (%s, run %s)\n\n%stext\nrun=%s\n%s' "${tag}" "${host}" "${run_id}" \
+        "${fence}" "${run_id}" "${fence}" >"${_54_W}/record.md" \
+        || { guard_fail 'writing the matrix record failed'; return 1; }
+    _comment_post_readback "${_54_W}/record.md" "${_54_W}/record.json" >/dev/null
+}
+
 item_54() {
     _54_KEEP_EVIDENCE=0
     _54_require_tools || return $?
@@ -369,6 +383,9 @@ item_54() {
             esac
         done
     done
+    if [[ "${rc}" -ne 1 ]]; then
+        _54_publish || rc=1
+    fi
     if [[ "${rc}" -ne 1 ]]; then
         _cleanup_pop_run || return 1
         if [[ "${rc}" -eq 0 ]]; then
