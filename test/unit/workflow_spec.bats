@@ -5804,6 +5804,20 @@ test unit test/unit/pending.bats'
     done
 }
 
+@test "pr-loop collects final body CI through bounded jobs and registered hooks (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto" json
+    mkdir -p "$root"
+    jq -n '{body:"[codex] Human text",headRefOid:"abc",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 first commit\n' > "$root/commits"
+    HANDOVER_REAL_HOOKS=1 AUTO_REAL_CI=1 _pl_auto_body
+    json="$output"
+    run cat "$root/jobs"
+    assert_success
+    assert_output --partial 'ci-final-'
+    run jq -e '.result.ciState == "green" and .result.blockingLeft == []' <<<"$json"
+    assert_success
+}
+
 @test "pr-loop excludes CI runs appearing during final body generation (#681)" {
     local root="$BATS_TEST_TMPDIR/auto" json
     mkdir -p "$root"
