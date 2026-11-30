@@ -1131,16 +1131,27 @@ STUB
     local _first _rid _expected="${STATE}/expected-body"
     IFS= read -r _first <"${STATE}/last-comment-body"
     _rid="${_first##*, run }"
-    _rid="${_rid%)}"
+    _rid="${_rid%%,*}"
     [[ "${_rid}" == m3-51-* ]]
-    printf 'M3 5.1 real-machine bench (%s, run %s)\n\n```text\n' \
-        "$(uname -sm)" "${_rid}" >"${_expected}"
+    printf 'M3 5.1 real-machine bench (%s, run %s, head %s)\n\n```text\n' \
+        "$(uname -sm)" "${_rid}" 0123456789abcdef0123456789abcdef01234567 >"${_expected}"
     printf '%s\n' \
         'enter: min=136.1 median=171.1 max=197.0 ms' \
         'shell: min=143.8 median=176.9 max=215.5 ms' \
         'inbox: min=14.9 median=17.5 max=25.4 ms' '```' >>"${_expected}"
     run diff -u "${_expected}" "${STATE}/last-comment-body"
     assert_success
+}
+
+@test "5.1: the posted body names the full head SHA of the checkout (#1096)" {
+    FAKE_GIT_HEAD=fedcba9876543210fedcba9876543210fedcba98 \
+        run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    local _first
+    IFS= read -r _first <"${STATE}/last-comment-body"
+    [[ "${_first}" == 'M3 5.1 real-machine bench ('*', run m3-51-'*', head fedcba9876543210fedcba9876543210fedcba98)' ]]
+    run grep -c '^git -C .* rev-parse --verify HEAD$' "${STATE}/calls.log"
+    assert_output '1'
 }
 
 @test "5.1 happy path prints the documented lines and exits 0" {
