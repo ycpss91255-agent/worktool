@@ -451,6 +451,7 @@ const checkRedRecord = async (pr) => {
 }
 
 // Read fresh remote state rather than trusting an implementer's completion prose.
+// The evidence JSON is built in pure bash: the host has no jq (#1104, ADR-0011).
 const checkStage = async (pr, stage, before = '', repair = true) => {
   const script = `cd ${sq(WT)} && {
 errors=''
@@ -468,7 +469,23 @@ if [ \"$local_head\" != \"$remote_head\" ] && [ -z \"$errors$status\" ]; then
   fi
 fi
 pr_head=$(gh pr view ${pr} --repo ${sq(REPO)} --json headRefOid --jq .headRefOid) || errors="$errors PR head lookup failed; "
-jq -cn --arg status "$status" --arg localHead "$local_head" --arg remoteHead "$remote_head" --arg prHead "$pr_head" --arg errors "$errors" --argjson ahead "$ahead" '{ahead:$ahead,status:$status,localHead:$localHead,remoteHead:$remoteHead,prHead:$prHead,errors:$errors}'
+json_str() {
+  s=$1
+  s=\${s//\\\\/\\\\\\\\}
+  s=\${s//\\"/\\\\\\"}
+  s=\${s//$'\\n'/\\\\n}
+  s=\${s//$'\\r'/\\\\r}
+  s=\${s//$'\\t'/\\\\t}
+  i=1
+  while [ "$i" -le 31 ]; do
+    c=$(printf "\\\\$(printf '%03o' "$i")")
+    e=$(printf '\\\\u%04x' "$i")
+    s=\${s//"$c"/"$e"}
+    i=$((i + 1))
+  done
+  printf '"%s"' "$s"
+}
+printf '{"ahead":%s,"status":%s,"localHead":%s,"remoteHead":%s,"prHead":%s,"errors":%s}\\n' "$ahead" "$(json_str "$status")" "$(json_str "$local_head")" "$(json_str "$remote_head")" "$(json_str "$pr_head")" "$(json_str "$errors")"
 }`
   const checked = await agent(`Run this script blocking in the foreground, without editing, committing or pushing: \`${script}\`.
 Return its stdout verbatim in evidence, even when it contains errors. Do not infer success from the prior agent's report.`, {
@@ -522,8 +539,8 @@ if git show-ref --verify --quiet ${sq(`refs/heads/${A.branch}`)}; then
   else
   ${A.pr ? 'printf resume' : `count=$(git rev-list --count ${sq(`origin/${BASE}..HEAD`)}) || exit 1
   if [ "$count" -eq 0 ]; then
-    prs=$(gh pr list --repo ${sq(REPO)} --head ${sq(A.branch)} --base ${sq(BASE)} --state open --json number) || exit 1
-    size=$(printf '%s' "$prs" | jq -er 'if type == "array" then length else error("invalid PR list") end') || exit 1
+    size=$(gh pr list --repo ${sq(REPO)} --head ${sq(A.branch)} --base ${sq(BASE)} --state open --json number --jq 'if type == "array" then length else error("invalid PR list") end') || exit 1
+    case "$size" in ''|*[!0-9]*) exit 1 ;; esac
     if [ "$size" -eq 0 ]; then printf implement; else printf resume; fi
   else
     printf resume

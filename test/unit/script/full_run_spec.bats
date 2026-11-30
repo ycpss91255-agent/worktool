@@ -15,7 +15,9 @@
 #   A fake gh on PATH serves `gh run list` from a TSV fixture (the shape the
 #   script asks for with --jq), answers the commit check (`gh api
 #   repos/<repo>/commits/<sha>`, #865) and records `gh workflow run`. No
-#   network.
+#   network. The fake gh applies --jq like gh's built-in jq, and the script
+#   runs with jq absent from PATH: the host has only docker, just, gh and
+#   git (#1104, ADR-0011).
 
 load "${BATS_TEST_DIRNAME}/../../helper/common"
 
@@ -28,6 +30,8 @@ setup() {
     RUNS="${BATS_TEST_TMPDIR}/runs.tsv"
     GH_CALLS="${BATS_TEST_TMPDIR}/gh-calls"
     VIEW="${BATS_TEST_TMPDIR}/view.json"
+    JQ_BIN="$(command -v jq)"
+    NOJQ="$(_path_without_jq)"
     jq -n --arg sha "${SHA}" '{displayTitle: ("full-serial " + $sha), headSha: $sha, event: "push", status: "completed", conclusion: "success", jobs:
         ["full-serial (ubuntu-latest)", "full-serial (ubuntu-24.04-arm)",
          "isolation (ubuntu-latest)", "isolation (ubuntu-24.04-arm)"] |
@@ -48,13 +52,35 @@ case "$1 $2" in
         [[ -z "${FAKE_GH_API_DOWN:-}" ]] || { printf 'error connecting to api.github.com\n' >&2; exit 1; }
         printf '%s\n' "${2##*/}" ;;
     "run list") cat -- "${RUNS}" ;;
-    "run view") [[ -z "${FAKE_GH_VIEW_FAIL:-}" ]] || exit 1; cat -- "${VIEW}" ;;
+    "run view")
+        [[ -z "${FAKE_GH_VIEW_FAIL:-}" ]] || exit 1
+        expr=''
+        while [[ $# -gt 0 ]]; do
+            [[ "$1" != --jq ]] || expr="$2"
+            shift
+        done
+        if [[ -z "${expr}" ]]; then cat -- "${VIEW}"; else "${JQ_BIN}" -r "${expr}" "${VIEW}" || exit 1; fi ;;
     "workflow run") [[ -z "${FAKE_FLIP:-}" ]] || cp -- "${FAKE_FLIP}" "${RUNS}" ;;
     *) exit 99 ;;
 esac
 EOF
     chmod +x "${BIN}/gh"
-    export RUNS GH_CALLS VIEW
+    export RUNS GH_CALLS VIEW JQ_BIN
+}
+
+# Mirror every PATH command except jq into one directory.
+_path_without_jq() {
+    local dir="${BATS_TEST_TMPDIR}/no-jq" entry tool
+    local -a entries
+    mkdir -p "${dir}"
+    IFS=: read -ra entries <<<"${PATH}"
+    for entry in "${entries[@]}"; do
+        for tool in "${entry}"/*; do
+            [[ -f "${tool}" && -x "${tool}" && "${tool##*/}" != jq ]] || continue
+            [[ -e "${dir}/${tool##*/}" ]] || ln -s "${tool}" "${dir}/${tool##*/}"
+        done
+    done
+    printf '%s\n' "${dir}"
 }
 
 # _run <title> <status> <conclusion> <id> <createdAt>
@@ -63,7 +89,34 @@ _run() {
 }
 
 _fr() {
-    PATH="${BIN}:${PATH}" run "${SCRIPT}" --repo owner/repo --sha "${SHA}" "$@"
+    PATH="${BIN}:${NOJQ}" run "${SCRIPT}" --repo owner/repo --sha "${SHA}" "$@"
+}
+
+@test "verified jobs are judged without host jq (#1104)" {
+    PATH="${BIN}:${NOJQ}" run command -v jq
+    assert_failure
+    _run "full-serial ${SHA}" completed success 11 2026-11-10T01:00:00Z
+    _fr
+    assert_success
+    assert_output "full-run: ${SHA} completed success run=11"
+}
+
+# Closing and reopening the --jq quote around ${SHA} hides the program from
+# the linter and breaks on any quote in it; the program stays one quoted
+# heredoc and the values are substituted into it (#1104).
+@test "the jq program is not spliced through shell quotes (#1104)" {
+    local splice
+    splice="$(printf '\042\047\042$%s' '{SHA}')"
+    run grep -nF -e "${splice}" "${SCRIPT}"
+    assert_failure
+    assert_output ""
+}
+
+# The title prefix is defined once, in TITLE; the jq program receives it
+# instead of repeating the literal, so the two cannot drift apart (#1104).
+@test "the run title is defined once and not repeated in the jq program (#1104)" {
+    run grep -cF '"full-serial "' "${SCRIPT}"
+    assert_output 0
 }
 
 @test "the newest run of the sha completed with success is green (0)" {

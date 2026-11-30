@@ -1678,6 +1678,7 @@ _rv_stub() {
     mkdir -p "${BATS_TEST_TMPDIR}/bin"
     printf '#!/bin/sh\n%s\n' "$2" > "${BATS_TEST_TMPDIR}/bin/$1"
     chmod +x "${BATS_TEST_TMPDIR}/bin/$1"
+    [[ "$1" != gh ]] || _gh_builtin_jq "${BATS_TEST_TMPDIR}/bin"
 }
 
 # Stand-in agy / codex / gh that succeed; gh logs its args to gh.args and
@@ -1808,6 +1809,36 @@ _rv_assert_fails_closed() {
         '<!-- research-verify:0123456789abcdef:comment:4/4 -->')"
     run bash -c 'find "$1" -type f | wc -l' _ "${posted}"
     assert_output "2"
+}
+
+@test "research-verify (node, exec): the Record retry finds existing parts without host jq (#1104)" {
+    local dir="${BATS_TEST_TMPDIR}/no-jq-retry" replies existing posted args nojq
+    existing="${BATS_TEST_TMPDIR}/existing.json"
+    posted="${BATS_TEST_TMPDIR}/posted"
+    _rv_stubs
+    _rv_stub agy 'awk '\''BEGIN { printf "1. "; for (i = 0; i < 70000; i++) printf "a"; print " [official https://x]" }'\'''
+    _rv_stub codex 'cat >/dev/null; awk '\''BEGIN { print "codex"; for (i = 0; i < 70000; i++) printf "c"; print ""; print "tokens used"; print "5" }'\'''
+    jq -cn '{comments:[
+        {body:"part one\n<!-- research-verify:0123456789abcdef:comment:1/4 -->\n",url:"https://github.com/o/r/issues/7#issuecomment-1"},
+        {body:"unrelated",url:"https://github.com/o/r/issues/7#issuecomment-9"},
+        {body:"<!-- research-verify:0123456789abcdef:comment:2/4 -->",url:"https://github.com/o/r/issues/7#issuecomment-2"}
+    ]}' > "${existing}"
+    _rv_stub gh "if [ \"\$1 \$2\" = 'issue view' ]; then cat '${existing}'; exit; fi; mkdir -p '${posted}'; n=\$(find '${posted}' -type f | wc -l); cp \"\$7\" '${posted}/'\$((n + 1)); echo 'https://github.com/o/r/issues/7#issuecomment-'\$((n + 3))"
+    git init -q "${dir}"
+    replies="$(_rv_with "$(_rv_ok_replies)" 'record:' '{"url":"<stdout>"}')"
+    replies="$(_rv_with "${replies}" 'claude-verify:' "$(jq -cn --arg basis "$(printf '%070000d' 0)" '{claims:[{claim:"c1",verdict:"supported",basis:$basis}]}')")"
+    args="$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:7,question:"q"}')"
+    _rv_model_fixture "${args}"
+    nojq="$(_path_without_jq)"
+
+    PATH="${BATS_TEST_TMPDIR}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${RESEARCH}" "${args}" "${replies}" exec
+    assert_success
+    run jq -r '.error, .result.status, .result.comment' <<<"${output}"
+    assert_output "$(printf '%s\n' null recorded 'https://github.com/o/r/issues/7#issuecomment-4')"
+    run bash -c 'for f in "$1"/*; do grep -m1 "<!-- research-verify:" "$f"; done' _ "${posted}"
+    assert_output "$(printf '%s\n' \
+        '<!-- research-verify:0123456789abcdef:comment:3/4 -->' \
+        '<!-- research-verify:0123456789abcdef:comment:4/4 -->')"
 }
 
 @test "research-verify (node, exec): recorded comments contain no attribution lines" {
@@ -2188,6 +2219,56 @@ _pl_stage_run() {
         assert_output '[null,"green",1,["broken"],2,2,[0,0]]'
         rm -rf "${BATS_TEST_TMPDIR}/worktree/n" "${BATS_TEST_TMPDIR}/remote"
     done
+}
+
+# Mirror every PATH command except jq into one directory: a run under it
+# proves agent tooling needs no host jq (#1104, ADR-0011).
+_path_without_jq() {
+    local dir="${BATS_TEST_TMPDIR}/no-jq" entry tool
+    local -a entries
+    mkdir -p "${dir}"
+    IFS=: read -ra entries <<<"${PATH}"
+    for entry in "${entries[@]}"; do
+        for tool in "${entry}"/*; do
+            [[ -f "${tool}" && -x "${tool}" && "${tool##*/}" != jq ]] || continue
+            [[ -e "${dir}/${tool##*/}" ]] || ln -s "${tool}" "${dir}/${tool##*/}"
+        done
+    done
+    printf '%s\n' "${dir}"
+}
+
+@test "pr-loop (node): stage-check evidence needs no host jq and escapes git status (#1104)" {
+    _pl_stage_setup
+    local root="${BATS_TEST_TMPDIR}" replies args nojq
+    printf 'x\n' > "${root}/worktree/n/a\"b\\c"
+    replies="$(jq -cn --arg sha "${PL_BEFORE}" '{"implement:":{status:"ready",reason:""},"locate:":{pr:7,sha:$sha},
+        "review:":{verdict:"mergeable",defects:[],limitations:[],suggestions:[],answer:"ok"},
+        "ci:":{state:"green",sha:$sha,detail:""},"stage-check:":{evidence:"<stdout>"},"push-check:":{status:"pushed"}}')"
+    args="$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:1104,branch:"b",name:"n",task:"t",implementer:"claude"}')"
+    nojq="$(_path_without_jq)"
+    PL_STAGE=Implement PL_ACTION=dirty PATH="${root}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "${args}" "${replies}" exec-stage-checks
+    assert_success
+    run jq -r '.result.blockingLeft | join("\n")' <<<"${output}"
+    assert_output --partial 'Implement check failed: git status: ?? "a\"b\\c"'
+    assert_output --partial '?? pending.txt'
+    assert_output --partial "local HEAD: ${PL_BEFORE}; remote HEAD: ${PL_BEFORE}; PR head: ${PL_BEFORE}"
+}
+
+@test "pr-loop (node): stage-check evidence keeps control characters as JSON escapes (#1104)" {
+    _pl_stage_setup
+    local root="${BATS_TEST_TMPDIR}" replies args nojq
+    printf '#!/bin/sh\nprintf "bad\\001head\\n"\n' > "${root}/bin/gh"
+    replies="$(jq -cn --arg sha "${PL_BEFORE}" '{"implement:":{status:"ready",reason:""},"locate:":{pr:7,sha:$sha},
+        "review:":{verdict:"mergeable",defects:[],limitations:[],suggestions:[],answer:"ok"},
+        "ci:":{state:"green",sha:$sha,detail:""},"stage-check:":{evidence:"<stdout>"},"push-check:":{status:"pushed"}}')"
+    args="$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:1104,branch:"b",name:"n",task:"t",implementer:"claude"}')"
+    nojq="$(_path_without_jq)"
+    PL_STAGE=Implement PL_ACTION=pushed PATH="${root}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "${args}" "${replies}" exec-stage-checks
+    assert_success
+    run jq -e '.result.blockingLeft | join("\n") | contains("PR head: bad\u0001head")' <<<"${output}"
+    assert_success
 }
 
 @test "pr-loop (node): a missing worktree stops the stage script (#331)" {
@@ -2783,9 +2864,30 @@ _pl_resume_run() {
     if [[ $# -ge 3 ]]; then
         replies="$(jq -c --argjson review "$3" '.["review:"] = $review' <<<"${replies}")"
     fi
-    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${template}" \
-        "$(jq -cn --arg d "${root}/src" --argjson a "${extra}" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:386,branch:"b",name:"n",task:"t"} + $a')" \
-        "${replies}" exec-resume
+    local args
+    args="$(jq -cn --arg d "${root}/src" --argjson a "${extra}" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:386,branch:"b",name:"n",task:"t"} + $a')"
+    PATH="${PL_NODE_PATH:-${PATH}}" node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${template}" \
+        "${args}" "${replies}" exec-resume
+}
+
+# Wrap the gh stub in bin dir $1 so --jq filters its output, as gh's
+# built-in jq does; jq stays out of the PATH the tooling runs with (#1104).
+_gh_builtin_jq() {
+    local bin="$1" jq_bin
+    jq_bin="$(command -v jq)"
+    mv "${bin}/gh" "${bin}/gh-raw"
+    cat > "${bin}/gh" <<SH
+#!/usr/bin/env bash
+args=() expr=''
+while [[ \$# -gt 0 ]]; do
+    if [[ "\$1" == --jq ]]; then expr="\$2"; shift 2; continue; fi
+    args+=("\$1"); shift
+done
+[[ -n "\${expr}" ]] || exec '${bin}/gh-raw' "\${args[@]}"
+out="\$('${bin}/gh-raw' "\${args[@]}")" || exit
+printf '%s\\n' "\${out}" | '${jq_bin}' -r "\${expr}" || exit 1
+SH
+    chmod +x "${bin}/gh"
 }
 
 @test "pr-loop resume: an empty branch without a PR enters implementation in its worktree (#403)" {
@@ -2795,6 +2897,7 @@ _pl_resume_run() {
     mkdir -p "${root}/bin"
     printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
     chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
     for extra in '{"implementer":"codex"}' '{"implementer":"claude"}' '{"mode":"light"}'; do
         PATH="${root}/bin:${PATH}" run _pl_resume_run "${extra}"
         assert_success
@@ -2813,12 +2916,33 @@ _pl_resume_run() {
     done
 }
 
+@test "pr-loop resume: the open-PR count needs no host jq (#1104)" {
+    _pl_resume_setup
+    local root="${BATS_TEST_TMPDIR}" nojq
+    nojq="$(_path_without_jq)"
+    mkdir -p "${root}/bin"
+    printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
+    chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
+    PL_NODE_PATH="${root}/bin:${nojq}" run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    run jq -e '.error == null and .result.pr == 7 and .result.ciState == "green" and
+        ([.calls[].role] | index("implement:#386") < index("ci:#7"))' <<<"${output}"
+    assert_success
+    printf '#!/bin/sh\nprintf "[{\\"number\\":7}]\\n"\n' > "${root}/bin/gh-raw"
+    PL_NODE_PATH="${root}/bin:${nojq}" run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    run jq -e '.error == null and ([.calls[].role | startswith("implement:")] | any | not)' <<<"${output}"
+    assert_success
+}
+
 @test "pr-loop resume: implementation retains diagnosis and points its brief at state (#403)" {
     _pl_resume_setup
     local root="${BATS_TEST_TMPDIR}" extra json
     mkdir -p "${root}/bin" "${root}/worktree/n/.agents/state"
     printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
     chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
     printf 'existing diagnosis\n' > "${root}/worktree/n/.agents/state/diagnosis.md"
     for extra in '{"implementer":"codex"}' '{"implementer":"claude"}' '{"mode":"light"}'; do
         PATH="${root}/bin:${PATH}" run _pl_resume_run "${extra}"
