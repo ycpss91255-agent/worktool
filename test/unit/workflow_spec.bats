@@ -5637,6 +5637,28 @@ _pl_804_run() {
     assert_success
 }
 
+@test "pr-loop publishes a fresh machine body through registered Bash hooks (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto"
+    mkdir -p "$root"
+    jq -n '{body:"[codex] Human text",headRefOid:"abc",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 first commit\n' > "$root/commits"
+    HANDOVER_REAL_HOOKS=1 _pl_auto_body
+    run jq -e '.result.ciState == "green" and .result.blockingLeft == []' <<<"$output"
+    assert_success
+    run jq -e '.body | contains("CI: green")' "$root/pr.json"
+    assert_success
+}
+
+@test "pr-loop CI stage reruns the fixed body command after every push before waiting (#681)" {
+    run _pl_run '{}'
+    assert_success
+    run jq -e '[.calls[] | select(.role | startswith("ci:")) | .prompt |
+        (index("After every push and before every CI wait, run this fixed body command verbatim") as $rule |
+         index("pr-loop-body.md") as $body | index("gh pr checks") as $wait |
+         $rule != null and $body != null and $wait != null and $body < $wait)] | length > 0 and all' <<<"$output"
+    assert_success
+}
+
 # ciState describes CI on the reported head only: a head no CI stage judged is
 # never green (#810). Every case pins the (sha, ciState) pair: the judged head
 # keeps its verdict, and a head a pushing stage may have moved without a
