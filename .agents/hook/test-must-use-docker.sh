@@ -32,6 +32,7 @@ _HOOK_HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${_HOOK_HERE}/lib/hook_bootstrap.sh"
 # shellcheck source=subcommand.sh
 source "${_HOOK_HERE}/lib/subcommand.sh"
+HOOK_JQ_OPTIONAL=1  # has its own sed payload fallback below
 hook_bootstrap "test-must-use-docker"
 
 # Print .tool_input.command of the payload (jq, else a sed fallback that

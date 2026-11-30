@@ -34,3 +34,31 @@ run_hook() {
 disable_line() {
     printf '# %s %s=%s' shellcheck disable "$1"
 }
+
+# nojq_path - print a directory whose entries link every executable found on
+# the current PATH except jq, so a hook run with PATH=<that directory> sees a
+# host without jq (ADR-0011: the host guarantees only docker, just, git, gh).
+nojq_path() {
+    local _dir="${BATS_TEST_TMPDIR}/nojq-bin" _p _f _name
+    if [[ ! -d "${_dir}" ]]; then
+        mkdir -p "${_dir}"
+        local -a _parts
+        IFS=: read -ra _parts <<<"${PATH}"
+        for _p in "${_parts[@]}"; do
+            [[ -d "${_p}" ]] || continue
+            for _f in "${_p}"/*; do
+                _name="${_f##*/}"
+                [[ "${_name}" == jq || ! -x "${_f}" || -e "${_dir}/${_name}" ]] && continue
+                ln -s -- "${_f}" "${_dir}/${_name}"
+            done
+        done
+    fi
+    printf '%s' "${_dir}"
+}
+
+# run_hook_nojq <hook> <json> - like run_hook, with jq absent from PATH.
+run_hook_nojq() {
+    local _bin
+    _bin="$(nojq_path)"
+    run env PATH="${_bin}" bash -c 'printf "%s" "$1" | "$2"' _ "$2" "${HOOK_DIR}/$1.sh"
+}
