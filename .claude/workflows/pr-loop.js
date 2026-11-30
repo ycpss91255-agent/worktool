@@ -410,7 +410,7 @@ const result = async (extra) => {
     const updated = await updateAutoBody(extra.pr, extra.ciState)
     if (!updated?.ok) return { issue: A.issue, ...reviewFindings, ...extra, ciState: 'red', blockingLeft: [...extra.blockingLeft, 'machine PR body update failed'] }
     if (updated.changed && extra.ciState === 'green') {
-      const final = await agent(`Only collect final body CI; never edit, commit or push. Run \`cd ${sq(WT)} && ${finalCICommand(extra.pr, extra.sha)}\` in the foreground. Return the command JSON; any command failure is red.`, {
+      const final = await agent(`Only collect final body CI; never edit, commit or push. ${jobInstructions('ci-final-' + A.issue, [finalCICommand(extra.pr, extra.sha)])} Return the command JSON from the successful job log; any command failure is red.`, {
         label: `${RUN_ID} auto-ci:#${extra.pr}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose',
       })
       if (!final || final.state !== 'green' || final.sha !== extra.sha) {
