@@ -109,10 +109,9 @@ _newest() {
 # gh's built-in jq evaluates the rule, so the host needs no jq (#1104); SHA is
 # validated 40-hex, so it is safe inside the expression.
 _verified_jobs() {
-    local _id="$1" _verdict
-    _verdict="$(gh run view "${_id}" -R "${REPO}" \
-        --json displayTitle,headSha,event,status,conclusion,jobs --jq '
-        "'"${SHA}"'" as $sha | ("full-serial " + $sha) as $title |
+    local _id="$1" _verdict _prog
+    _prog="$(cat <<'JQ'
+        "__SHA__" as $sha | ("full-serial " + $sha) as $title |
         .displayTitle == $title and .status == "completed" and .conclusion == "success" and
         ((.event == "workflow_dispatch") or
          ((.event == "push" or .event == "schedule") and .headSha == $sha)) and
@@ -127,7 +126,11 @@ _verified_jobs() {
                  ([.steps[] | select(.name == ("Verify checkout " + $sha))] as $proof |
                   ($proof | length) == 1 and
                   all($proof[]; .status == "completed" and .conclusion == "success")))))
-    ')" || return 2
+JQ
+)"
+    _verdict="$(gh run view "${_id}" -R "${REPO}" \
+        --json displayTitle,headSha,event,status,conclusion,jobs \
+        --jq "${_prog//__SHA__/${SHA}}")" || return 2
     case "${_verdict}" in
         true) return 0 ;;
         false) return 1 ;;
