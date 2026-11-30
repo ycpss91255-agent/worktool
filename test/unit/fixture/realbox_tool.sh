@@ -348,6 +348,10 @@ case "${_ME}" in
                 printf '%s\n' "${FAKE_LOCKED_HINT-no}"
                 exit "${FAKE_LOGINCTL_RC:-0}"
                 ;;
+            'show-session graphical-test --property=Active --property=State')
+                printf 'Active=%s\nState=%s\n' "${FAKE_SESSION_ACTIVE:-yes}" "${FAKE_SESSION_STATE:-active}"
+                exit "${FAKE_LOGINCTL_RC:-0}"
+                ;;
             'list-sessions --no-legend --no-pager')
                 printf '%s\n' "${FAKE_SESSIONS-71 ${UID} test seat0 tty1}"
                 exit "${FAKE_SESSIONS_RC:-0}"

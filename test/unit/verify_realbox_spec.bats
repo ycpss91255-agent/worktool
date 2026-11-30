@@ -1634,6 +1634,51 @@ STUB
     assert_output "font-size = 12"
 }
 
+@test "#1112: active unlocked session with a caller id passes the desktop preflight" {
+    _fake_window_process
+    FAKE_LOCKED_HINT=no FAKE_SESSION_ACTIVE=yes FAKE_SESSION_STATE=active run _window_input 4242
+    assert_equal "$(cat "${STATE}/window-rc")" "0"
+    refute_output --partial "[INCONCLUSIVE]"
+}
+
+@test "#1112: inactive unlocked session with a caller id is inconclusive before any action" {
+    local mode active sess_state
+    for mode in offseat online; do
+        case "${mode}" in
+            offseat) active=no sess_state=online ;;
+            online) active=yes sess_state=online ;;
+        esac
+        FAKE_LOCKED_HINT=no FAKE_SESSION_ACTIVE="${active}" FAKE_SESSION_STATE="${sess_state}" \
+            run "${REALBOX}" --allow-real-box 5.2
+        assert_equal "${status}" "3"
+        assert_output --partial "[INCONCLUSIVE] item 5.2: graphical session graphical-test is not active"
+        assert_output --partial "switch back to it"
+        [ ! -e "$(_backup_dir)" ]
+        run cat "${STATE}/calls.log"
+        refute_output --partial "just box assemble"
+        refute_output --partial "just box setup"
+        run cat "${HOME}/.config/ghostty/config"
+        assert_output "font-size = 12"
+    done
+}
+
+@test "#1112: locked session keeps the lock message even when it is also inactive" {
+    FAKE_LOCKED_HINT=yes FAKE_SESSION_ACTIVE=no FAKE_SESSION_STATE=online run "${REALBOX}" --allow-real-box 5.2
+    assert_equal "${status}" "3"
+    assert_output --partial "item 5.2: session is locked"
+    refute_output --partial "is not active"
+}
+
+@test "#1112: inactive session is refused before the window phase of 5.2.2" {
+    _auto_window_tools
+    _realbox_quiet 5.2.1
+    FAKE_LOCKED_HINT=no FAKE_SESSION_ACTIVE=no FAKE_SESSION_STATE=online run "${REALBOX}" --allow-real-box 5.2.2
+    assert_equal "${status}" "3"
+    assert_output --partial "[INCONCLUSIVE] item 5.2"
+    assert_output --partial "graphical session graphical-test is not active"
+    refute_output --partial "ghostty-reload=1"
+}
+
 @test "#529: undeterminable session warns and proceeds through the window flow" {
     _fake_window_process
     FAKE_LOGINCTL_RC=1 FAKE_LOCKED_HINT=yes run _window_input 4242
