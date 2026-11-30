@@ -199,6 +199,19 @@ _launch() {
     assert_success
 }
 
+@test "meminfo unreadable: the container limit falls back to 2, and the message says so" {
+    CPU_GATE_NPROC=32
+    rm -f "${CPU_GATE_MEMINFO_FILE}"
+    _containers 1
+    _launch Workflow
+    assert_success
+    _containers 1
+    _launch Workflow
+    assert_failure 2
+    assert_output --partial "test containers 2 (limit 2)"
+    assert_output --partial "container limit 2 = floor (MemTotal unavailable)"
+}
+
 @test "docker ps failing: judged on PSI only, and the message says so" {
     touch "${DOCKER_STUB_DIR}/fail_ps"
     _psi 80.00
