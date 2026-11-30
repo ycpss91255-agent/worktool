@@ -23,6 +23,9 @@
 #     a , or .. and a closing } in the same word)
 #   - \001w additionally marks an expansion that may produce several argv;
 #     \001q keeps an empty quoted word present without changing its text
+#   - with -v comments=1 (a script file, not a command line), an unquoted
+#     # that starts a word outside every substitution begins a comment: the
+#     text up to the newline is dropped, as the shell never runs it
 #   - no input byte is a marker: subcommand.sh escapes every \001 of the
 #     input as \001z before this pass, so a \001 here is always a two-byte
 #     escape - \001z (a literal \001, kept) or \001v (an expansion of an
@@ -32,6 +35,11 @@
 BEGIN {
     SEP = " \t\r\n;&|<>()"; LET = "abcdefghijk"
     ESC = sprintf("%c", 1); SQ = sprintf("%c", 39); BQ = sprintf("%c", 96)
+}
+# word_start() - 1 when the next unquoted character starts a new word.
+function word_start(    last) {
+    last = substr(buf, length(buf), 1)
+    return buf == "" || index(" \t\r\n;&|()", last) > 0
 }
 function enc(c,    k) { k = index(SEP, c); return k ? ESC substr(LET, k, 1) : c }
 # closes(i, c) - 1 when the unquoted word going on at i holds the
@@ -100,6 +108,10 @@ END {
             continue
         }
         if (q == SQ) { if (c == SQ) q = ""; else buf = buf enc(c); continue }
+        if (comments && q == "" && sd == 0 && c == "#" && word_start()) {
+            while (i < n && substr(T, i + 1, 1) != "\n") i++
+            continue
+        }
         if (c == "\\" && i < n) {
             i++; c = substr(T, i, 1)
             if (!(c == "\n" && q == "")) buf = buf enc(c)

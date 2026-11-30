@@ -26,6 +26,10 @@ RAM; they were not the hog.
    ~5min crawled to 25min+ (CPU-oversubscribed, NOT hung). Cap concurrent
    workflows at ~2. Distinguish hung (low CPU + long) from slow (high CPU +
    long) with `docker stats --no-stream` before intervening.
+   The ~2 is an 8-core figure, not a constant: since #1100 the CPU gate
+   (.agents/hook/enforce_cpu_capacity.sh) derives its test-container limit
+   from nproc and MemTotal with a floor of 2, and PSI stays the load
+   backstop.
 3. Failed/stopped workflows can orphan Docker containers. Remove them
    targeted by name or label (`docker ps -aq --filter name=<prefix> | xargs
    -r docker rm -f`), never with prune / global ops. worktool's gates run in
