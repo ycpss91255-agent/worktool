@@ -180,7 +180,10 @@ _commit_email_id_ok() {
     _local="${_email%@users.noreply.github.com}"
     [[ "${_local}" =~ ^([0-9]+)\+(.+)$ ]] || return 0
     _id="${BASH_REMATCH[1]}" _login="${BASH_REMATCH[2]}"
-    _real="$(commit_email_lookup_id "${_login}")"
+    if ! _real="$(commit_email_lookup_id "${_login}")"; then
+        log_error "${_where} <${_email}>: could not look up the GitHub ID of ${_login} (GitHub API users/${_login}); failing closed."
+        return 1
+    fi
     [[ "${_id}" == "${_real}" ]] && return 0
     log_error "${_where} <${_email}>: ID ${_id} is not the GitHub ID of ${_login} (${_real}); use ${_real}+${_login}@users.noreply.github.com"
     return 1
