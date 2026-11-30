@@ -476,6 +476,13 @@ json_str() {
   s=\${s//$'\\n'/\\\\n}
   s=\${s//$'\\r'/\\\\r}
   s=\${s//$'\\t'/\\\\t}
+  i=1
+  while [ "$i" -le 31 ]; do
+    c=$(printf "\\\\$(printf '%03o' "$i")")
+    e=$(printf '\\\\u%04x' "$i")
+    s=\${s//"$c"/"$e"}
+    i=$((i + 1))
+  done
   printf '"%s"' "$s"
 }
 printf '{"ahead":%s,"status":%s,"localHead":%s,"remoteHead":%s,"prHead":%s,"errors":%s}\\n' "$ahead" "$(json_str "$status")" "$(json_str "$local_head")" "$(json_str "$remote_head")" "$(json_str "$pr_head")" "$(json_str "$errors")"
