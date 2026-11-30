@@ -5663,3 +5663,35 @@ _output_record() {
         refute_output --partial "${_p} not found on PATH"
     done
 }
+
+@test "#1102: 5.3 with gh and jq absent from PATH writes a record of its refusal results" {
+    local _path _file
+    _path="$(_path_no_github)"
+    run env PATH="${_path}" "${REALBOX}" --allow-real-box 5.3
+    assert_success
+    assert_line --regexp "^record=$(_record_dir)/m3-53-[0-9]{8}T[0-9]{6}Z-[0-9]+\.record run=m3-53-[0-9]{8}T[0-9]{6}Z-[0-9]+ head=0123456789abcdef0123456789abcdef01234567\$"
+    assert_equal "$(_count_calls gh)" '0'
+    _file="$(_output_record)"
+    run head -n 1 "${_file}"
+    assert_output --regexp '^M3 5\.3 negative refusal \(.+, run m3-53-[^ ]+, head 0123456789abcdef0123456789abcdef01234567\)$'
+    grep -qFx 'item: 5.3' "${_file}"
+    grep -qFx '51-rc=1' "${_file}"
+    grep -qFx '52-rc=1' "${_file}"
+    grep -qFx 'still-there=dev' "${_file}"
+    grep -qFx 'decoy-cleanup-rc=0' "${_file}"
+    grep -q '^tool: distrobox ' "${_file}"
+    run bash -c 'source "$1/lib/guard.sh"; source "$1/lib/realbox_record.sh"; realbox_record_check "$2"' _ "${REPO_ROOT}" "${_file}"
+    assert_success
+}
+
+@test "#1102: 5.3 does not require gh or jq and writes no record when it fails" {
+    local _p
+    for _p in gh jq; do
+        run env PATH="$(_path_without "${_p}")" "${REALBOX}" --allow-real-box 5.3
+        refute_output --partial "${_p} not found on PATH"
+    done
+    FAKE_DBX_CREATE_RC=1 run "${REALBOX}" --allow-real-box 5.3
+    assert_failure
+    refute_output --partial 'record='
+    [ ! -e "$(_record_dir)" ]
+}
