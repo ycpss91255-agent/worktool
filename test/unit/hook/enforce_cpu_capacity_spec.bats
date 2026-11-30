@@ -160,6 +160,16 @@ _launch() {
     assert_output --partial "PSI some avg60 50.01 (limit 50)"
 }
 
+@test "the block message states the computed container limit and its inputs" {
+    CPU_GATE_NPROC=32
+    _mem 31
+    _containers 7
+    _launch Workflow
+    assert_failure 2
+    assert_output --partial "container limit 7 = max(2, min(nproc 32 / 4, MemTotal 31 GiB / 4))"
+    assert_output --partial "Run at most 7 tests at a time"
+}
+
 @test "every test image test.sh runs counts, any tag; other images do not" {
     _containers 2 worktool-test:ci
     _containers 2 worktool-system-real:local
