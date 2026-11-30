@@ -168,8 +168,13 @@ _commit_email_fix() {
 }
 
 # Print the GitHub account ID of login $1 (`gh api users/<login>`).
+# Fails closed: a gh error (unknown login, rate limit, no network or
+# token) or an answer that is not a plain number returns 1, prints nothing.
 commit_email_lookup_id() {
-    gh api "users/$1" --jq .id < /dev/null
+    local _out
+    _out="$(gh api "users/$1" --jq .id < /dev/null)" || return 1
+    [[ "${_out}" =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "${_out}"
 }
 
 # Check that the ID of noreply email $2 (commit $1) is the GitHub ID of its
