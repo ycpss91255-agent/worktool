@@ -23,6 +23,10 @@ for (const k of ['repo', 'repoDir']) {
 }
 if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(A.repo)) throw new Error('milestone-handover: invalid args.repo')
 if (!A.repoDir.startsWith('/')) throw new Error('milestone-handover: invalid args.repoDir')
+// Pure string normalization of an absolute path (a workflow has no fs/path):
+// drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
+const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
+A.repoDir = normPath(A.repoDir)
 for (const k of ['pr', 'milestoneIssue']) {
   if ((k === 'pr' || A[k] !== undefined) && (!Number.isInteger(A[k]) || A[k] < 1)) throw new Error(`milestone-handover: invalid args.${k}`)
 }
@@ -141,7 +145,7 @@ if (!sync || sync.error || !['synced', 'unchanged'].includes(sync.state) ||
     !checksGreen(sync.checks, sync.routing, sync.sha)) {
   return { pr: A.pr, status: 'sync-blocked', report: sync || 'Sync query failed' }
 }
-A.repoDir = sync.repoDir
+A.repoDir = normPath(sync.repoDir)
 RULES = rules(A.repoDir)
 const headResult = await agent(`${RULES}
 ${CHECK_POLICY}
