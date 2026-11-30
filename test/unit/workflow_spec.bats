@@ -144,7 +144,7 @@ JS
     run _rv_run '{"repo":"o/r","repoDir":"/w","issue":7,"question":"q"}' "$(_rv_ok_replies)"
     assert_success
     run jq -cr '[
-        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/w/../worktree/.scratch/research-7-0123456789abcdef")),
+        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/worktree/.scratch/research-7-0123456789abcdef")),
         (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("[ -z \"$before\" ] && mkdir -p")),
         (.calls[-1].prompt | contains("git -C '\''/w'\'' status --porcelain --untracked-files=all -- .")),
         (.calls[-1].prompt | contains(":(exclude)") | not)
@@ -1275,9 +1275,9 @@ _rv_src_check() {
 @test "research-verify keeps its files outside repoDir, hardcodes no machine path, and never merges or pushes" {
     run grep -nE '/tmp/claude-|/home/[a-z]+/|claude.ai/code/session_' "${RESEARCH}"
     assert_failure
-    run grep -c "const REPO_DIR = A.repoDir$" "${RESEARCH}"
+    run grep -c "const REPO_DIR = normPath(A.repoDir)$" "${RESEARCH}"
     assert_output "1"
-    run grep -cF "const WORKTREE_ROOT = \`\${REPO_DIR}/../worktree\`" "${RESEARCH}"
+    run grep -cF "const WORKTREE_ROOT = normPath(\`\${REPO_DIR}/../worktree\`)" "${RESEARCH}"
     assert_output "1"
     run grep -nE 'gh pr merge|/merge|mergePullRequest|HEAD:main|git push|--auto' "${RESEARCH}"
     assert_failure
@@ -1656,7 +1656,7 @@ _codex_rel_answer() {
     local stub="${BATS_TEST_TMPDIR}/bin" dir scratch
     mkdir -p "${stub}"
     dir="${BATS_TEST_TMPDIR}/dir with space/\$(touch ${BATS_TEST_TMPDIR}/pwned);x'q"
-    scratch="${dir}/../worktree/.scratch/research-7-0123456789abcdef"
+    scratch="${dir%/*}/worktree/.scratch/research-7-0123456789abcdef"
     git init -q "${dir}"
     mkdir -p "${BATS_TEST_TMPDIR}/raw"
     _codex_raw_with_paths "${dir}" "${scratch}" '' > "${BATS_TEST_TMPDIR}/raw/codex.txt"
@@ -1931,7 +1931,7 @@ _rv_assert_fails_closed() {
     local json="${output}"
     run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | .role | sub(":.*"; ":")] | join(" ")' <<<"${json}"
     assert_output "agy: codex-verify: claude-verify: synthesize: record: repo-check:"
-    run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("Intermediate files (notes, drafts, logs) go ONLY under \"/w/../worktree/.scratch/research-7-0123456789abcdef/\"") | not) | .role] | length' <<<"${json}"
+    run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("Intermediate files (notes, drafts, logs) go ONLY under \"/worktree/.scratch/research-7-0123456789abcdef/\"") | not) | .role] | length' <<<"${json}"
     assert_output "0"
     run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("never create, edit or delete any other path under \"/w\"") | not) | .role] | length' <<<"${json}"
     assert_output "0"
@@ -2554,8 +2554,7 @@ _scratch_assert_isolated() {
     for nonce in 0123456789abcdef fedcba9876543210; do
         other=0123456789abcdef
         if [ "${nonce}" = "${other}" ]; then other=fedcba9876543210; fi
-        scratch="${BATS_TEST_TMPDIR}/repo/../worktree/.scratch/${template%%-verify}-${issue}-${nonce}"
-        if [ "${template}" = discuss ]; then scratch="${BATS_TEST_TMPDIR}/worktree/.scratch/discuss-${issue}-${nonce}"; fi
+        scratch="${BATS_TEST_TMPDIR}/worktree/.scratch/${template%%-verify}-${issue}-${nonce}"
         run jq -cr --arg s "${scratch}" --arg other "${other}" '[.error,.result.status,
             ([.calls[] | select(.role | startswith("nonce:") | not) |
                 (.prompt | contains($s)) and (.prompt | contains($other) | not)] | all)]'             "${BATS_TEST_TMPDIR}/${nonce}.json"
