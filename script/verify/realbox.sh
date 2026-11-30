@@ -611,7 +611,7 @@ _51_write_body() {
     local _tag="$1" _run_id="$2" _fence='```' _host
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
     [[ -z "${COMMENT_TAG}" ]] || _tag="${COMMENT_TAG} ${_tag}"
-    printf '%s (%s, run %s)\n\n%stext\n' "${_tag}" "${_host}" "${_run_id}" "${_fence}" \
+    printf '%s (%s, run %s, head %s)\n\n%stext\n' "${_tag}" "${_host}" "${_run_id}" "${_51_HEAD}" "${_fence}" \
         >"${_51_W}/body.md" || { guard_fail "writing the comment body failed"; return 1; }
     cat -- "${_51_W}/three.txt" >>"${_51_W}/body.md" \
         || { guard_fail "appending the measured lines to the comment body failed"; return 1; }
