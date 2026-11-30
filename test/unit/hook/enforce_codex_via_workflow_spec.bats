@@ -147,10 +147,10 @@ _check() {
 @test "wrapper comments are not inspected as launches (#1052)" {
     local cmd
     mkdir -p "${BATS_TEST_TMPDIR}/doc"
-    printf '%s\n' 'Run it after codex review.' '(see `.claude/`). `${DIR}` is unset.' \
+    printf '%s\n' 'Run it after codex review.' "(see \`.claude/\`). \`\${DIR}\` is unset." \
         > "${BATS_TEST_TMPDIR}/doc/guide.md"
     printf '%s\n' '#!/usr/bin/env bash' "# Poll loop (doc/guide.md)." \
-        'source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"' 'echo ready' \
+        "source \"\$(cd -- \"\$(dirname -- \"\${BASH_SOURCE[0]}\")\" && pwd)/lib.sh\"" 'echo ready' \
         > "${BATS_TEST_TMPDIR}/watch.sh"
     for cmd in './watch.sh --prs 1050' 'bash watch.sh --prs 1050' \
         "cd ${REPO_ROOT} && .agents/script/monitor/wait-pr-ci.sh --repo ycpss91255/worktool --prs 1050"; do
@@ -166,7 +166,7 @@ _check() {
     local body failures=0
     printf '%s\n' 'codex exec "implement"' > "${BATS_TEST_TMPDIR}/run.sh"
     for body in $'# don\'t poll\nbash run.sh' 'echo a#b; bash run.sh' \
-        'echo "#"; bash run.sh' 'echo ${#x}; bash run.sh' 'echo `#x`; bash run.sh' \
+        'echo "#"; bash run.sh' "echo \${#x}; bash run.sh" "echo \`#x\`; bash run.sh" \
         $'# note\ncodex exec "implement"' $'# note\neval codex exec q' \
         $'# note\nxargs codex exec' $'# note\n$RUN exec q # codex' \
         $'# note\npython3 -c "import os; os.system(\'codex exec q\')"' \
