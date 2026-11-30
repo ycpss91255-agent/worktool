@@ -366,7 +366,19 @@ const updateAutoBody = (pr, conclusion) => agent(`Run this fixed command verbati
   schema: { type: 'object', properties: { ok: { type: 'boolean' }, changed: { type: 'boolean' } }, required: ['ok', 'changed'] },
 })
 const result = async (extra) => {
-  if (extra.pr && ['green', 'red'].includes(extra.ciState)) await updateAutoBody(extra.pr, extra.ciState)
+  if (extra.pr && ['green', 'red'].includes(extra.ciState)) {
+    const updated = await updateAutoBody(extra.pr, extra.ciState)
+    if (updated.changed && extra.ciState === 'green') {
+      const final = await agent(`Only collect final body CI; never edit, commit or push. Run \`timeout 1800 gh pr checks ${extra.pr} --repo ${REPO} --watch --fail-fast\` in the foreground. Return state "green" only when it exits 0, otherwise "red"; sha = ${extra.sha}.`, {
+        label: `${RUN_ID} auto-ci:#${extra.pr}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose',
+      })
+      if (!final || final.state !== 'green' || final.sha !== extra.sha) {
+        await updateAutoBody(extra.pr, 'red')
+        return { issue: A.issue, ...reviewFindings, ...extra, ciState: 'red',
+          blockingLeft: [...extra.blockingLeft, 'final body CI did not go green on the same head'] }
+      }
+    }
+  }
   return { issue: A.issue, ...reviewFindings, ...extra }
 }
 
