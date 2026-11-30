@@ -5568,6 +5568,37 @@ _pl_804_run() {
     assert_success
 }
 
+@test "pr-loop implementers and fixers reserve volatile metadata for the machine section (#681)" {
+    local implementer role json
+    for implementer in codex claude; do
+        for role in implement fix; do
+            if [[ "$role" == implement ]]; then
+                run _pl_run "{\"implementer\":\"$implementer\"}"
+            else
+                run _pl_blocked_run "$implementer"
+            fi
+            assert_success
+            json="$output"
+            run jq -e --arg role "$role:" '[.calls[] |
+                select(.role | startswith($role)) | .prompt |
+                contains("Never write commit lists, head SHAs, push status or workflow-will-take-over lines in the human-written PR body") and
+                contains("Never create empty metadata-only commits") and
+                contains("fix PR text with gh pr edit --body-file instead")] | length > 0 and all' <<<"$json"
+            assert_success
+        done
+    done
+}
+
+@test "pr-loop publication prompts leave the commit list to the machine section (#681)" {
+    local mode
+    for mode in full light; do
+        run _pl_run "{\"mode\":\"$mode\"}"
+        assert_success
+        run jq -e '[.calls[].prompt | select(contains("\"## commit\"") or contains("## commit,") or contains("本 PR 開啟後由 workflow 跑複驗"))] | length == 0' <<<"$output"
+        assert_success
+    done
+}
+
 # ciState describes CI on the reported head only: a head no CI stage judged is
 # never green (#810). Every case pins the (sha, ciState) pair: the judged head
 # keeps its verdict, and a head a pushing stage may have moved without a
