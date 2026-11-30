@@ -2224,6 +2224,22 @@ _path_without_jq() {
     assert_output --partial "local HEAD: ${PL_BEFORE}; remote HEAD: ${PL_BEFORE}; PR head: ${PL_BEFORE}"
 }
 
+@test "pr-loop (node): stage-check evidence keeps control characters as JSON escapes (#1104)" {
+    _pl_stage_setup
+    local root="${BATS_TEST_TMPDIR}" replies args nojq
+    printf '#!/bin/sh\nprintf "bad\\001head\\n"\n' > "${root}/bin/gh"
+    replies="$(jq -cn --arg sha "${PL_BEFORE}" '{"implement:":{status:"ready",reason:""},"locate:":{pr:7,sha:$sha},
+        "review:":{verdict:"mergeable",defects:[],limitations:[],suggestions:[],answer:"ok"},
+        "ci:":{state:"green",sha:$sha,detail:""},"stage-check:":{evidence:"<stdout>"},"push-check:":{status:"pushed"}}')"
+    args="$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:1104,branch:"b",name:"n",task:"t",implementer:"claude"}')"
+    nojq="$(_path_without_jq)"
+    PL_STAGE=Implement PL_ACTION=pushed PATH="${root}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "${args}" "${replies}" exec-stage-checks
+    assert_success
+    run jq -e '.result.blockingLeft | join("\n") | contains("PR head: bad\u0001head")' <<<"${output}"
+    assert_success
+}
+
 @test "pr-loop (node): a missing worktree stops the stage script (#331)" {
     run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
         "$(jq -cn --arg d "${BATS_TEST_TMPDIR}/missing" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:331,branch:"b",name:"n",task:"t"}')" \
