@@ -1555,13 +1555,14 @@ STUB
 }
 
 @test "#1112: inactive unlocked session with a caller id is inconclusive before any action" {
-    local mode
+    local mode active sess_state
     for mode in offseat online; do
         case "${mode}" in
-            offseat) export FAKE_SESSION_ACTIVE=no FAKE_SESSION_STATE=online ;;
-            online) export FAKE_SESSION_ACTIVE=yes FAKE_SESSION_STATE=online ;;
+            offseat) active=no sess_state=online ;;
+            online) active=yes sess_state=online ;;
         esac
-        FAKE_LOCKED_HINT=no run "${REALBOX}" --allow-real-box 5.2
+        FAKE_LOCKED_HINT=no FAKE_SESSION_ACTIVE="${active}" FAKE_SESSION_STATE="${sess_state}" \
+            run "${REALBOX}" --allow-real-box 5.2
         assert_equal "${status}" "3"
         assert_output --partial "[INCONCLUSIVE] item 5.2: graphical session graphical-test is not active"
         assert_output --partial "switch back to it"
