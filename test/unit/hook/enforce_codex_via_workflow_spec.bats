@@ -161,3 +161,23 @@ _check() {
         assert_success
     done
 }
+
+@test "wrapper comments cannot hide indirect Codex launches (#1052)" {
+    local body failures=0
+    printf '%s\n' 'codex exec "implement"' > "${BATS_TEST_TMPDIR}/run.sh"
+    for body in $'# don\'t poll\nbash run.sh' 'echo a#b; bash run.sh' \
+        'echo "#"; bash run.sh' 'echo ${#x}; bash run.sh' 'echo `#x`; bash run.sh' \
+        $'# note\ncodex exec "implement"' $'# note\neval codex exec q' \
+        $'# note\nxargs codex exec' $'# note\n$RUN exec q # codex' \
+        $'# note\npython3 -c "import os; os.system(\'codex exec q\')"' \
+        $'# note\nbash missing.sh # codex' $'# note\nbash "$S" # codex' \
+        $'# note\nsetsid bash run.sh' '# codex runs here' $'# x\n./missing.sh # codex'; do
+        printf '%s\n' '#!/usr/bin/env bash' "${body}" > "${BATS_TEST_TMPDIR}/w.sh"
+        _check 'bash w.sh'
+        if [[ "${status}" -ne 2 ]]; then
+            printf 'Unexpected allow: %s\n' "${body}" >&2
+            failures=$((failures + 1))
+        fi
+    done
+    assert_equal "${failures}" 0
+}
