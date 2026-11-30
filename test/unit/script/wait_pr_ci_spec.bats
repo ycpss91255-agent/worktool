@@ -22,6 +22,7 @@ setup() {
     FIXTURE_JSON="${BATS_TEST_TMPDIR}/gh-response.json"
     cat >"${STUB_DIR}/gh" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >>"${GH_CALLS}"
 if [[ -n "${GH_FAILURE:-}" ]]; then
     printf '%s\n' "${GH_FAILURE}" >&2
     exit 1
@@ -36,7 +37,8 @@ EOF
     chmod +x "${STUB_DIR}/gh"
     JQ_BIN="$(command -v jq)"
     NOJQ="$(_path_without_jq)"
-    export PATH="${STUB_DIR}:${PATH}" FIXTURE_JSON JQ_BIN
+    GH_CALLS="${BATS_TEST_TMPDIR}/gh-calls"
+    export PATH="${STUB_DIR}:${PATH}" FIXTURE_JSON JQ_BIN GH_CALLS
 }
 
 # Mirror every PATH command except jq into one directory.
@@ -99,6 +101,23 @@ _once() { run "${SCRIPT}" --repo owner/repo --prs 21 --max-iterations 1 --interv
     PATH="${STUB_DIR}:${NOJQ}" _once --check-filter '.name=="lint"'
     assert_success
     assert_output --partial "ALL_DONE"
+}
+
+@test "an empty headRefOid keeps the mergeable value (#1104)" {
+    _fixture ci-passed SUCCESS 3600
+    jq 'del(.headRefOid)' "${FIXTURE_JSON}" >"${FIXTURE_JSON}.new"
+    mv "${FIXTURE_JSON}.new" "${FIXTURE_JSON}"
+    _once
+    assert_success
+    assert_output --partial "PR21: checks=all-pass mergeable=MERGEABLE"
+}
+
+@test "one poll reads head, mergeable and checks in one gh call (#1104)" {
+    _fixture ci-passed SUCCESS 3600
+    _once
+    assert_success
+    run grep -c '^pr view' "${GH_CALLS}"
+    assert_output 1
 }
 
 @test "the default filter is worktool's ci-passed check" {
