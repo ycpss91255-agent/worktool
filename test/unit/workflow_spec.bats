@@ -2833,9 +2833,30 @@ _pl_resume_run() {
     if [[ $# -ge 3 ]]; then
         replies="$(jq -c --argjson review "$3" '.["review:"] = $review' <<<"${replies}")"
     fi
-    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${template}" \
-        "$(jq -cn --arg d "${root}/src" --argjson a "${extra}" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:386,branch:"b",name:"n",task:"t"} + $a')" \
-        "${replies}" exec-resume
+    local args
+    args="$(jq -cn --arg d "${root}/src" --argjson a "${extra}" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:386,branch:"b",name:"n",task:"t"} + $a')"
+    PATH="${PL_NODE_PATH:-${PATH}}" node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${template}" \
+        "${args}" "${replies}" exec-resume
+}
+
+# Wrap the gh stub in bin dir $1 so --jq filters its output, as gh's
+# built-in jq does; jq stays out of the PATH the tooling runs with (#1104).
+_gh_builtin_jq() {
+    local bin="$1" jq_bin
+    jq_bin="$(command -v jq)"
+    mv "${bin}/gh" "${bin}/gh-raw"
+    cat > "${bin}/gh" <<SH
+#!/usr/bin/env bash
+args=() expr=''
+while [[ \$# -gt 0 ]]; do
+    if [[ "\$1" == --jq ]]; then expr="\$2"; shift 2; continue; fi
+    args+=("\$1"); shift
+done
+[[ -n "\${expr}" ]] || exec '${bin}/gh-raw' "\${args[@]}"
+out="\$('${bin}/gh-raw' "\${args[@]}")" || exit
+printf '%s\\n' "\${out}" | '${jq_bin}' -r "\${expr}" || exit 1
+SH
+    chmod +x "${bin}/gh"
 }
 
 @test "pr-loop resume: an empty branch without a PR enters implementation in its worktree (#403)" {
@@ -2845,6 +2866,7 @@ _pl_resume_run() {
     mkdir -p "${root}/bin"
     printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
     chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
     for extra in '{"implementer":"codex"}' '{"implementer":"claude"}' '{"mode":"light"}'; do
         PATH="${root}/bin:${PATH}" run _pl_resume_run "${extra}"
         assert_success
@@ -2863,12 +2885,33 @@ _pl_resume_run() {
     done
 }
 
+@test "pr-loop resume: the open-PR count needs no host jq (#1104)" {
+    _pl_resume_setup
+    local root="${BATS_TEST_TMPDIR}" nojq
+    nojq="$(_path_without_jq)"
+    mkdir -p "${root}/bin"
+    printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
+    chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
+    PL_NODE_PATH="${root}/bin:${nojq}" run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    run jq -e '.error == null and .result.pr == 7 and .result.ciState == "green" and
+        ([.calls[].role] | index("implement:#386") < index("ci:#7"))' <<<"${output}"
+    assert_success
+    printf '#!/bin/sh\nprintf "[{\\"number\\":7}]\\n"\n' > "${root}/bin/gh-raw"
+    PL_NODE_PATH="${root}/bin:${nojq}" run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    run jq -e '.error == null and ([.calls[].role | startswith("implement:")] | any | not)' <<<"${output}"
+    assert_success
+}
+
 @test "pr-loop resume: implementation retains diagnosis and points its brief at state (#403)" {
     _pl_resume_setup
     local root="${BATS_TEST_TMPDIR}" extra json
     mkdir -p "${root}/bin" "${root}/worktree/n/.agents/state"
     printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
     chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
     printf 'existing diagnosis\n' > "${root}/worktree/n/.agents/state/diagnosis.md"
     for extra in '{"implementer":"codex"}' '{"implementer":"claude"}' '{"mode":"light"}'; do
         PATH="${root}/bin:${PATH}" run _pl_resume_run "${extra}"
