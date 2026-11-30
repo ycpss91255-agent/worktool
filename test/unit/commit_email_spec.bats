@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck source-path=SCRIPTDIR  # resolve `source=` relative to this file's dir
 # test/unit/commit_email_spec.bats - lib/commit_email.sh noreply email
-# predicate (issue #234)
+# check (issues #234, #515)
 #
 # Contract under test:
 #   - every commit in the checked range passes only when its author email
@@ -28,11 +28,20 @@
 #     branch. An input-state matrix pins the failures, and real git repos
 #     pin the exact set of checked commits (1, many, merge, force-push
 #     rewrite, new ref);
+#   - an `<id>+<login>` author or committer address passes only when <id>
+#     is the GitHub ID of <login> (#515): a mismatch fails naming both IDs,
+#     a failed lookup or an empty or non-numeric answer fails closed, a
+#     malformed `+` local part fails with no lookup, each login is looked up
+#     once per run, and noreply@github.com and legacy id-less addresses are
+#     never looked up;
 #   - the record format fed through a real `git log` round-trips, and a
 #     forged old committer date or a forged noreply@github.com committer
 #     does not let a plain author email through;
-#   - the library is pure: no GitHub API call, no `set`, nothing on stdout
-#     at source time.
+#   - the format predicates are pure: only commit_email_lookup_id calls the
+#     GitHub API (`gh`), no function uses curl or wget; sourcing sets
+#     nothing and prints nothing. Specs stub `gh` on PATH: the stub answers
+#     `api users/<login>` from GH_STUB_IDS (`<login> <id>` per line) and
+#     appends every call to GH_STUB_LOG.
 
 load "${BATS_TEST_DIRNAME}/../helper/common"
 
@@ -45,6 +54,45 @@ setup() {
     PLAIN='someone@example.com'
     WEB='noreply@github.com'
     ZERO='0000000000000000000000000000000000000000'
+    _stub_gh
+}
+
+# Put a fake `gh` first on PATH. It logs each call to GH_STUB_LOG, exits
+# GH_STUB_EXIT when that is set, prints GH_STUB_OUT when that is set, and
+# otherwise answers `api users/<login>` with the ID listed for <login> in
+# GH_STUB_IDS (404 for an unknown login). The fixture account someone has
+# ID 12345, matching NR.
+_stub_gh() {
+    local _bin="${BATS_TEST_TMPDIR}/bin"
+    mkdir -p "${_bin}"
+    cat > "${_bin}/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${GH_STUB_LOG}"
+if [[ -n "${GH_STUB_EXIT:-}" ]]; then
+    printf 'gh: stub failure\n' >&2
+    exit "${GH_STUB_EXIT}"
+fi
+if [[ -n "${GH_STUB_OUT+x}" ]]; then
+    printf '%s\n' "${GH_STUB_OUT}"
+    exit 0
+fi
+login="${2#users/}"
+while read -r name id; do
+    [[ "${name}" == "${login}" ]] && { printf '%s\n' "${id}"; exit 0; }
+done < "${GH_STUB_IDS}"
+printf 'gh: HTTP 404: Not Found (users/%s)\n' "${login}" >&2
+exit 1
+STUB
+    chmod +x "${_bin}/gh"
+    export GH_STUB_LOG="${BATS_TEST_TMPDIR}/gh.log" GH_STUB_IDS="${BATS_TEST_TMPDIR}/gh.ids"
+    : > "${GH_STUB_LOG}"
+    printf '%s\n' 'someone 12345' > "${GH_STUB_IDS}"
+    export PATH="${_bin}:${PATH}"
+}
+
+# Print how many times the stub gh was called.
+_gh_calls() {
+    wc -l < "${GH_STUB_LOG}" | tr -d ' '
 }
 
 # Print one commit record: $1 sha, $2 author email, $3 committer email
@@ -83,9 +131,24 @@ _log_evaluate() {
     assert_output ""
 }
 
-@test "commit_email.sh makes no GitHub API call (pure predicate)" {
-    run grep -nE '(^|[^_[:alnum:]])(gh|curl|wget)([[:space:]]|$)' "${LIB_DIR}/commit_email.sh"
+# Print the body of every function commit_email.sh defines, except the one
+# allowed to call the GitHub API (commit_email_lookup_id).
+_pure_function_bodies() {
+    local _f _fs
+    mapfile -t _fs < <(bash -c 'source "$1"; compgen -A function' _ "${LIB_DIR}/commit_email.sh")
+    for _f in "${_fs[@]}"; do
+        [[ "${_f}" == commit_email_lookup_id ]] && continue
+        declare -f "${_f}"
+    done
+}
+
+@test "only commit_email_lookup_id may call the GitHub API; the format predicates stay pure" {
+    run grep -nE '(^|[^_[:alnum:]])(curl|wget)([[:space:]]|$)' "${LIB_DIR}/commit_email.sh"
     assert_failure
+    run _pure_function_bodies
+    assert_success
+    assert_output --partial 'commit_email_is_noreply'
+    refute_output --regexp '(^|[^_[:alnum:]])gh([[:space:]]|$)'
 }
 
 @test "the record format carries no date (no commit-supplied date decides anything)" {
@@ -239,6 +302,82 @@ _evaluate_stderr_only() {
     run commit_email_evaluate < <(printf '%s\t%s\t%s\t%s\t%s' eee5 'A' "${PLAIN}" 'A' "${NR}")
     assert_failure 1
     assert_output --partial 'eee5'
+}
+
+# --- the noreply ID belongs to the login (#515) -------------------------------
+
+@test "evaluate: an ID that is not the login's GitHub ID fails and names both IDs" {
+    run _evaluate_stderr_only < <(_rec aaa1 "${NR}" "${NR}"; _rec bbb2 '99999+someone@users.noreply.github.com' "${NR}")
+    assert_failure 1
+    assert_output --partial 'bbb2'
+    assert_output --partial '99999'
+    assert_output --partial '12345'
+    assert_output --partial '12345+someone@users.noreply.github.com'
+    assert_output --partial 'git commit --amend --no-edit --reset-author'
+    refute_output --partial 'aaa1'
+    run --separate-stderr commit_email_evaluate < <(_rec ccc3 "${NR}" '99999+someone@users.noreply.github.com')
+    assert_failure 1
+    assert_output ''
+}
+
+@test "evaluate: a failed ID lookup (gh error, rate limit, unknown login) fails closed" {
+    run _evaluate_stderr_only < <(_rec aaa1 '12345+nobody@users.noreply.github.com' "${WEB}")
+    assert_failure 1
+    assert_output --partial 'aaa1'
+    assert_output --partial 'could not look up the GitHub ID of nobody'
+    GH_STUB_EXIT=1 run _evaluate_stderr_only < <(_rec bbb2 "${NR}" "${NR}")
+    assert_failure 1
+    assert_output --partial 'could not look up the GitHub ID of someone'
+}
+
+@test "evaluate: an empty or non-numeric ID from the API fails closed" {
+    local _out
+    for _out in '' 'null' '12345abc' ' 12345' '-1'; do
+        GH_STUB_OUT="${_out}" run _evaluate_stderr_only < <(_rec aaa1 "${NR}" "${WEB}")
+        assert_failure 1
+        assert_output --partial 'could not look up the GitHub ID of someone'
+    done
+}
+
+@test "evaluate: a login is looked up once per run, across commits and author and committer" {
+    printf '%s\n' 'other 678' >> "${GH_STUB_IDS}"
+    run commit_email_evaluate < <(_rec aaa1 "${NR}" "${NR}"; _rec bbb2 "${NR}" "${WEB}"
+        _rec ccc3 '678+other@users.noreply.github.com' "${NR}"; _rec ddd4 "${NR}" '678+other@users.noreply.github.com')
+    assert_success
+    run _gh_calls
+    assert_output '2'
+    run grep -c 'api users/someone ' "${GH_STUB_LOG}"
+    assert_output '1'
+    run grep -c 'api users/other ' "${GH_STUB_LOG}"
+    assert_output '1'
+}
+
+@test "evaluate: the noreply@github.com committer still passes and is not looked up" {
+    run commit_email_evaluate < <(_rec aaa1 "${NR}" "${WEB}")
+    assert_success
+    run grep -c 'api users/someone ' "${GH_STUB_LOG}"
+    assert_output '1'
+    run _gh_calls
+    assert_output '1'
+}
+
+@test "evaluate: a legacy id-less noreply address passes as before with no API call" {
+    run commit_email_evaluate < <(_rec aaa1 'someone@users.noreply.github.com' 'someone@users.noreply.github.com'
+        _rec bbb2 'someone@users.noreply.github.com' "${WEB}")
+    assert_success
+    run _gh_calls
+    assert_output '0'
+}
+
+@test "evaluate: a malformed <id>+<login> address fails closed without an API call" {
+    local _e
+    for _e in 'abc+someone' '+someone' '12345+' '12345+some.one' '12345+some/../one' '1+2+someone'; do
+        run _evaluate_stderr_only < <(_rec aaa1 "${_e}@users.noreply.github.com" "${WEB}")
+        assert_failure 1
+        assert_output --partial 'malformed <id>+<login> noreply address'
+    done
+    run _gh_calls
+    assert_output '0'
 }
 
 # --- commit_email_range: input-state matrix --------------------------------

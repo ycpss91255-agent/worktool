@@ -590,12 +590,17 @@ jobs:
   # base..head, push: before..after, new ref: after minus the default
   # branch; a missing or malformed value the event uses fails the job
   # instead of shrinking the range), collects the records with git log
-  # and fails listing each offending commit plus the fix command. No
-  # token is needed: the full history is checked out without credentials.
+  # and fails listing each offending commit plus the fix command. Every
+  # `<id>+<login>` address is also looked up (gh api users/<login>, once
+  # per login) and fails unless <id> is that account's GitHub ID; a failed
+  # lookup fails closed (issue #515). The check step gets the read-only
+  # job token for that lookup; the checkout still persists no credentials.
   commit-email:
     name: commit-email
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Checkout (full history)
         uses: actions/checkout@v4
@@ -605,6 +610,7 @@ jobs:
 
       - name: Check author and committer email of every new commit
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}

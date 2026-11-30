@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lib/commit_email.sh - noreply commit email predicate (issue #234).
+# lib/commit_email.sh - noreply commit email check (issues #234, #515).
 #
 # The repo is public, so every commit the CI checks must carry a GitHub
 # noreply author email (`<id>+<login>@users.noreply.github.com`). Rules:
@@ -9,6 +9,17 @@
 #     `noreply@github.com` (what GitHub commits as for the merge button and
 #     web edits). That address leaks nothing, but it is set locally just as
 #     easily, so it never excuses the author email;
+#   - an `<id>+<login>` address (author or committer) must carry the
+#     GitHub ID of <login> (issue #515): commit_email_evaluate looks the
+#     login up once per run (`gh api users/<login>`) and fails the commit
+#     on a different ID, naming both IDs and the address to use. Any failed
+#     lookup (gh error, unknown login, rate limit, empty or non-numeric
+#     answer) fails closed; a local part with a `+` that is not
+#     `<digits>+<login>` (login: letters, digits, `-`) fails without a
+#     lookup. Legacy id-less `<login>@users.noreply.github.com` addresses
+#     and noreply@github.com are not looked up. Known limit: this proves
+#     the ID matches the login, not who wrote the commit; a renamed account
+#     may mismatch on old commits, which stay out through the range;
 #   - no date decides anything: a commit carries whatever date its maker
 #     set (GIT_COMMITTER_DATE), so a date exemption would be a bypass. The
 #     history made before the rule stays out of the check through the
@@ -16,10 +27,12 @@
 #     after ^default-branch). The range never guesses: a missing or
 #     malformed input fails the check instead of shrinking the range.
 #
-# The predicate is pure: it takes plain data and makes no GitHub API call
-# (the only command it runs is the local `git check-ref-format`);
-# the CI job (.github/workflows/ci.yml, job commit-email) collects the
-# records with `git log` and feeds them in.
+# The format predicates are pure: they take plain data and make no GitHub
+# API call (the only command they run is the local `git check-ref-format`).
+# Only commit_email_lookup_id calls the GitHub API (`gh`, which needs
+# GH_TOKEN in CI); commit_email_evaluate uses it for the ID check. The CI
+# job (.github/workflows/ci.yml, job commit-email) collects the records
+# with `git log` and feeds them in.
 #
 # Public API:
 #   commit_email_log_format        -> prints the `git log --format` that
@@ -48,11 +61,15 @@
 #       or a missing, empty or malformed used input fails closed: exit 1, a
 #       message on stderr, nothing on stdout; no value falls back to a
 #       default.
+#   commit_email_lookup_id <login> -> prints the numeric GitHub ID of
+#       <login>; exit 1 and nothing on stdout when the lookup fails or the
+#       answer is not a plain number.
 #   commit_email_evaluate          (records on stdin)
 #       stdin: one record per line, `<sha>\t<author name>\t<author email>
 #       \t<committer name>\t<committer email>` (the last newline may be
 #       missing).
-#       -> exit 0 = every commit passes, 1 = at least one fails. Every
+#       -> exit 0 = every commit passes (format and noreply ID), 1 = at
+#       least one fails. Every
 #       line it prints is a diagnostic (each offending commit, the counts,
 #       the fix command, the success summary), so it all goes to stderr
 #       through lib/log.sh; stdout stays empty.
@@ -167,18 +184,71 @@ _commit_email_fix() {
     log_info 'A single last commit: git commit --amend --no-edit --reset-author'
 }
 
+# Print the GitHub account ID of login $1 (`gh api users/<login>`).
+# Fails closed: a gh error (unknown login, rate limit, no network or
+# token) or an answer that is not a plain number returns 1, prints nothing.
+commit_email_lookup_id() {
+    local _out
+    _out="$(gh api "users/$1" --jq .id < /dev/null)" || return 1
+    [[ "${_out}" =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "${_out}"
+}
+
+# Check that the ID of noreply email $2 (commit $1) is the GitHub ID of its
+# login. A diagnostic goes to stderr on failure. Legacy id-less noreply
+# addresses and noreply@github.com pass untouched; a local part with a `+`
+# that is not `<digits>+<login>` fails. Uses and fills the caller's
+# associative array _commit_email_ids (login -> ID, empty = lookup failed),
+# so a login is looked up once per commit_email_evaluate run.
+_commit_email_id_ok() {
+    local _where="$1" _email="$2" _local _id _login _real
+    [[ "${_email}" == *@users.noreply.github.com ]] || return 0
+    _local="${_email%@users.noreply.github.com}"
+    [[ "${_local}" == *+* ]] || return 0
+    # A GitHub login is letters, digits and `-`; anything else would end up
+    # in the API path, so it fails before any lookup.
+    if [[ ! "${_local}" =~ ^([0-9]+)\+([A-Za-z0-9-]+)$ ]]; then
+        log_error "${_where} <${_email}>: malformed <id>+<login> noreply address; failing closed."
+        return 1
+    fi
+    _id="${BASH_REMATCH[1]}" _login="${BASH_REMATCH[2]}"
+    if [[ -z "${_commit_email_ids[${_login}]+x}" ]]; then
+        _real="$(commit_email_lookup_id "${_login}")" || _real=''
+        _commit_email_ids[${_login}]="${_real}"
+    fi
+    _real="${_commit_email_ids[${_login}]}"
+    if [[ -z "${_real}" ]]; then
+        log_error "${_where} <${_email}>: could not look up the GitHub ID of ${_login} (GitHub API users/${_login}); failing closed."
+        return 1
+    fi
+    [[ "${_id}" == "${_real}" ]] && return 0
+    log_error "${_where} <${_email}>: ID ${_id} is not the GitHub ID of ${_login} (${_real}); use ${_real}+${_login}@users.noreply.github.com"
+    return 1
+}
+
+# Check one record: $1 sha, $2 author name, $3 author email, $4 committer
+# name, $5 committer email. Diagnostics go to stderr; 1 when it fails.
+_commit_email_record_ok() {
+    local _rc=0
+    if ! commit_email_commit_ok "$3" "$5"; then
+        log_error "$1 author $2 <$3> committer $4 <$5>"
+        return 1
+    fi
+    _commit_email_id_ok "$1 author" "$3" || _rc=1
+    _commit_email_id_ok "$1 committer" "$5" || _rc=1
+    return "${_rc}"
+}
+
 commit_email_evaluate() {
     local _sha _an _ae _cn _ce _bad=0 _n=0
+    local -A _commit_email_ids=()
     while IFS=$'\t' read -r _sha _an _ae _cn _ce || [[ -n "${_sha}" ]]; do
         _n=$((_n + 1))
-        if ! commit_email_commit_ok "${_ae}" "${_ce}"; then
-            _bad=$((_bad + 1))
-            log_error "${_sha} author ${_an} <${_ae}> committer ${_cn} <${_ce}>"
-        fi
+        _commit_email_record_ok "${_sha}" "${_an}" "${_ae}" "${_cn}" "${_ce}" || _bad=$((_bad + 1))
         _sha=''
     done
     if ((_bad > 0)); then
-        log_error "${_bad} of ${_n} commits need a @users.noreply.github.com author and committer email."
+        log_error "${_bad} of ${_n} commits need a @users.noreply.github.com author and committer email whose <id> is the GitHub ID of <login>."
         _commit_email_fix
         return 1
     fi

@@ -16,7 +16,7 @@ worktool/
 │   ├── attribution.sh   署名行判斷(純函式、一份樣式表):attribution_find / attribution_patterns;agent hook enforce_no_attribution 與 CI 檢查(#271)共用(#270)
 │   ├── commit_attribution.sh  commit 訊息與 PR 說明署名檢查:事件範圍、違規 SHA 與行、修正提示(#271)
 │   ├── ci_prior_run.sh  CI meta 路徑的前次 code run 判斷(純函式,不呼叫 GitHub API):ci_prior_run_select / ci_prior_run_evaluate / ci_prior_run_expected_jobs(#688)
-│   ├── commit_email.sh  commit email 判斷(純函式):author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(commit_email_evaluate / commit_email_range,#234)
+│   ├── commit_email.sh  commit email 判斷:author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(格式判斷為純函式,#234);`<id>+<帳號>` 的 ID 須是該帳號的 GitHub ID(只有 commit_email_lookup_id 呼叫 gh,查詢失敗即擋,#515)(commit_email_evaluate / commit_email_range)
 │   ├── config_backup.sh 驗收設定檔備份與還原
 │   ├── distrobox_manager.sh 容器管理器解析
 │   ├── guard.sh         失敗封閉的狀態原語，區分不存在與無法判定，避免失敗被當作通過
@@ -70,7 +70,7 @@ worktool/
 │   │   ├── approval_spec.bats    lib/approval.sh:未貼標籤、有標籤無核准、非 OWNER、agent 標記開頭、正確核准(#187)
 │   │   ├── attribution_spec.bats  lib/attribution.sh:三種署名行在任何位置、大小寫都抓到並原樣列出,只提到 claude 的一般文字不算(#270)
 │   │   ├── commit_attribution_spec.bats  lib/commit_attribution.sh:三種署名、正常訊息、merge commit、範圍外舊 commit 與 PR 說明(#271)
-│   │   ├── commit_email_spec.bats  lib/commit_email.sh:noreply 通過、一般 email 失敗、noreply@github.com committer 不豁免 author、偽造日期／web-flow committer 不能繞過、範圍輸入狀態矩陣(事件用到的欄位缺值即擋、另一事件的欄位忽略)與實際檢查的 commit 集合、git log 往返(#234)
+│   │   ├── commit_email_spec.bats  lib/commit_email.sh:noreply 通過、一般 email 失敗、noreply@github.com committer 不豁免 author、偽造日期／web-flow committer 不能繞過、範圍輸入狀態矩陣(事件用到的欄位缺值即擋、另一事件的欄位忽略)與實際檢查的 commit 集合、git log 往返(#234);以 stub 的 gh 測 noreply ID 核對:一致通過、不一致失敗並列出兩個 ID、查詢失敗或回傳非數字判失敗、格式錯誤不查詢即擋、同一 login 一輪只查一次、noreply@github.com committer 與舊式無 ID 地址不查詢(#515)
 │   │   ├── milestone_gate_yml_spec.bats  milestone-gate.yml 的觸發事件、權限、只跑 main 的可信 checkout、status context 名稱、job 不與 context 同名(文字層級)
 │   │   ├── adr_spec.bats         所有 invariant ADR 的資料驅動格式守門:四節非空、引用 spec 存在、待補揭露
 │   │   ├── adr/                  各 ADR 特有的語意斷言(依 ADR 編號分檔:0004、0005、0006、0007、0008、0009、0010、0011、0012、0013)
@@ -674,9 +674,17 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   `@users.noreply.github.com` 結尾;committer email 也必須是 noreply,或正好是
   `noreply@github.com`(GitHub 自己的 committer:合併按鈕、網頁編輯)。這個
   committer 例外不洩漏個資,但本機一樣設得出來,所以絕不豁免 author。
+  `<id>+<帳號>@users.noreply.github.com` 形式的 author 與 committer email,`<id>` 必須是
+  `<帳號>` 這個 GitHub 帳號的數字 ID(以 GitHub API `users/<帳號>` 查詢,同一輪同一個帳號只查
+  一次,#515)。查詢失敗(gh 錯誤、帳號不存在、rate limit、回傳空值或非數字)一律判失敗
+  (fail closed);local part 含 `+` 卻不是「數字 `+` 帳號」(帳號只允許英數與 `-`)也判失敗,
+  且不查詢。舊式沒有 ID 的 `<帳號>@users.noreply.github.com` 依原規則處理、不查詢。
+  已知限制:只能證明 ID 與帳號一致,不能證明 commit 真的是那個人寫的;帳號改名後,舊 commit
+  的帳號可能對不上,舊歷史一樣靠檢查範圍排除。
   **不以任何日期豁免**:commit 日期由提交者自訂(`GIT_COMMITTER_DATE`),以日期
   放行等於留後門;規則之前的歷史靠檢查範圍排除(main 歷史不改寫、不 force push)。
-- **機制**:`ci.yml` 的 `commit-email` job(單一 `ubuntu-latest`,不需 token,
+- **機制**:`ci.yml` 的 `commit-email` job(單一 `ubuntu-latest`,`permissions` 只有
+  `contents: read`,檢查步驟以 `GH_TOKEN: ${{ github.token }}` 查 noreply ID,
   `fetch-depth: 0`、`persist-credentials: false`)以 `commit_email_range` 取範圍
   (PR:base..head;push:before..after;只有 `before` 為 40 個 0 才算新 ref,查 `after`
   可達、但不在預設分支上的每一個 commit,不只最頂端那個)。只驗證該事件用到的輸入:
@@ -685,10 +693,11 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   hex(GitHub repo 為 SHA-1);預設分支 ref 以 `git check-ref-format` 驗證。用到的輸入缺值、
   空值或格式不對一律失敗,不退回任何預設範圍;通過後
   再用 `git log` 取出 `<sha>\t<author>\t<email>\t<committer>\t<email>`
-  紀錄交給 `lib/commit_email.sh` 的 `commit_email_evaluate`,在 stderr 列出每個違規 commit 與
-  修正指令後失敗。`ci-passed` 要求它 `success`。`test/unit/commit_email_spec.bats`
+  紀錄交給 `lib/commit_email.sh` 的 `commit_email_evaluate`,在 stderr 列出每個違規 commit
+  (ID 不一致時寫出 email 的 ID、帳號真正的 ID 與該用的地址)與修正指令後失敗。`ci-passed` 要求它 `success`。`test/unit/commit_email_spec.bats`
   測判斷規則,`test/unit/ci_yml_spec.bats` 釘住 job 接線。
-- **修正**:`git config user.email "<id>+<帳號>@users.noreply.github.com"` 後,
+- **修正**:`git config user.email "<id>+<帳號>@users.noreply.github.com"`(`<id>` 用帳號真正的
+  GitHub ID)後,
   `git rebase -r --exec 'git commit --amend --no-edit --reset-author' origin/main`
   改寫 PR 分支,再 `git push --force-with-lease`。
 
