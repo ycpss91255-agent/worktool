@@ -10,6 +10,8 @@ setup() {
     : >"${MATRIX_STATE}/boxes"
     export FAKE_STATE_DIR="${MATRIX_STATE}"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/distrobox"
+    # The copied checkout is not a git work tree; the inner 5.1 asks for HEAD.
+    install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/git"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/bin/just"
     cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
 #!/usr/bin/env bash

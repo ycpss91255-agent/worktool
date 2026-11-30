@@ -1155,6 +1155,22 @@ STUB
     assert_line "cleanup-rc=0"
 }
 
+@test "5.1: an unresolvable head SHA fails before scratch, box or comment (#1096)" {
+    local _case
+    # rev-parse failing with a plausible SHA, printing nothing, printing a short SHA.
+    for _case in '128:0123456789abcdef0123456789abcdef01234567' '0:' '0:0123456'; do
+        FAKE_GIT_HEAD_RC="${_case%%:*}" FAKE_GIT_HEAD="${_case#*:}" \
+            run "${REALBOX}" --allow-real-box 5.1
+        assert_failure 1
+        assert_output --partial 'cannot resolve the head commit'
+        assert_equal "$(_count_calls 'just box assemble')" '0'
+        assert_equal "$(_count_calls gh)" '0'
+        run find "${TMPDIR}" -mindepth 1 -print
+        assert_success
+        assert_output ''
+    done
+}
+
 @test "5.1: distrobox list prints a plausible table but exits 1 (plausible output, non-zero exit)" {
     _seed_box other
     FAKE_DBX_LIST_RC=1 run "${REALBOX}" --allow-real-box 5.1
