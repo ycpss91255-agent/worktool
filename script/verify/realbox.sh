@@ -621,7 +621,7 @@ _51_write_body() {
 
 # Publish this run's three lines, then verify THAT comment by id. An old
 # comment that looks the same must not be able to answer for this run, so the
-# body carries a per-run id and all three lines are required verbatim.
+# body carries a per-run id, the head SHA and all three lines verbatim.
 _51_publish() {
     local _tag="$1" _run_id="$2" _url _cid _posted
     _51_write_body "${_tag}" "${_run_id}" || return 1
@@ -639,11 +639,12 @@ _51_publish() {
     # jq's status is checked separately from its answer: a jq that died
     # half-way must not be read as "posted=0", or as anything else.
     _posted="$(jq -r --arg rid "${_run_id}" --arg tag "${_tag}" --arg iss "${ISSUE}" \
-        --arg comment_tag "${COMMENT_TAG}" \
+        --arg comment_tag "${COMMENT_TAG}" --arg head "${_51_HEAD}" \
         --rawfile three "${_51_W}/three.txt" '
             ($three | rtrimstr("\n") | split("\n")) as $lines
             | if (.issue_url | endswith("/issues/" + $iss))
                  and (.body | contains($tag)) and (.body | contains($rid))
+                 and (.body | contains(", head " + $head + ")"))
                  and ($comment_tag == "" or (.body | startswith($comment_tag + " ")))
                  and ([$lines[] as $l | (.body | contains($l))] | all)
               then 1 else 0 end' "${_51_W}/posted.json")" \
@@ -655,9 +656,9 @@ _51_publish() {
             return 1
             ;;
     esac
-    printf 'posted=%s comment=%s run=%s\n' "${_posted}" "${_cid}" "${_run_id}"
+    printf 'posted=%s comment=%s run=%s head=%s\n' "${_posted}" "${_cid}" "${_run_id}" "${_51_HEAD}"
     [[ "${_posted}" == "1" ]] \
-        || { guard_fail "comment ${_cid} on #${ISSUE} does not carry run id ${_run_id} plus the three lines measured above"; return 1; }
+        || { guard_fail "comment ${_cid} on #${ISSUE} does not carry run id ${_run_id}, head ${_51_HEAD} plus the three lines measured above"; return 1; }
     return 0
 }
 
