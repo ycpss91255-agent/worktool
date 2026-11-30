@@ -5909,6 +5909,19 @@ test unit test/unit/pending.bats'
     assert_output 2
 }
 
+@test "pr-loop ignores marker lines inside fenced code blocks in the human body (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto"
+    mkdir -p "$root"
+    jq -n '{body:("[codex]\n```text\n<!-- pr-loop:auto:start -->\nexample\n<!-- pr-loop:auto:end -->\n```\n" +
+        "<!-- pr-loop:auto:start -->\nold\n<!-- pr-loop:auto:end -->\nHuman tail"),
+        headRefOid:"aaaaaaa",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 first commit\n' > "$root/commits"
+    _pl_auto_body
+    run jq -e '.body == ("[codex]\n```text\n<!-- pr-loop:auto:start -->\nexample\n<!-- pr-loop:auto:end -->\n```\n" +
+        "<!-- pr-loop:auto:start -->\nhead: aaaaaaa\n\n## commits\n- 1111111 first commit\n\nCI: green\n<!-- pr-loop:auto:end -->\nHuman tail")' "$root/pr.json"
+    assert_success
+}
+
 @test "milestone-handover permits only proven inactive CI route placeholders (#1088)" {
     local sample checks routing replies mutation
     sample="${REPO_ROOT}/test/unit/fixture/handover-routing-1087.json"
