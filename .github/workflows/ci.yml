@@ -576,14 +576,10 @@ jobs:
           WORKTOOL_VERIFY_GATE_RUN: ${{ github.run_id }}
           WORKTOOL_VERIFY_GATE_SHA: ${{ github.event.pull_request.head.sha }}
           WORKTOOL_VERIFY_GATE_REPO: ${{ github.repository }}
-        # Docker gates mount the checkout through the runner's daemon, so
-        # its absolute path must be identical inside and outside this container.
-        run: |
-          set -euo pipefail
-          docker run --rm -e TEST_IMAGE_PREBUILT -e GH_TOKEN -e CI -e WORKTOOL_VERIFY_GATE_RUN -e WORKTOOL_VERIFY_GATE_SHA -e WORKTOOL_VERIFY_GATE_REPO \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "${PWD}:${PWD}" -w "${PWD}" \
-            worktool-verify:local -c 'just verify all'
+        # The same entry a local run uses (#1097): it mounts the checkout at
+        # the same absolute path inside and outside the container, so Docker
+        # gates started through the runner's daemon see the same code.
+        run: just test verify-all
 
   # Commit email (issue #234): the repo is public, so every new commit must
   # carry a GitHub noreply author email and a noreply (or GitHub's own
