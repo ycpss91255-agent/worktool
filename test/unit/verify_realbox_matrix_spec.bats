@@ -69,7 +69,7 @@ STUB
     run --separate-stderr "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
     assert_line 'interrupt-matrix: FAIL'
-    refute_output --partial 'posted=0 PASS'
+    refute_output --partial 'record=0 PASS'
     read -r pid <"${MATRIX_STATE}/child.pid"
     local -a records=("${TMPDIR}"/wt-m3-54.*/cleanup.pid)
     [ -f "${records[0]}" ]
@@ -88,7 +88,7 @@ STUB
     cat >"${MATRIX_STATE}/bin/grep" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "${1:-}" == -qE && "${2:-}" == '^cleanup-rc=[1-9]|^posted=' ]]; then
+if [[ "${1:-}" == -qE && "${2:-}" == '^cleanup-rc=[1-9]|^record=' ]]; then
     printf 'capture read failed\n' >&2
     exit 2
 fi
@@ -100,7 +100,7 @@ STUB
     assert_line 'capture read failed'
     assert_line --partial 'interrupt assemble INT: FAIL ('
     assert_line 'interrupt-matrix: FAIL'
-    refute_output --partial 'posted=0 PASS'
+    refute_output --partial 'record=0 PASS'
 }
 
 @test "#710: EPERM while an owned group survives preserves recovery evidence" {
@@ -129,7 +129,7 @@ STUB
     [[ "${stderr}" == *"[ERROR] interrupt cleanup: kept evidence=${evidence};"* ]]
     [[ "${stderr}" == *'[ERROR] interrupt cleanup: surviving process: pid='* ]]
     [[ "${stderr}" == *'[ERROR] interrupt cleanup: manual recovery:'* ]]
-    refute_output --partial 'posted=0 PASS'
+    refute_output --partial 'record=0 PASS'
 }
 
 @test "#710: unreadable survivor stat fails the stop and preserves manual recovery evidence" {
@@ -165,7 +165,7 @@ STUB
     [ -f "${evidence}/assemble-INT/capture" ]
     [[ "${stderr}" == *"[ERROR] interrupt cleanup: kept evidence=${evidence};"* ]]
     [[ "${stderr}" == *'[ERROR] interrupt cleanup: manual recovery:'* ]]
-    refute_output --partial 'posted=0 PASS'
+    refute_output --partial 'record=0 PASS'
 }
 
 _matrix_failed_cell_resident() {
@@ -178,7 +178,7 @@ exit 130
 STUB
 }
 
-@test "5.4: comment tags reach every child unchanged and stay absent when omitted" {
+@test "5.4: every child writes into its own record directory and the tag goes into the matrix record" {
     _matrix_response_clock
     cat >"${MATRIX_STATE}/bin/setsid" <<'STUB'
 #!/usr/bin/env bash
@@ -190,20 +190,16 @@ STUB
     chmod +x "${MATRIX_STATE}/bin/setsid"
     run "${REALBOX}" --allow-real-box --comment-tag '[codex]' 5.4
     assert_success
+    run head -n 1 "$(_matrix_record_path)"
+    assert_output --regexp '^\[codex\] M3 5\.4 interrupt matrix \('
     run cat "${MATRIX_STATE}/child-argv"
     assert_success
     [ "${#lines[@]}" -eq 6 ]
     local line
     for line in "${lines[@]}"; do
-        [[ "${line}" == *'<--comment-tag><[codex]>'* ]]
+        [[ "${line}" == *'<--record-dir><'*'/records>'* ]]
+        [[ "${line}" != *'<--comment-tag>'* ]]
     done
-    : >"${MATRIX_STATE}/child-argv"
-    run "${REALBOX}" --allow-real-box 5.4
-    assert_success
-    run cat "${MATRIX_STATE}/child-argv"
-    assert_success
-    [ "${#lines[@]}" -eq 6 ]
-    refute_output --partial '<--comment-tag>'
 }
 
 @test "5.4: all six event-driven interrupts pass with nonzero interrupted assemble" {
@@ -215,7 +211,7 @@ STUB
         for signal in INT TERM HUP; do
             assert_line --regexp "^interrupt ${phase} ${signal}: signal-phase=${phase} signal-after-ms=[0-9]+$"
             case "${signal}" in INT) code=130 ;; TERM) code=143 ;; HUP) code=129 ;; esac
-            expected+="interrupt ${phase} ${signal}: rc=${code} cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS"$'\n'
+            expected+="interrupt ${phase} ${signal}: rc=${code} cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS"$'\n'
         done
     done
     expected+='interrupt-matrix: PASS (6/6)'
@@ -334,7 +330,7 @@ STUB
     assert_line --partial 'interrupt assemble INT: observable event missed'
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'signal-phase=assemble'
-    refute_output --partial 'posted=0 PASS'
+    refute_output --partial 'record=0 PASS'
     [ ! -s "${MATRIX_STATE}/boxes" ]
 }
 
@@ -348,7 +344,7 @@ STUB
     assert_failure 1
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'signal-phase=assemble'
-    refute_output --partial 'posted=0 PASS'
+    refute_output --partial 'record=0 PASS'
     [ ! -s "${MATRIX_STATE}/boxes" ]
 }
 
@@ -370,7 +366,7 @@ STUB
     assert_line --partial 'interrupt assemble INT: FAIL (rc=130; cleanup-rc=0; evidence='
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'signal-phase=assemble'
-    refute_output --partial 'posted=0 PASS'
+    refute_output --partial 'record=0 PASS'
     [ ! -s "${MATRIX_STATE}/boxes" ]
 }
 
@@ -737,32 +733,18 @@ STUB
     [ ! -e "${MATRIX_STATE}/comments" ]
 }
 
-@test "5.4: a failed initial comment snapshot reports the cell before starting" {
-    cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-echo '[]'
-exit 1
-STUB
-    run "${REALBOX}" --allow-real-box 5.4
-    assert_failure 1
-    assert_line 'interrupt assemble INT: FAIL (cannot snapshot issue comments)'
-    assert_line 'interrupt-matrix: FAIL'
-    [ ! -s "${MATRIX_STATE}/boxes" ]
-    [ ! -e "${MATRIX_STATE}/home" ]
-}
-
-@test "5.4: changed comment IDs fail the cell even with successful cleanup" {
+@test "5.4: a record file left by the interrupted 5.1 fails the cell even with successful cleanup" {
     _matrix_response_clock
-    cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
+    mkdir -p "${MATRIX_STATE}/original"
+    install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/original/just"
+    cat >"${MATRIX_STATE}/bin/just" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ -e "${MATRIX_STATE}/snapshot-taken" ]]; then
-    echo '["new-comment-id"]'
-else
-    touch "${MATRIX_STATE}/snapshot-taken"
-    echo '[]'
+if [[ "${2:-}" == assemble ]]; then
+    mkdir -p "${TMPDIR}/records"
+    : >"${TMPDIR}/records/m3-51-20261201T000000Z-1.record"
 fi
+exec "${MATRIX_STATE}/original/just" "$@"
 STUB
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
@@ -772,7 +754,7 @@ STUB
     [ ! -s "${MATRIX_STATE}/boxes" ]
 }
 
-@test "5.4: a posted capture line fails the cell even with unchanged comment IDs" {
+@test "5.4: a record capture line fails the cell even without a record file" {
     _matrix_response_clock
     mkdir -p "${MATRIX_STATE}/original"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/original/just"
@@ -780,13 +762,13 @@ STUB
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${2:-}" == assemble ]]; then
-    echo 'posted=1 comment=unexpected' >&2
+    echo 'record=/nowhere run=x head=y' >&2
 fi
 exec "${MATRIX_STATE}/original/just" "$@"
 STUB
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
-    assert_line 'posted=1 comment=unexpected'
+    assert_line 'record=/nowhere run=x head=y'
     assert_line --partial 'interrupt assemble INT: FAIL (rc=130; cleanup-rc=0; evidence='
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'interrupt-matrix: PASS'
@@ -978,7 +960,6 @@ _matrix_assert_recovery() {
     [ -f "${records[0]}" ]
     [ "$(cat "${records[0]}")" = "${pid}" ]
     evidence="${records[0]%/cleanup.pid}"
-    [ -f "${evidence}/assemble-INT/comments-before" ]
     [ "$(cat "${evidence}/assemble-INT/capture")" = resident-ready ]
     kill -0 "${survivor}"
     [[ "${diagnostics}" == *"kept evidence=${evidence};"* ]]
@@ -1048,45 +1029,14 @@ STUB
     [[ "${stderr}" != *'child reap wait deadline exceeded'* ]]
 }
 
-# Inner 5.1 posts stay recorded as an unexpected comment. The outer 5.4
-# record is the only body naming the matrix; it is kept for read-back.
+# The test machine has no GitHub access: any gh call is recorded and refused.
 _matrix_record_gh() {
     cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-set -euo pipefail
-printf '%s\n' "$*" >>"${MATRIX_STATE}/gh-calls"
-if [[ "$1 $2" == 'issue view' ]]; then
-    echo '[]'
-elif [[ "$1 $2" == 'issue comment' && "$4 $5" == "--repo ycpss91255/worktool" ]] \
-    && grep -q 'M3 5.4 interrupt matrix' "$7"; then
-    [[ "${MATRIX_RECORD_FAIL:-}" != post ]] || exit 1
-    cp -- "$7" "${MATRIX_STATE}/record-body"
-    echo "https://github.com/ycpss91255/worktool/issues/$3#issuecomment-9054"
-elif [[ "$1 $2" == 'api repos/ycpss91255/worktool/issues/comments/9054' ]]; then
-    [[ "${MATRIX_RECORD_FAIL:-}" != read ]] || exit 1
-    sed -e "${MATRIX_RECORD_TAMPER:-}" "${MATRIX_STATE}/record-body" >"${MATRIX_STATE}/record-read"
-    jq -n --rawfile body "${MATRIX_STATE}/record-read" \
-        '{issue_url: "https://api.github.com/repos/ycpss91255/worktool/issues/22", body: $body}'
-else
-    echo posted >>"${MATRIX_STATE}/comments"
-    exit 1
-fi
+echo posted >>"${MATRIX_STATE}/comments"
+exit 1
 STUB
     chmod +x "${MATRIX_STATE}/bin/gh"
-}
-
-@test "#1095: a failed record post or read-back never passes the matrix" {
-    _matrix_response_clock
-    local mode
-    for mode in post read; do
-        rm -f "${MATRIX_STATE}/gh-calls"
-        MATRIX_RECORD_FAIL="${mode}" run "${REALBOX}" --allow-real-box 5.4
-        assert_failure 1
-        assert_line 'interrupt-matrix: FAIL'
-        refute_output --partial 'interrupt-matrix: PASS'
-        run grep -c '^issue comment 22 ' "${MATRIX_STATE}/gh-calls"
-        assert_output 1
-    done
 }
 
 # The copied tree is not a checkout; answer its HEAD lookup with a fixed SHA.
@@ -1096,7 +1046,8 @@ _matrix_head_git() {
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${MATRIX_STATE}/git-calls"
-case "$1 $3" in
+case "$1 ${3:-}" in
+    '--version ') printf 'git version matrix\n' ;;
     '-C rev-parse') printf '%s\n' "${MATRIX_HEAD_SHA}" ;;
     '-C status') ;;
     *) exit 1 ;;
@@ -1105,23 +1056,40 @@ STUB
     chmod +x "${MATRIX_STATE}/bin/git"
 }
 
-@test "#1095: a passing matrix records every cell, its run id and the full head SHA" {
+# The record file the last 5.4 run wrote: its path is on the
+# `interrupt-matrix-record:` line.
+_matrix_record_path() {
+    local line
+    for line in "${lines[@]}"; do
+        [[ "${line}" =~ ^interrupt-matrix-record:\ record=([^\ ]+)\ run= ]] || continue
+        printf '%s\n' "${BASH_REMATCH[1]}"
+        return 0
+    done
+    return 1
+}
+
+@test "#1095 #1102: a passing matrix writes a record of every cell, its run id and the full head SHA" {
     _matrix_response_clock
     run --separate-stderr "${REALBOX}" --allow-real-box 5.4
     assert_success
-    local record_re="^interrupt-matrix-record: posted=1 comment=9054 run=(m3-54-[0-9]{8}T[0-9]{6}Z-[0-9]+) head=${MATRIX_HEAD_SHA}$"
+    local record_re="^interrupt-matrix-record: record=(${HOME}/.local/state/worktool/realbox-records/(m3-54-[0-9]{8}T[0-9]{6}Z-[0-9]+)\\.record) run=(m3-54-[0-9]{8}T[0-9]{6}Z-[0-9]+) head=${MATRIX_HEAD_SHA}$"
     assert_line --regexp "${record_re}"
     assert_equal "${lines[-1]}" 'interrupt-matrix: PASS (6/6)'
-    local line run_id='' cells=0 body="${MATRIX_STATE}/record-body"
+    local line run_id='' body='' cells=0
     local -a out=("${lines[@]}")
     for line in "${out[@]}"; do
-        [[ ! "${line}" =~ ${record_re} ]] || run_id="${BASH_REMATCH[1]}"
+        if [[ "${line}" =~ ${record_re} ]]; then body="${BASH_REMATCH[1]}"; run_id="${BASH_REMATCH[3]}"; fi
     done
     [ -n "${run_id}" ]
+    [ -f "${body}" ]
     run head -n 1 "${body}"
     assert_output --regexp "^M3 5\.4 interrupt matrix \(.+, run ${run_id}, head ${MATRIX_HEAD_SHA}\)$"
-    grep -qFx "run=${run_id}" "${body}"
-    grep -qFx "head=${MATRIX_HEAD_SHA}" "${body}"
+    grep -qFx 'item: 5.4' "${body}"
+    grep -qFx "run: ${run_id}" "${body}"
+    grep -qFx "head: ${MATRIX_HEAD_SHA}" "${body}"
+    grep -q '^tool: distrobox ' "${body}"
+    run bash -c 'source "$1/lib/guard.sh"; source "$1/lib/realbox_record.sh"; realbox_record_check "$2"' _ "${REPO_ROOT}" "${body}"
+    assert_success
     # One HEAD lookup for the matrix record, plus one per inner 5.1 (rev-parse
     # and the clean-tree status check).
     run grep -c ' rev-parse ' "${MATRIX_STATE}/git-calls"
@@ -1134,51 +1102,50 @@ STUB
         cells=$((cells + 1))
     done
     [ "${cells}" -eq 12 ]
+    # No GitHub access was needed or attempted.
+    [ ! -e "${MATRIX_STATE}/comments" ]
 }
 
-@test "#1095: a read-back that differs from the posted record fails the matrix" {
-    _matrix_response_clock
-    local tamper
-    for tamper in '/^interrupt bench HUP: /d' "s/^head=${MATRIX_HEAD_SHA}\$/head=${MATRIX_HEAD_SHA%?}0/" \
-        's/^run=m3-54-/run=m3-51-/' "\$a\\"; do
-        MATRIX_RECORD_TAMPER="${tamper}" run "${REALBOX}" --allow-real-box 5.4
-        assert_failure 1
-        assert_line --regexp '^interrupt-matrix-record: posted=0 comment=9054 run=m3-54-[^ ]+ head=[0-9a-f]{40}$'
-        assert_line 'interrupt-matrix: FAIL'
-        refute_output --partial 'posted=1 comment=9054'
-        refute_output --partial 'interrupt-matrix: PASS'
-    done
-}
-
-# The posted record holds exactly the cell lines the run printed ($2...),
-# in order, including the line matching $1.
+# The record holds exactly the cell lines the run printed ($2...), in order,
+# including the line matching $1.
 _matrix_assert_recorded_cells() {
-    local line printed='' expected="$1"
+    local line printed='' expected="$1" body
     shift
     for line in "$@"; do
         [[ "${line}" == 'interrupt '[ab]*': '* ]] && printed+="${line}"$'\n'
     done
     [[ "${printed}" == *"${expected}"* ]]
-    run grep '^interrupt [ab]' "${MATRIX_STATE}/record-body"
+    body="$(_matrix_record_path)"
+    run grep '^interrupt [ab]' "${body}"
     assert_output "${printed%$'\n'}"
 }
 
-@test "#1095: a matrix that does not pass still records the cells it ran" {
+@test "#1095 #1102: a matrix that does not pass still records the cells it ran" {
     _matrix_response_clock
     MATRIX_BENCH_EXIT_CELL=bench-INT MATRIX_BENCH_RC=3 \
         run "${REALBOX}" --allow-real-box 5.4
     assert_failure 3
-    assert_line --regexp "^interrupt-matrix-record: posted=1 comment=9054 run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
+    assert_line --regexp "^interrupt-matrix-record: record=[^ ]+ run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
     assert_line 'interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)'
     _matrix_assert_recorded_cells 'interrupt bench INT: INCONCLUSIVE (rc=3;' "${lines[@]}"
-    rm -f -- "${MATRIX_STATE}/record-body"
+    rm -rf -- "${HOME}/.local/state"
     sed -i "/elif \[\[ \"\${phase}\" == bench \]\]; then/a\\
     if [[ \"\${TMPDIR}/\" == */bench-TERM/* ]]; then exit 1; fi" "${MATRIX_STATE}/bin/just"
     MATRIX_BENCH_EXIT_CELL=bench-INT MATRIX_BENCH_RC=3 \
         run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
-    assert_line --regexp "^interrupt-matrix-record: posted=1 comment=9054 run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
+    assert_line --regexp "^interrupt-matrix-record: record=[^ ]+ run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'interrupt-matrix: PASS'
     _matrix_assert_recorded_cells 'interrupt bench TERM: FAIL (rc=1; cleanup-rc=0; evidence=' "${lines[@]}"
+}
+
+@test "#1102: an unwritable record directory fails the matrix instead of passing without a record" {
+    _matrix_response_clock
+    mkdir -p "${BATS_TEST_TMPDIR}/ro"
+    : >"${BATS_TEST_TMPDIR}/ro/notadir"
+    run "${REALBOX}" --allow-real-box --record-dir "${BATS_TEST_TMPDIR}/ro/notadir" 5.4
+    assert_failure 1
+    assert_line 'interrupt-matrix: FAIL'
+    refute_output --partial 'interrupt-matrix: PASS'
 }
