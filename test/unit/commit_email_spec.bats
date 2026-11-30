@@ -346,6 +346,23 @@ _evaluate_stderr_only() {
     assert_output '1'
 }
 
+@test "evaluate: the noreply@github.com committer still passes and is not looked up" {
+    run commit_email_evaluate < <(_rec aaa1 "${NR}" "${WEB}")
+    assert_success
+    run grep -c 'api users/someone ' "${GH_STUB_LOG}"
+    assert_output '1'
+    run _gh_calls
+    assert_output '1'
+}
+
+@test "evaluate: a legacy id-less noreply address passes as before with no API call" {
+    run commit_email_evaluate < <(_rec aaa1 'someone@users.noreply.github.com' 'someone@users.noreply.github.com'
+        _rec bbb2 'someone@users.noreply.github.com' "${WEB}")
+    assert_success
+    run _gh_calls
+    assert_output '0'
+}
+
 # --- commit_email_range: input-state matrix --------------------------------
 #
 # The inputs the event uses are validated: pull_request -> base, head and
