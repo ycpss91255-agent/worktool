@@ -4974,7 +4974,9 @@ case "$1 $2" in
         ;;
     "pr checks") exit 0 ;;
     "run list")
-        if [ "${*#*--created}" != "$*" ]; then
+        if [ "${*#*--commit}" != "$*" ]; then
+            printf '%s\n' '[{"databaseId":2,"createdAt":"2099-01-01T00:00:00Z","headSha":"abc","event":"pull_request"}]'
+        elif [ "${*#*--created}" != "$*" ]; then
             printf '%s\n' '[{"databaseId":2,"createdAt":"2099-01-01T00:00:00Z","headSha":"abc","event":"pull_request"}]'
         elif [ "${AUTO_DELAYED_OLD:-0}" = 1 ] && [ -e "$AUTO_ROOT/second-log" ]; then
             printf '%s\n' '[{"databaseId":2}]'
@@ -5039,6 +5041,11 @@ _pl_auto_body() {
     if [[ "${AUTO_DELAYED_OLD:-0}" == 1 ]]; then
         printf '#!/bin/sh\nexit 1\n' > "$root/bin/sleep"
         chmod +x "$root/bin/sleep"
+    fi
+    # A local clock ahead of GitHub must not hide the fresh final-body run.
+    if [[ "${AUTO_CLOCK_SKEW:-0}" == 1 ]]; then
+        printf '#!/bin/sh\nprintf "%%s\\n" 2100-01-01T00:00:00Z\n' > "$root/bin/date"
+        chmod +x "$root/bin/date"
     fi
     chmod +x "$root/bin/gh" "$root/bin/just"
     AUTO_ROOT="$root" PATH="$root/bin:$PATH" run _pl_run \
@@ -5887,6 +5894,19 @@ test unit test/unit/pending.bats'
         (.result.blockingLeft | index("final body CI did not go green on the same head") != null)' <<<"$json"
     assert_success
     [[ ! -e "$root/watched" ]]
+}
+
+@test "pr-loop finds the final body CI run despite a local clock ahead of GitHub (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto" json
+    mkdir -p "$root"
+    jq -n '{body:"[codex] Human text",headRefOid:"abc",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 first commit\n' > "$root/commits"
+    AUTO_REAL_CI=1 AUTO_CLOCK_SKEW=1 _pl_auto_body
+    json="$output"
+    run jq -e '.result.ciState == "green" and .result.blockingLeft == []' <<<"$json"
+    assert_success
+    run cat "$root/watched"
+    assert_output 2
 }
 
 @test "milestone-handover permits only proven inactive CI route placeholders (#1088)" {
