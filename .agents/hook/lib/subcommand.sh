@@ -513,9 +513,10 @@ _hook_strip_heredocs() {
 _HOOK_UNQUOTE_AWK="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/unquote.awk"
 
 # _hook_unquote - read a command on stdin and print it through the quoting
-# pass: opaque words carry each separator as \001 plus a letter.
+# pass: opaque words carry each separator as \001 plus a letter. A caller
+# reading a script file sets _HOOK_COMMENTS=1 to drop its # comments.
 _hook_unquote() {
-    awk -f "${_HOOK_UNQUOTE_AWK}"
+    awk -v comments="${_HOOK_COMMENTS:-0}" -f "${_HOOK_UNQUOTE_AWK}"
 }
 
 # _hook_decode_sep <word> - the word with its separator escapes (\001a-k)
