@@ -1606,6 +1606,13 @@ item_52() {
 # =============================================================================
 _53_CREATED=0
 _53_W=""
+_53_LINES=""
+
+# Print a result line of this item and keep it for the record (#1102).
+_53_say() {
+    printf '%s\n' "$1"
+    _53_LINES+="$1"$'\n'
+}
 
 _53_cleanup() {
     local _crc=0
@@ -1628,7 +1635,7 @@ _53_cleanup() {
     if [[ "${_crc}" -eq 0 && -n "${_53_W}" ]]; then
         rm -rf -- "${_53_W}" || _crc=1
     fi
-    printf 'decoy-cleanup-rc=%s\n' "${_crc}"
+    _53_say "decoy-cleanup-rc=${_crc}"
     return "${_crc}"
 }
 
@@ -1649,7 +1656,7 @@ _53_still_there() {
         || { guard_fail "distrobox list failed -- 'the box was not deleted' must not be concluded from a list nobody could read"; return 1; }
     [[ "${_e}" -eq 0 ]] \
         || { guard_fail "box '${BOX}' is gone -- it should NOT have been removed"; return 1; }
-    printf 'still-there=%s\n' "${BOX}"
+    _53_say "still-there=${BOX}"
 }
 
 _53_body() {
@@ -1661,7 +1668,7 @@ _53_body() {
     _BOX_REFUSAL_CONFIRMED=0
     item_51
     _rc51=$?
-    printf '51-rc=%s\n' "${_rc51}"
+    _53_say "51-rc=${_rc51}"
     [[ "${_rc51}" -ne 3 ]] || return 3
     [[ "${_rc51}" -ne 0 ]] \
         || { guard_fail "5.1 did NOT refuse a pre-existing '${BOX}' box"; return 1; }
@@ -1673,7 +1680,7 @@ _53_body() {
     _BOX_REFUSAL_CONFIRMED=0
     _52_step2_apply
     _rc52=$?
-    printf '52-rc=%s\n' "${_rc52}"
+    _53_say "52-rc=${_rc52}"
     [[ "${_rc52}" -ne 3 ]] || return 3
     if [[ "${_rc52}" -eq 0 ]]; then
         _cleanup_pop_run
@@ -1688,14 +1695,16 @@ _53_body() {
 }
 
 _53_require_tools() {
-    guard_require ghostty distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname \
-        mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps realpath stat touch || return $?
+    guard_require ghostty distrobox just mktemp timeout awk grep cut sort wc tee date uname \
+        mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps realpath stat touch git || return $?
     _52_window_require_tools
 }
 
 item_53() {
     _53_CREATED=0
+    _53_LINES=""
     _53_require_tools || return $?
+    _51_resolve_head || return 1
     # The decoy has to be OURS: refuse if a box of that name already exists,
     # so this item can never remove one the maintainer cares about.
     _refuse_preexisting_box \
@@ -1709,6 +1718,12 @@ item_53() {
     local _rc=0
     _53_body || _rc=$?
     _cleanup_pop_run || _rc=1
+    # The record claims a refused-and-untouched run, so it is written last.
+    if [[ "${_rc}" -eq 0 ]]; then
+        local _stamp
+        _stamp="$(date -u +%Y%m%dT%H%M%SZ)" || { guard_fail "date failed"; return 1; }
+        _record_emit 5.3 'M3 5.3 negative refusal' "m3-53-${_stamp}-$$" "${_51_HEAD}" "${_53_LINES%$'\n'}" || _rc=1
+    fi
     return "${_rc}"
 }
 

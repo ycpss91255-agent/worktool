@@ -641,7 +641,7 @@ EOF
 _path_without() {
     local _tool _path="${BATS_TEST_TMPDIR}/without-$1"
     mkdir -p "${_path}"
-    for _tool in env bash dirname realpath ghostty distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
+    for _tool in env bash dirname realpath ghostty distrobox just gh jq git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
         [[ "${_tool}" != "$1" ]] || continue
         ln -sf "$(type -P "${_tool}")" "${_path}/${_tool}"
     done
@@ -784,7 +784,7 @@ _ghostty_config() { printf '%s\n' "${HOME}/.config/ghostty/config"; }
         touch -d '2001-01-01 01:01:01.123456789' "${dir}"
     done
 
-    run "${REALBOX}" --allow-real-box 5.3
+    run "${REALBOX}" --allow-real-box --record-dir "${BATS_TEST_TMPDIR}/records" 5.3
 
     assert_success
     assert_line 'restore-ok=1'
