@@ -75,21 +75,41 @@ jobs:
         run: |
           set -uo pipefail
           source lib/approval.sh
-          sha="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')" || exit 1
-          labels="$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name')" || exit 1
-          records="${RUNNER_TEMP}/comments"
-          # One NUL-terminated `<author_association>\t<body>` record per comment.
-          gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
-            | jq -j '.[] | .author_association + "\t" + (.body // "") + "\u0000"' \
-            > "${records}" || exit 1
-          if reason="$(approval_evaluate "${labels}" < "${records}")"; then
-            state=success
-          else
-            state=failure
+          evaluate() {
+            sha="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')" || return 1
+            labels="$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name')" || return 1
+            records="${RUNNER_TEMP}/comments"
+            # One NUL-terminated `<author_association>\t<body>` record per comment.
+            gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              | jq -j '.[] | .author_association + "\t" + (.body // "") + "\u0000"' \
+              > "${records}" || return 1
+            if reason="$(approval_evaluate "${labels}" < "${records}")"; then
+              state=success
+            else
+              state=failure
+            fi
+          }
+          # Runs are not serialised (issue #1120), so a slower, older run can
+          # post after a newer one. Post, then re-read the PR; repeat until
+          # two reads agree, so the last status posted is always the answer
+          # for the latest PR state.
+          last=""
+          converged=0
+          for attempt in 1 2 3 4; do
+            evaluate || exit 1
+            if [ "${sha}:${state}:${reason}" = "${last}" ]; then
+              converged=1
+              break
+            fi
+            echo "PR #${PR_NUMBER} ${sha}: ${state} - ${reason}"
+            gh api -X POST "repos/${REPO}/statuses/${sha}" \
+              -f state="${state}" \
+              -f context=milestone-gate-approval \
+              -f description="${reason}" \
+              -f target_url="${RUN_URL}" > /dev/null || exit 1
+            last="${sha}:${state}:${reason}"
+          done
+          if [ "${converged}" -ne 1 ]; then
+            echo "PR #${PR_NUMBER}: status did not settle after 4 attempts" >&2
+            exit 1
           fi
-          echo "PR #${PR_NUMBER} ${sha}: ${state} - ${reason}"
-          gh api -X POST "repos/${REPO}/statuses/${sha}" \
-            -f state="${state}" \
-            -f context=milestone-gate-approval \
-            -f description="${reason}" \
-            -f target_url="${RUN_URL}" > /dev/null || exit 1
