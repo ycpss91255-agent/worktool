@@ -2459,7 +2459,7 @@ _wf_same_norm_path() {
 
 @test "discuss: Record builds before a separate hook checked publication and removes stale bodies" {
     local dir="${BATS_TEST_TMPDIR}/record/repo" scratch posted="${BATS_TEST_TMPDIR}/posted" json replies
-    scratch="${dir}/../worktree/.scratch/discuss-309-0123456789abcdef"
+    scratch="${BATS_TEST_TMPDIR}/record/worktree/.scratch/discuss-309-0123456789abcdef"
     mkdir -p "${scratch}" "${BATS_TEST_TMPDIR}/bin" "${dir}"
     printf 'Unique codex text\ndoc/contract.md:9\n' > "${scratch}/codex-r1.md"
     printf "#!/bin/sh\ncp \"\$7\" \"%s\"\necho https://github.com/o/r/issues/309#issuecomment-1\n" "${posted}" > "${BATS_TEST_TMPDIR}/bin/gh"
@@ -2541,6 +2541,7 @@ _scratch_assert_isolated() {
         other=0123456789abcdef
         if [ "${nonce}" = "${other}" ]; then other=fedcba9876543210; fi
         scratch="${BATS_TEST_TMPDIR}/repo/../worktree/.scratch/${template%%-verify}-${issue}-${nonce}"
+        if [ "${template}" = discuss ]; then scratch="${BATS_TEST_TMPDIR}/worktree/.scratch/discuss-${issue}-${nonce}"; fi
         run jq -cr --arg s "${scratch}" --arg other "${other}" '[.error,.result.status,
             ([.calls[] | select(.role | startswith("nonce:") | not) |
                 (.prompt | contains($s)) and (.prompt | contains($other) | not)] | all)]'             "${BATS_TEST_TMPDIR}/${nonce}.json"
