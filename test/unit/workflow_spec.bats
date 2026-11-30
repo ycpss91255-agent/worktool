@@ -152,6 +152,25 @@ JS
     assert_output '[true,true,true,true]'
 }
 
+# Issue #1098: codex-cli rejects a non-normalized -C/-o path, so every path
+# derived from repoDir is normalized whatever spelling repoDir arrives in.
+_wf_repo_dir_spellings() { printf '%s\n' /a/b/src /a/b/src/ /a/./b/src /a//b/src /a/b/x/../src; }
+
+@test "pr-loop (node): any repoDir spelling yields normalized worktree, scratch and codex paths (#1098)" {
+    local dir json
+    while IFS= read -r dir; do
+        run _pl_run "$(jq -cn --arg d "${dir}" '{repoDir:$d}')"
+        assert_success
+        json="${output}"
+        run jq -cr '.calls[] | select(.role | startswith("implement:")) | .prompt | [
+            contains("cd /a/b/src && if [ ! -e '\''/a/b/worktree/n'\'' ]; then git fetch origin && git worktree add -b b /a/b/worktree/n origin/main"),
+            contains("codex exec --skip-git-repo-check -C '\''/a/b/worktree/n'\'' -o '\''/a/b/worktree/.scratch/n/implement.md'\''"),
+            contains("codex exec resume --skip-git-repo-check -o '\''/a/b/worktree/.scratch/n/implement.md'\''"),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]' <<<"${json}"
+        assert_output '[true,true,true,true]'
+    done < <(_wf_repo_dir_spellings)
+}
+
 # The meta block of $1: from the first line to its closing "}" line.
 _meta_block() {
     sed -n '1,/^}$/p' "$1"
