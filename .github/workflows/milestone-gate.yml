@@ -72,16 +72,45 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail
           source lib/approval.sh
+          # Read through a short retry so one transient API error is not
+          # taken for a failed read.
+          api_retry() {
+            local try
+            for try in 1 2 3; do
+              gh api "$@" && return 0
+              sleep 2
+            done
+            return 1
+          }
+          known_sha="${EVENT_HEAD_SHA:-}"
+          # Fail closed (issue #1120): when the PR cannot be read, an old
+          # `success` must not survive, so post `failure` on the last known
+          # head SHA, then fail the run. An issue_comment event carries no
+          # head SHA; if even the first read of it fails there is nothing to
+          # post to and only the red run remains.
+          fail_closed() {
+            echo "PR #${PR_NUMBER}: API read failed" >&2
+            if [ -n "${known_sha}" ]; then
+              gh api -X POST "repos/${REPO}/statuses/${known_sha}" \
+                -f state=failure \
+                -f context=milestone-gate-approval \
+                -f description="無法讀取 PR 狀態,保守視為未核准" \
+                -f target_url="${RUN_URL}" > /dev/null || true
+            fi
+            exit 1
+          }
           evaluate() {
-            sha="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')" || return 1
-            labels="$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name')" || return 1
+            sha="$(api_retry "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')" || return 1
+            known_sha="${sha}"
+            labels="$(api_retry --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name')" || return 1
             records="${RUNNER_TEMP}/comments"
             # One NUL-terminated `<author_association>\t<body>` record per comment.
-            gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+            api_retry --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
               | jq -j '.[] | .author_association + "\t" + (.body // "") + "\u0000"' \
               > "${records}" || return 1
             if reason="$(approval_evaluate "${labels}" < "${records}")"; then
@@ -97,7 +126,7 @@ jobs:
           last=""
           converged=0
           for attempt in 1 2 3 4; do
-            evaluate || exit 1
+            evaluate || fail_closed
             if [ "${sha}:${state}:${reason}" = "${last}" ]; then
               converged=1
               break
