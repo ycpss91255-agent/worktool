@@ -78,6 +78,8 @@ source "${LIB_DIR}/verify_run.sh"
 source "${LIB_DIR}/manifest.sh"
 # shellcheck source=lib/distrobox_manager.sh
 source "${LIB_DIR}/distrobox_manager.sh"
+# shellcheck source=lib/head_sha.sh
+source "${LIB_DIR}/head_sha.sh"
 # shellcheck source=script/verify/config_backup_paths.sh
 source "${SCRIPT_DIR}/config_backup_paths.sh"
 
@@ -711,11 +713,19 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp
+        cat rm find cmp git
+}
+
+# The commit this checkout measures, resolved before anything is created:
+# a #22 record without it cannot be tied to the acceptance head (#1096).
+_51_resolve_head() {
+    _51_HEAD="$(head_sha "${REPO_ROOT}")" \
+        || { guard_fail "cannot resolve the head commit of ${REPO_ROOT}; refusing to measure without a commit SHA"; return 1; }
 }
 
 item_51() {
     _51_require_tools || return $?
+    _51_resolve_head || return 1
     _refuse_preexisting_box \
         "This block deletes the box it creates, so rename or remove yours by hand first." \
         || return 1
