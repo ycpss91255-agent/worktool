@@ -57,7 +57,7 @@ Prints one snapshot block per state change:
 Options:
   --repo <OWNER>/<REPO>     GitHub repo (required)
   --prs <CSV>               comma-separated PR numbers (required)
-  --check-filter <jq-expr>  jq condition selecting the checks that count
+  --check-filter <jq-expr>  gh --jq condition selecting the checks that count
                             (default: .name=="ci-passed")
   --min-checks <N>          matching checks required before all-pass
                             (default 1)
@@ -127,26 +127,27 @@ _validate() {
     _need_int --max-iterations "${MAX_ITER}" 0
 }
 
-# _checks_state <pr-json> <watch-start> - the rollup state of the matching
+# _checks_state <watch-start> <pr> - the rollup state of the matching
 # checks: no-checks | pending | all-pass | FAIL. Only SUCCESS passes: a
 # completed check that was skipped, cancelled, timed out or anything else
 # is FAIL, the same rule ci-passed applies to its gates (doc/structure.md,
 # "CI").
 _checks_state() {
     local _state
-    _state="$(jq -r --argjson min "${MIN_CHECKS}" --argjson ws "$2" \
-        --argjson sw "${STALE_WINDOW}" \
+    # gh's built-in jq evaluates the rule, so the host needs no jq (#1104);
+    # the numbers are validated integers, so splicing them is safe.
+    _state="$(gh pr view "$2" --repo "${REPO}" --json statusCheckRollup --jq \
         "[.statusCheckRollup[]? | select(${CHECK_FILTER})] as \$c
         | if (\$c | length) == 0 then \"no-checks\"
-          elif (\$c | length) < \$min then \"pending\"
+          elif (\$c | length) < ${MIN_CHECKS} then \"pending\"
           elif (\$c | any(.status != null and .status != \"COMPLETED\")) then \"pending\"
           elif (\$c | all(.conclusion == \"SUCCESS\")) then
             (if (\$c | all(.completedAt != null))
-                and (\$c | all((.completedAt | fromdateiso8601) < \$ws))
-                and (\$c | all((.completedAt | fromdateiso8601) > (\$ws - \$sw)))
+                and (\$c | all((.completedAt | fromdateiso8601) < $1))
+                and (\$c | all((.completedAt | fromdateiso8601) > ($1 - ${STALE_WINDOW})))
              then \"pending\" else \"all-pass\" end)
           elif (\$c | any(.conclusion != null and .conclusion != \"SUCCESS\")) then \"FAIL\"
-          else \"pending\" end" <<<"$1" 2>/dev/null)" || _state=pending
+          else \"pending\" end" 2>/dev/null)" || _state=pending
     printf '%s' "${_state:-pending}"
 }
 
@@ -161,21 +162,20 @@ POLL_VERDICT=''
 # POLL_VERDICT = ready | wait | fail-check | fail-conflict. A moved head
 # prints one [head-moved] line and holds the PR at pending for this poll.
 _poll_pr() {
-    local _pr="$1" _json _oid _prev _state _m
-    _json="$(gh pr view "${_pr}" --repo "${REPO}" \
-        --json mergeable,statusCheckRollup,headRefOid)" || {
+    local _pr="$1" _head _oid _prev _state _m
+    _head="$(gh pr view "${_pr}" --repo "${REPO}" --json mergeable,headRefOid \
+        --jq '[.headRefOid // "", .mergeable // "?"] | @tsv')" || {
         log_error "wait-pr-ci.sh: failed to query ${REPO} PR${_pr}; resolve the gh error above and retry"
         return 1
     }
-    _oid="$(jq -r '.headRefOid // ""' <<<"${_json}" 2>/dev/null)"
+    IFS=$'\t' read -r _oid _m <<<"${_head}"
     _prev="${HEAD_BY_PR[${_pr}]:-}"
     HEAD_BY_PR[${_pr}]="${_oid}"
-    _state="$(_checks_state "${_json}" "$2")"
+    _state="$(_checks_state "$2" "${_pr}")"
     if [[ -n "${_prev}" && -n "${_oid}" && "${_oid}" != "${_prev}" ]]; then
         printf '[head-moved] PR%s %s..%s\n' "${_pr}" "${_prev:0:7}" "${_oid:0:7}"
         [[ "${_state}" == all-pass ]] && _state=pending
     fi
-    _m="$(jq -r '.mergeable // "?"' <<<"${_json}" 2>/dev/null)"
     POLL_LINE="PR${_pr}: checks=${_state} mergeable=${_m:-?}"
     case "${_state}:${_m}" in
         FAIL:*) POLL_VERDICT=fail-check ;;
