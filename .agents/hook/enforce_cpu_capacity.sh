@@ -87,9 +87,9 @@ _mem_gib() {
 }
 
 # _container_limit <nproc> - print "<limit>|<how it was derived>" for this
-# host.
+# host; MemTotal unreadable -> the floor (never unlimited).
 _container_limit() {
-    local _lim=${CPU_GATE_CONTAINERS_FLOOR} _gib _by_cpu _by_mem _basis
+    local _lim=${CPU_GATE_CONTAINERS_FLOOR} _gib _by_cpu _by_mem _basis='floor (MemTotal unavailable)'
     if _gib="$(_mem_gib)"; then
         _by_cpu=$(($1 / CPU_GATE_CPUS_PER_CONTAINER))
         _by_mem=$((_gib / CPU_GATE_GIB_PER_CONTAINER))
