@@ -1513,6 +1513,29 @@ _52_unlocked_graphical_session() {
     log_info "item 5.2: confirmed unlocked graphical session ${unlocked} for uid ${uid}"
 }
 
+# The caller's graphical session must own its seat (#1112): an unlocked but
+# switched-away session accepts window requests that never show a window.
+# An unanswerable query keeps the existing warn-and-proceed behavior.
+_52_session_active_or_refuse() {
+    local _props="" _key _value _active="" _state="" _id="${XDG_SESSION_ID:-self}"
+    if ! _props="$(guard_timed "${TIMEOUT_SHORT}" loginctl show-session \
+        "${_id}" --property=Active --property=State 2>/dev/null)"; then
+        return 0
+    fi
+    while IFS='=' read -r _key _value; do
+        case "${_key}" in
+            Active) _active="${_value}" ;;
+            State) _state="${_value}" ;;
+        esac
+    done <<<"${_props}"
+    [[ -n "${_active}" || -n "${_state}" ]] || return 0
+    if [[ "${_active}" != yes || "${_state}" != active ]]; then
+        printf '[INCONCLUSIVE] item 5.2: graphical session %s is not active (Active=%s State=%s); switch back to it and re-run\n' \
+            "${_id}" "${_active:-?}" "${_state:-?}" >&2
+        return 3
+    fi
+}
+
 # Preserve caller-session behavior; otherwise require an unlocked graphical session.
 _52_desktop_preflight() {
     local _locked=""
@@ -1535,6 +1558,7 @@ _52_desktop_preflight() {
         no) ;;
         *) log_warn "item 5.2: cannot determine session lock state; proceeding" ;;
     esac
+    _52_session_active_or_refuse || return $?
     if ! _52_has_display; then
         printf '[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed, re-run from its graphical session\n' >&2
         return 3
