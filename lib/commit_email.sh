@@ -167,18 +167,47 @@ _commit_email_fix() {
     log_info 'A single last commit: git commit --amend --no-edit --reset-author'
 }
 
+# Print the GitHub account ID of login $1 (`gh api users/<login>`).
+commit_email_lookup_id() {
+    gh api "users/$1" --jq .id < /dev/null
+}
+
+# Check that the ID of noreply email $2 (commit $1) is the GitHub ID of its
+# login. A diagnostic goes to stderr on failure. Addresses that are not of
+# the `<id>+<login>` form pass untouched.
+_commit_email_id_ok() {
+    local _where="$1" _email="$2" _local _id _login _real
+    _local="${_email%@users.noreply.github.com}"
+    [[ "${_local}" =~ ^([0-9]+)\+(.+)$ ]] || return 0
+    _id="${BASH_REMATCH[1]}" _login="${BASH_REMATCH[2]}"
+    _real="$(commit_email_lookup_id "${_login}")"
+    [[ "${_id}" == "${_real}" ]] && return 0
+    log_error "${_where} <${_email}>: ID ${_id} is not the GitHub ID of ${_login} (${_real}); use ${_real}+${_login}@users.noreply.github.com"
+    return 1
+}
+
+# Check one record: $1 sha, $2 author name, $3 author email, $4 committer
+# name, $5 committer email. Diagnostics go to stderr; 1 when it fails.
+_commit_email_record_ok() {
+    local _rc=0
+    if ! commit_email_commit_ok "$3" "$5"; then
+        log_error "$1 author $2 <$3> committer $4 <$5>"
+        return 1
+    fi
+    _commit_email_id_ok "$1 author" "$3" || _rc=1
+    _commit_email_id_ok "$1 committer" "$5" || _rc=1
+    return "${_rc}"
+}
+
 commit_email_evaluate() {
     local _sha _an _ae _cn _ce _bad=0 _n=0
     while IFS=$'\t' read -r _sha _an _ae _cn _ce || [[ -n "${_sha}" ]]; do
         _n=$((_n + 1))
-        if ! commit_email_commit_ok "${_ae}" "${_ce}"; then
-            _bad=$((_bad + 1))
-            log_error "${_sha} author ${_an} <${_ae}> committer ${_cn} <${_ce}>"
-        fi
+        _commit_email_record_ok "${_sha}" "${_an}" "${_ae}" "${_cn}" "${_ce}" || _bad=$((_bad + 1))
         _sha=''
     done
     if ((_bad > 0)); then
-        log_error "${_bad} of ${_n} commits need a @users.noreply.github.com author and committer email."
+        log_error "${_bad} of ${_n} commits need a @users.noreply.github.com author and committer email whose <id> is the GitHub ID of <login>."
         _commit_email_fix
         return 1
     fi
