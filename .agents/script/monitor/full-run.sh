@@ -106,11 +106,13 @@ _newest() {
 # A workflow success may contain only skipped jobs. Require each actual test
 # job exactly once and its explicit checkout proof; dispatch headSha describes
 # the workflow ref, so the successful proof step binds its tested input SHA.
+# gh's built-in jq evaluates the rule, so the host needs no jq (#1104); SHA is
+# validated 40-hex, so it is safe inside the expression; TITLE is the one
+# definition of the run title, spliced in beside it.
 _verified_jobs() {
-    local _id="$1" _view _rc=0
-    _view="$(gh run view "${_id}" -R "${REPO}" \
-        --json displayTitle,headSha,event,status,conclusion,jobs)" || return 2
-    jq -e --arg sha "${SHA}" --arg title "${TITLE}" '
+    local _id="$1" _verdict _prog
+    _prog="$(cat <<'JQ'
+        "__SHA__" as $sha | "__TITLE__" as $title |
         .displayTitle == $title and .status == "completed" and .conclusion == "success" and
         ((.event == "workflow_dispatch") or
          ((.event == "push" or .event == "schedule") and .headSha == $sha)) and
@@ -125,9 +127,17 @@ _verified_jobs() {
                  ([.steps[] | select(.name == ("Verify checkout " + $sha))] as $proof |
                   ($proof | length) == 1 and
                   all($proof[]; .status == "completed" and .conclusion == "success")))))
-    ' <<<"${_view}" >/dev/null || _rc=$?
-    [[ "${_rc}" -le 1 ]] || return 2
-    return "${_rc}"
+JQ
+)"
+    _prog="${_prog//__SHA__/${SHA}}"
+    _verdict="$(gh run view "${_id}" -R "${REPO}" \
+        --json displayTitle,headSha,event,status,conclusion,jobs \
+        --jq "${_prog//__TITLE__/${TITLE}}")" || return 2
+    case "${_verdict}" in
+        true) return 0 ;;
+        false) return 1 ;;
+        *) return 2 ;;
+    esac
 }
 
 # Judge the newest run once: print the line, return 0 / 1 / 3.

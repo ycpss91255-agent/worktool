@@ -94,6 +94,12 @@ rc 為 124 表示 session 未完成，從 log 第一行 `session id:` 取得 id�
 最多接續 25 次，仍未完成或讀不到 session id 即失敗並回報，不重新從頭啟動。
 禁止 `setsid`、`nohup`、`disown`、結尾 `&`、`run_in_background`、`bash -c` 包裝與先寫 run script 再執行。
 所有 pr-loop 的 codex exec（包括 resume 與複驗）都帶 `WORKTOOL_AGENT_ROLE=pr-loop`。
+
+codex hook 生效探針（#553）：codex 只有在 repo 的 `.codex/hooks.json` hook 於使用者層級被信任後才會執行 PreToolUse hook；未信任時所有 codex 守門（主 checkout 唯讀、milestone gate、round 上限、無署名、長 job timeout）靜默失效。
+因此 codex 實作者（`implementer: "codex"`）在每次 pr-loop 執行中、第一次啟動 codex 之前（實作，或接續 run 的第一輪 Fix），先跑一次探針：以 `WORKTOOL_AGENT_ROLE=pr-loop timeout 120 codex exec` 在同一個 worktree 要求執行 `sleep 6`，該指令在 pr-loop 角色下會被 `enforce_long_job_timeout.sh` 拒絕。log 出現拒絕訊息才算 hook 生效，繼續實作。
+沒有被拒絕（hook 未生效）、探針出錯、逾時或沒有結果，一律 fail closed：不啟動實作，回傳 `codexVerdict: "blocked"`，`blockingLeft` 說明請維護者在主 checkout 以 codex `/hooks`（或啟動時的「Hooks need review」選單）信任 hook 後重跑。
+信任是一次性的人工步驟，pr-loop 不寫 `~/.codex`、也不使用 `--dangerously-bypass-hook-trust`。信任 key 以主 checkout 的 `hooks.json` 絕對路徑開頭（linked worktree 沿用主 checkout 的 hook 來源），所以搬移主 checkout 要重新信任；`hooks.json` 的項目（command、matcher、timeout）改變也要重新信任，只改 hook 腳本內容不需要。
+`implementer: "claude"` 與 light 模式不跑探針；維護者自己啟動的 codex 不受影響。
 實作 codex 只跑切片 spec 與 `just test lint`，完成後提交，不守長 gate、不等待、不發布。
 prepare 階段先在目標 worktree 執行 `just job help`；缺少入口就回報「base 分支缺少 job 模組，先同步 main」，不進入實作或 gate。gate 與 CI 修復不得在 PR 分支補 job 模組或 hook 等 workflow 基礎設施，這類缺口必須回報 red，先同步 base。
 

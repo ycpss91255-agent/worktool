@@ -617,7 +617,7 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   另核對 run headSha;dispatch 的 headSha 是 workflow ref,目標以 checkout 證據核對。
   最新 run 即使 workflow success,若測試 skipped、缺漏、重複或無 checkout 證據仍是非綠燈;
   不回退較舊綠燈,`--dispatch` 可重跑。run/job 查詢失敗不綠燈也不自動 dispatch。
-  修復前缺 checkout 證據的舊 run 需重跑。此 monitor 需要 `gh` 與 `jq`。
+  修復前缺 checkout 證據的舊 run 需重跑。此 monitor 在 host 只需 `gh` 與 `git`,判斷交給 gh 內建的 jq(#1104)。
 
 ### unit 分片與聯集 verdict(#831,ADR-0016)
 

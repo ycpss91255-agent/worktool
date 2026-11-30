@@ -46,6 +46,7 @@ const replies = {
   ...(process.env.WORKFLOW_JOB_REPLIES ? {
     'red-record:': { evidence: JSON.stringify([{ source: 'body', body: '## RED\n```text\njust test unit test/unit/example_spec.bats\nnot ok 1 regression\n```' }]) },
     'gates:': { state: 'green', detail: 'success' },
+    'hook-probe:': { state: 'refused', detail: 'hook refused the probe' },
     'publish:Implement': { pr: 7, sha: 'abc' },
     'publish:Fix': { pr: 7, sha: 'def' },
     'adoption:': { posted: true },
