@@ -112,6 +112,13 @@ _fr() {
     assert_output ""
 }
 
+# The title prefix is defined once, in TITLE; the jq program receives it
+# instead of repeating the literal, so the two cannot drift apart (#1104).
+@test "the run title is defined once and not repeated in the jq program (#1104)" {
+    run grep -cF '"full-serial "' "${SCRIPT}"
+    assert_output 0
+}
+
 @test "the newest run of the sha completed with success is green (0)" {
     _run "full-serial ${SHA}" completed success 11 2026-11-10T01:00:00Z
     _fr
