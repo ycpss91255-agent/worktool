@@ -97,3 +97,37 @@ _assert_closed() {
         "$(jq -n '{last_assistant_message:"This is a long English reply that should have been written in Chinese instead."}')"
     _assert_closed
 }
+
+@test "every remaining hook blocks, never passes, without jq" {
+    local _h _name _bin
+    _bin="$(nojq_path)"
+    for _h in "${HOOK_DIR}"/*.sh; do
+        _name="${_h##*/}"
+        _name="${_name%.sh}"
+        case "${_name}" in
+            test-must-use-docker) continue ;;  # sed fallback, covered below
+            agy_comment) continue ;;  # denies in JSON on stdout, covered below
+        esac
+        run env PATH="${_bin}" bash -c 'printf "%s" "$1" | "$2"' _ \
+            "$(hook_json 'gh pr merge 12 -R ycpss91255/worktool --squash')" "${_h}"
+        if [[ "${status}" -eq 0 ]]; then
+            printf 'hook %s exited 0 without jq\n' "${_name}" >&2
+            return 1
+        fi
+        if [[ "${output}" == *'command not found'* ]]; then
+            printf 'hook %s failed with a bare command-not-found: %s\n' "${_name}" "${output}" >&2
+            return 1
+        fi
+    done
+}
+
+# agy denies through a JSON object on stdout (exit 0 is agy's own contract),
+# so the proof is the deny decision, not the exit code.
+@test "agy comment guard: denies in agy's JSON and names jq without jq" {
+    run_hook_nojq agy_comment "$(hook_json 'gh pr merge 12 -R ycpss91255/worktool --squash')"
+    assert_success
+    assert_output --partial '"decision"'
+    assert_output --partial 'deny'
+    assert_output --partial 'jq'
+    refute_output --partial 'command not found'
+}
