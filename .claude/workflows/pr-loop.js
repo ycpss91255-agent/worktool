@@ -370,7 +370,7 @@ fs.writeFileSync(${JSON.stringify(output)}, body);
 fs.writeFileSync(${JSON.stringify(status)}, body === data.body ? 'unchanged' : 'changed');
 process.stdout.write(body === data.body ? 'unchanged' : 'changed');
 `
-  return `cd ${sq(WT)} && mkdir -p .agents/state && gh run list --repo ${REPO} --workflow ci.yml --limit 100 --json databaseId > ${sq(`${WT}/.agents/state/pr-loop-ci-previous.json`)} && date -u +%Y-%m-%dT%H:%M:%SZ > ${sq(`${WT}/.agents/state/pr-loop-ci-since`)} && gh pr view ${pr} --repo ${REPO} --json body,headRefOid,baseRefOid > ${sq(input)} && node -e ${sq(program)}\`. Then in a separate Bash call run \`cd ${sq(WT)} && if [ "$(cat ${sq(status)})" = changed ]; then gh pr edit ${pr} --repo ${REPO} --body-file ${sq(output)} >&2 || exit 1; fi && cat ${sq(status)}`
+  return `cd ${sq(WT)} && mkdir -p .agents/state && gh pr view ${pr} --repo ${REPO} --json body,headRefOid,baseRefOid > ${sq(input)} && node -e ${sq(program)}\`. Then in a separate Bash call run \`cd ${sq(WT)} && if [ "$(cat ${sq(status)})" = changed ]; then gh run list --repo ${REPO} --workflow ci.yml --limit 100 --json databaseId > ${sq(`${WT}/.agents/state/pr-loop-ci-previous.json`)} && date -u +%Y-%m-%dT%H:%M:%SZ > ${sq(`${WT}/.agents/state/pr-loop-ci-since`)} && gh pr edit ${pr} --repo ${REPO} --body-file ${sq(output)} >&2 || exit 1; fi && cat ${sq(status)}`
 }
 const updateAutoBody = (pr, conclusion) => agent(`Run this fixed command verbatim in the foreground; never write or paraphrase the body yourself: \`${autoBodyCommand(pr, conclusion)}\`. Return ok true only on exit 0 and changed true only when stdout is changed.`, {
   label: `${RUN_ID} auto-body:#${pr}:${conclusion}`, phase: 'CI', effort: 'low', agentType: 'general-purpose',
