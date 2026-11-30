@@ -1238,13 +1238,17 @@ prereq-ok
       interrupt bench TERM: rc=143 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS
       interrupt bench HUP: signal-phase=bench signal-after-ms=<ms>
       interrupt bench HUP: rc=129 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS
+      interrupt-matrix-record: posted=1 comment=<id> run=m3-54-<UTC 時間>-<pid> head=<40 字元 SHA>
       interrupt-matrix: PASS (6/6)
       ```
+    - 矩陣紀錄（#1095）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都以 `gh issue comment` 發一則機器產生的紀錄留言到 `--repo`／`--issue`（預設 #22），與 5.1 共用同一個發出後依留言 id 讀回的 helper。留言第一行為 `M3 5.4 interrupt matrix (<uname -sm>, run <run id>, head <SHA>)`，指定 `--comment-tag` 時前綴該 tag；其後的 text 區塊依序為 `run=<run id>`、`head=<SHA>`，以及本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`tmux`、`host-new`、`posted` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），內容與 stdout 逐字相同。run id 格式為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`。
+      讀回的留言必須位於指定 issue，且 body 與發出的內容逐位元組相同，才印 `interrupt-matrix-record: posted=1 comment=<id> run=<run id> head=<SHA>`；不符時印 `posted=0`。發出失敗、讀回失敗或內容不符一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄讀回驗證通過後才印。FAIL 的矩陣同樣發紀錄，紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不發紀錄。
+      各格的「#22 留言集合不變」檢查只比對該格送訊號前後內層 5.1 的留言，外層紀錄在全部格結束後才發出，不在任何一格的比對窗口內，檢查語意不變。成功收尾仍刪除證據目錄，逐格原始結果改由這則留言保存。
     - 驗收方式：
       ```bash
       just verify realbox --allow-real-box 5.4; echo rc=$?
       ```
-      預期 `rc=0`。無參數的 realbox 現在依序執行 5.1–5.4；5.4 本身不發留言。
+      預期 `rc=0`，且 `interrupt-matrix-record:` 行為 `posted=1`，該 comment id 的留言即本輪 5.4 的外部紀錄。無參數的 realbox 現在依序執行 5.1–5.4。
 
   realbox 監督的命令收到中斷後，若停止行程群組失敗，或停止函式回報成功但群組仍有存活成員，會回報 `configuration restore refused`、exit 1，並嘗試以 KILL 清除存活成員；即使補救成功，也不會進入會改動設定的還原或清理。保留本輪備份、scratch 與診斷中的 `wt-verify-guard.*` 目錄，供人工確認行程已停止後再復原。停止成功時，原有訊號退出碼、容器清理與還原流程維持不變。驗證：`test/unit/verify_realbox_spec.bats` 的 `5.2: failed group stop after real TERM refuses config restore and kills survivors`，`5.2: surviving group after successful stop report refuses config restore`，以及既有 realbox／verify_run 中斷案例。
 
