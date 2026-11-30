@@ -530,8 +530,8 @@ if git show-ref --verify --quiet ${sq(`refs/heads/${A.branch}`)}; then
   else
   ${A.pr ? 'printf resume' : `count=$(git rev-list --count ${sq(`origin/${BASE}..HEAD`)}) || exit 1
   if [ "$count" -eq 0 ]; then
-    prs=$(gh pr list --repo ${sq(REPO)} --head ${sq(A.branch)} --base ${sq(BASE)} --state open --json number) || exit 1
-    size=$(printf '%s' "$prs" | jq -er 'if type == "array" then length else error("invalid PR list") end') || exit 1
+    size=$(gh pr list --repo ${sq(REPO)} --head ${sq(A.branch)} --base ${sq(BASE)} --state open --json number --jq 'if type == "array" then length else error("invalid PR list") end') || exit 1
+    case "$size" in ''|*[!0-9]*) exit 1 ;; esac
     if [ "$size" -eq 0 ]; then printf implement; else printf resume; fi
   else
     printf resume
