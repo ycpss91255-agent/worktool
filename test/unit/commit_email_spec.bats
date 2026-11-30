@@ -324,6 +324,15 @@ _evaluate_stderr_only() {
     assert_output --partial 'could not look up the GitHub ID of someone'
 }
 
+@test "evaluate: an empty or non-numeric ID from the API fails closed" {
+    local _out
+    for _out in '' 'null' '12345abc' ' 12345' '-1'; do
+        GH_STUB_OUT="${_out}" run _evaluate_stderr_only < <(_rec aaa1 "${NR}" "${WEB}")
+        assert_failure 1
+        assert_output --partial 'could not look up the GitHub ID of someone'
+    done
+}
+
 # --- commit_email_range: input-state matrix --------------------------------
 #
 # The inputs the event uses are validated: pull_request -> base, head and
