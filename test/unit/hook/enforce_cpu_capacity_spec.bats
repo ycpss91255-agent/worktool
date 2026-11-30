@@ -170,6 +170,21 @@ _launch() {
     assert_output --partial "Run at most 7 tests at a time"
 }
 
+@test "CPU_GATE_CONTAINERS_LIMIT overrides the computed container limit" {
+    CPU_GATE_NPROC=32
+    _mem 31
+    export CPU_GATE_CONTAINERS_LIMIT=3
+    _containers 2
+    _launch Workflow
+    assert_success
+    _containers 1
+    _launch Workflow
+    assert_failure 2
+    assert_output --partial "test containers 3 (limit 3)"
+    assert_output --partial "container limit 3 = CPU_GATE_CONTAINERS_LIMIT override"
+    assert_output --partial "Run at most 3 tests at a time"
+}
+
 @test "every test image test.sh runs counts, any tag; other images do not" {
     _containers 2 worktool-test:ci
     _containers 2 worktool-system-real:local
