@@ -185,3 +185,26 @@ _permissions() {
     refute_line --regexp '^concurrency:'
     refute_line --partial 'cancel-in-progress'
 }
+
+@test "a failed API read posts a failure status instead of leaving the old one (fail closed, issue #1120)" {
+    run _body
+    assert_line --partial 'fail_closed'
+    assert_line --partial 'EVENT_HEAD_SHA'
+    refute_line --partial 'evaluate || exit 1'
+}
+
+@test "every gh api read goes through the retrying helper (issue #1120)" {
+    run _body
+    assert_line --partial 'api_retry()'
+    refute_line --regexp '(sha|labels)="\$\(gh api'
+    refute_line --regexp '^ *gh api --paginate'
+}
+
+@test "untrusted event text (comment body, titles, branch names) is never interpolated into the script" {
+    run _body
+    refute_line --partial 'github.event.comment'
+    refute_line --partial 'github.event.issue.title'
+    refute_line --partial 'github.event.pull_request.title'
+    refute_line --partial 'github.head_ref'
+    refute_line --partial 'github.event.pull_request.head.ref'
+}
