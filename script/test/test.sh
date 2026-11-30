@@ -319,11 +319,14 @@ _run_in_container() {
         fi
         _layout_env=(-e "WORKTOOL_LAYOUT_PATHS=/source/.agents/state/${_layout_paths##*/}")
     elif [[ -f "${REPO_ROOT}/.git" ]]; then
-        local _git_common_dir
-        _git_common_dir="$(git -c "safe.directory=${REPO_ROOT}" -C "${REPO_ROOT}" \
-            rev-parse --path-format=absolute --git-common-dir)" \
+        # Linked worktree: the mount is shared with verify-all.sh (#1097).
+        # shellcheck source-path=SCRIPTDIR/../../lib
+        # shellcheck source=git_common_dir.sh
+        source "${REPO_ROOT}/lib/git_common_dir.sh"
+        local _git_spec
+        _git_spec="$(git_common_dir_mount "${REPO_ROOT}")" \
             || _die "cannot resolve Git common directory"
-        _git_mount=(-v "${_git_common_dir}:${_git_common_dir}:ro")
+        _git_mount=(-v "${_git_spec}")
     fi
     docker run --rm "${TEST_RUN_LABEL[@]}" -e WORKTOOL_TEST_JOBS -e WORKTOOL_STRESS -e WORKTOOL_TEST_REPORT_DIR -e WORKTOOL_SHARD_WEIGHTS -e WORKTOOL_FULL_CHECK "${_layout_env[@]}" \
         -v "${REPO_ROOT}:/source" "${_git_mount[@]}" \

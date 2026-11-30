@@ -449,6 +449,7 @@ _prepare_git_mount_repo() {
     MOUNT_ROOT="${BATS_TEST_TMPDIR}/mount repo"
     mkdir -p "${MOUNT_ROOT}/script/test"
     cp "${TEST_SH}" "${MOUNT_ROOT}/script/test/test.sh"
+    cp -R "${REPO_ROOT}/lib" "${MOUNT_ROOT}/lib"
     git -C "${MOUNT_ROOT}" init -q
     git -C "${MOUNT_ROOT}" add .
     git -C "${MOUNT_ROOT}" -c user.name=Fixture \
@@ -776,7 +777,8 @@ _prepare_lint_worktree() {
     cp "${TEST_SH}" "${LINT_ROOT}/script/test/test.sh"
     cp "${REPO_ROOT}/script/test/check-script-layout.sh" "${LINT_ROOT}/script/test/"
     mkdir -p "${LINT_ROOT}/lib"
-    cp "${REPO_ROOT}/lib/log.sh" "${REPO_ROOT}/lib/test_shard.sh" "${LINT_ROOT}/lib/"
+    cp "${REPO_ROOT}/lib/log.sh" "${REPO_ROOT}/lib/test_shard.sh" \
+        "${REPO_ROOT}/lib/git_common_dir.sh" "${LINT_ROOT}/lib/"
     printf '.agents/state/\n' >"${LINT_ROOT}/.gitignore"
     git -C "${LINT_ROOT}" init -q
     git -C "${LINT_ROOT}" add .

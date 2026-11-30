@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# verify-all.sh - run `just verify all` in the acceptance container, as the
+# CI verify-all job does (#1097). The checkout is mounted at the same
+# absolute path inside and outside, so the Docker gates it starts through
+# the host daemon see the same code; a linked worktree also gets its
+# common Git directory mounted read-only (lib/git_common_dir.sh).
+# shellcheck source-path=SCRIPTDIR/../../lib
+set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)"
+# shellcheck source=git_common_dir.sh
+source "${REPO_ROOT}/lib/git_common_dir.sh"
+GIT_MOUNT=()
+GIT_SPEC="$(git_common_dir_mount "${REPO_ROOT}")"
+if [[ -n "${GIT_SPEC}" ]]; then
+    GIT_MOUNT=(-v "${GIT_SPEC}")
+fi
+docker run --rm -e TEST_IMAGE_PREBUILT -e GH_TOKEN -e CI \
+    -e WORKTOOL_VERIFY_GATE_RUN -e WORKTOOL_VERIFY_GATE_SHA -e WORKTOOL_VERIFY_GATE_REPO \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "${REPO_ROOT}:${REPO_ROOT}" "${GIT_MOUNT[@]}" -w "${REPO_ROOT}" \
+    worktool-verify:local -c 'just verify all'
