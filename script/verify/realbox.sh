@@ -78,6 +78,8 @@ source "${LIB_DIR}/verify_run.sh"
 source "${LIB_DIR}/manifest.sh"
 # shellcheck source=lib/distrobox_manager.sh
 source "${LIB_DIR}/distrobox_manager.sh"
+# shellcheck source=lib/head_sha.sh
+source "${LIB_DIR}/head_sha.sh"
 # shellcheck source=script/verify/config_backup_paths.sh
 source "${SCRIPT_DIR}/config_backup_paths.sh"
 
@@ -609,7 +611,7 @@ _51_write_body() {
     local _tag="$1" _run_id="$2" _fence='```' _host
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
     [[ -z "${COMMENT_TAG}" ]] || _tag="${COMMENT_TAG} ${_tag}"
-    printf '%s (%s, run %s)\n\n%stext\n' "${_tag}" "${_host}" "${_run_id}" "${_fence}" \
+    printf '%s (%s, run %s, head %s)\n\n%stext\n' "${_tag}" "${_host}" "${_run_id}" "${_51_HEAD}" "${_fence}" \
         >"${_51_W}/body.md" || { guard_fail "writing the comment body failed"; return 1; }
     cat -- "${_51_W}/three.txt" >>"${_51_W}/body.md" \
         || { guard_fail "appending the measured lines to the comment body failed"; return 1; }
@@ -617,14 +619,12 @@ _51_write_body() {
         || { guard_fail "closing the comment body failed"; return 1; }
 }
 
-# Publish this run's three lines, then verify THAT comment by id. An old
-# comment that looks the same must not be able to answer for this run, so the
-# body carries a per-run id and all three lines are required verbatim.
-_51_publish() {
-    local _tag="$1" _run_id="$2" _url _cid _posted
-    _51_write_body "${_tag}" "${_run_id}" || return 1
+# Post body file $1 to #ISSUE, then re-read THAT comment by id into $2 and
+# print the id. 5.1 and 5.4 share it; each judges the re-read JSON itself.
+_comment_post_readback() {
+    local _body="$1" _json="$2" _url _cid
     _url="$(guard_timed "${TIMEOUT_SHORT}" gh issue comment "${ISSUE}" --repo "${REPO}" \
-        --body-file "${_51_W}/body.md")" || { guard_fail "gh issue comment failed"; return 1; }
+        --body-file "${_body}")" || { guard_fail "gh issue comment failed"; return 1; }
     _cid="${_url##*-}"
     case "${_cid}" in
         '' | *[!0-9]*)
@@ -633,15 +633,26 @@ _51_publish() {
             ;;
     esac
     guard_timed "${TIMEOUT_SHORT}" gh api "repos/${REPO}/issues/comments/${_cid}" \
-        >"${_51_W}/posted.json" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
+        >"${_json}" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
+    printf '%s\n' "${_cid}"
+}
+
+# Publish this run's three lines, then verify THAT comment by id. An old
+# comment that looks the same must not be able to answer for this run, so the
+# body carries a per-run id and all three lines are required verbatim.
+_51_publish() {
+    local _tag="$1" _run_id="$2" _cid _posted
+    _51_write_body "${_tag}" "${_run_id}" || return 1
+    _cid="$(_comment_post_readback "${_51_W}/body.md" "${_51_W}/posted.json")" || return 1
     # jq's status is checked separately from its answer: a jq that died
     # half-way must not be read as "posted=0", or as anything else.
     _posted="$(jq -r --arg rid "${_run_id}" --arg tag "${_tag}" --arg iss "${ISSUE}" \
-        --arg comment_tag "${COMMENT_TAG}" \
+        --arg comment_tag "${COMMENT_TAG}" --arg head "${_51_HEAD}" \
         --rawfile three "${_51_W}/three.txt" '
             ($three | rtrimstr("\n") | split("\n")) as $lines
             | if (.issue_url | endswith("/issues/" + $iss))
                  and (.body | contains($tag)) and (.body | contains($rid))
+                 and (.body | contains(", head " + $head + ")"))
                  and ($comment_tag == "" or (.body | startswith($comment_tag + " ")))
                  and ([$lines[] as $l | (.body | contains($l))] | all)
               then 1 else 0 end' "${_51_W}/posted.json")" \
@@ -653,9 +664,9 @@ _51_publish() {
             return 1
             ;;
     esac
-    printf 'posted=%s comment=%s run=%s\n' "${_posted}" "${_cid}" "${_run_id}"
+    printf 'posted=%s comment=%s run=%s head=%s\n' "${_posted}" "${_cid}" "${_run_id}" "${_51_HEAD}"
     [[ "${_posted}" == "1" ]] \
-        || { guard_fail "comment ${_cid} on #${ISSUE} does not carry run id ${_run_id} plus the three lines measured above"; return 1; }
+        || { guard_fail "comment ${_cid} on #${ISSUE} does not carry run id ${_run_id}, head ${_51_HEAD} plus the three lines measured above"; return 1; }
     return 0
 }
 
@@ -711,11 +722,22 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp
+        cat rm find cmp git
+}
+
+# The commit this checkout measures, resolved before anything is created:
+# a #22 record without it cannot be tied to the acceptance head (#1096).
+# Uncommitted changes would make the named head a lie, so they are refused.
+_51_resolve_head() {
+    _51_HEAD="$(head_sha "${REPO_ROOT}")" \
+        || { guard_fail "cannot resolve the head commit of ${REPO_ROOT}; refusing to measure without a commit SHA"; return 1; }
+    head_sha_clean "${REPO_ROOT}" \
+        || { guard_fail "the checkout ${REPO_ROOT} does not match head ${_51_HEAD}; commit or stash, then re-run"; return 1; }
 }
 
 item_51() {
     _51_require_tools || return $?
+    _51_resolve_head || return 1
     _refuse_preexisting_box \
         "This block deletes the box it creates, so rename or remove yours by hand first." \
         || return 1

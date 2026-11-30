@@ -20,6 +20,7 @@ worktool/
 │   ├── config_backup.sh 驗收設定檔備份與還原
 │   ├── distrobox_manager.sh 容器管理器解析
 │   ├── guard.sh         失敗封閉的狀態原語，區分不存在與無法判定，避免失敗被當作通過
+│   ├── head_sha.sh      驗收紀錄的 commit：取完整 head SHA 與確認工作樹乾淨，失敗封閉(#1096)
 │   ├── realbox_interrupt.sh 實機驗收中斷清理
 │   ├── verify_run.sh    驗收程序執行與訊號處理
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)

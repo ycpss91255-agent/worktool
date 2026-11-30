@@ -1,5 +1,5 @@
 # Shared external-tool adapters for realbox window and documentation specs.
-REALBOX_FAKED_TOOLS=(distrobox just gh jq loginctl)
+REALBOX_FAKED_TOOLS=(distrobox just gh jq loginctl git)
 REALBOX_SHIMMED_TOOLS=(mkdir grep cut wc sort sha256sum readlink tee mktemp id date uname cp mv rm awk)
 
 _prepare_realbox_tools() {
