@@ -22,11 +22,14 @@ for (const k of ['context', 'premises', 'references']) {
 const RUN_ID = `discuss #${A.issue}`
 log(RUN_ID)
 const REPO = A.repo
-const REPO_DIR = A.repoDir
+// Pure string normalization of an absolute path (a workflow has no fs/path):
+// drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
+const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
+const REPO_DIR = normPath(A.repoDir)
 const WT = REPO_DIR
 const nonce = await agent('Read a run nonce with `od -An -N8 -tx1 /dev/urandom | tr -d " \n"`; return nonce only.', { label: `${RUN_ID} nonce:`, phase: 'Answer', schema: { type: 'object', properties: { nonce: { type: 'string' } }, required: ['nonce'] }, agentType: 'general-purpose' })
 if (!nonce || !/^[0-9a-f]{16}$/.test(nonce.nonce)) return { issue: A.issue, status: 'setup-failed', rounds: 0 }
-const SCRATCH = `${REPO_DIR}/../worktree/.scratch/discuss-${A.issue}-${nonce.nonce}`
+const SCRATCH = normPath(`${REPO_DIR}/../worktree/.scratch/discuss-${A.issue}-${nonce.nonce}`)
 const GATES = 'just test lint and only the touched specs with just test <tier> <spec>'
 const LOCAL_TEST_RULES = `In the TDD loop run only the slice's spec with just test <tier> <spec> [--filter]; before pushing run lint and only the touched specs. Never run just test changed or a whole tier locally; CI runs every tier.`
 const CODEX_TIMEOUT_SECONDS = 14400
