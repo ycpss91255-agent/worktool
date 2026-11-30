@@ -1214,6 +1214,21 @@ STUB
     done
 }
 
+@test "5.1: a dirty or unreadable work tree is refused before scratch, box or comment (#1096)" {
+    FAKE_GIT_STATUS_OUT=' M script/verify/realbox.sh' run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_output --partial 'has uncommitted changes'
+    # status failing with no output looks clean (plausible output, non-zero exit).
+    FAKE_GIT_STATUS_RC=128 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_output --partial 'cannot tell whether'
+    assert_equal "$(_count_calls 'just box assemble')" '0'
+    assert_equal "$(_count_calls gh)" '0'
+    run find "${TMPDIR}" -mindepth 1 -print
+    assert_success
+    assert_output ''
+}
+
 @test "5.1: distrobox list prints a plausible table but exits 1 (plausible output, non-zero exit)" {
     _seed_box other
     FAKE_DBX_LIST_RC=1 run "${REALBOX}" --allow-real-box 5.1

@@ -30,6 +30,7 @@
 #              FAKE_GH_API_RC / FAKE_GH_API_OUT
 #   jq         FAKE_JQ_RC / FAKE_JQ_OUT
 #   git        FAKE_GIT_HEAD / FAKE_GIT_HEAD_RC for `rev-parse --verify HEAD`
+#              FAKE_GIT_STATUS_OUT / FAKE_GIT_STATUS_RC for `status --porcelain`
 #
 # Exit-code-contract fixture: `set -uo pipefail`, no `-e` (doc/adr/0007).
 
@@ -313,8 +314,8 @@ _fake_jq() {
 }
 
 # --- git ---------------------------------------------------------------------
-# realbox.sh only asks for the checkout's HEAD; any other call is refused so
-# a new git use cannot pass by accident.
+# realbox.sh only asks for the checkout's HEAD and whether it is clean; any
+# other call is refused so a new git use cannot pass by accident.
 _FAKE_GIT_SHA='0123456789abcdef0123456789abcdef01234567'
 
 _fake_git() {
@@ -322,6 +323,10 @@ _fake_git() {
         *' rev-parse --verify HEAD')
             printf '%s\n' "${FAKE_GIT_HEAD-${_FAKE_GIT_SHA}}"
             return "${FAKE_GIT_HEAD_RC:-0}"
+            ;;
+        *' status --porcelain')
+            [[ -z "${FAKE_GIT_STATUS_OUT:-}" ]] || printf '%s\n' "${FAKE_GIT_STATUS_OUT}"
+            return "${FAKE_GIT_STATUS_RC:-0}"
             ;;
         *)
             printf 'realbox_tool.sh: unexpected git call: %s\n' "$*" >&2
