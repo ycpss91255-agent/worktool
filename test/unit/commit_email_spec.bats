@@ -314,6 +314,16 @@ _evaluate_stderr_only() {
     assert_output ''
 }
 
+@test "evaluate: a failed ID lookup (gh error, rate limit, unknown login) fails closed" {
+    run _evaluate_stderr_only < <(_rec aaa1 '12345+nobody@users.noreply.github.com' "${WEB}")
+    assert_failure 1
+    assert_output --partial 'aaa1'
+    assert_output --partial 'could not look up the GitHub ID of nobody'
+    GH_STUB_EXIT=1 run _evaluate_stderr_only < <(_rec bbb2 "${NR}" "${NR}")
+    assert_failure 1
+    assert_output --partial 'could not look up the GitHub ID of someone'
+}
+
 # --- commit_email_range: input-state matrix --------------------------------
 #
 # The inputs the event uses are validated: pull_request -> base, head and
