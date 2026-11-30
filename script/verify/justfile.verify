@@ -27,7 +27,7 @@ evidence *args:
 gate *args:
     ./script/verify/gate.sh "$@"
 
-# Run real-machine checks (execution requires --allow-real-box; args: ITEM, --list, --allow-real-box, --repo, --issue, --comment-tag, --box, --image, --help).
+# Run real-machine checks, writing record files; no gh needed (execution requires --allow-real-box; args: ITEM, --list, --allow-real-box, --record-dir, --repo, --issue, --comment-tag, --box, --image, --help).
 realbox *args:
     ./script/verify/realbox.sh "$@"
 

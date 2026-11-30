@@ -96,6 +96,9 @@ BOX="${MANIFEST_BOX}"
 DECOY_IMAGE="ubuntu:24.04"
 OPT_IN=0
 COMMENT_TAG=""
+# Where the items write their record files; empty = the documented default
+# ${XDG_STATE_HOME:-$HOME/.local/state}/worktool/realbox-records (#1102).
+RECORD_DIR=""
 
 # Every external call is wrapped in `timeout`, so a hung distrobox / just / gh
 # fails the run instead of stalling it forever.
@@ -157,10 +160,17 @@ Options:
   --allow-real-box   Required to run checks. Says you accept that this run creates and
                      removes a distrobox, rewrites the ghostty and worktool
                      configs under $XDG_CONFIG_HOME, and comments on an issue.
-  --repo OWNER/NAME  GitHub repository for 5.1 (default: ycpss91255/worktool).
-  --issue N          Issue number 5.1 posts to (default: 22).
-  --comment-tag TAG  Prefix the 5.1 comment with TAG (e.g. '[codex]').
-                     Agents must pass their own tag; omitted keeps the body.
+  --record-dir DIR   Directory the 5.1, 5.3 and 5.4 record files are written to
+                     (default: $XDG_STATE_HOME/worktool/realbox-records, or
+                     $HOME/.local/state/worktool/realbox-records). Copy the
+                     printed record to the development machine and run
+                     `just verify publish <record>` there; this machine needs
+                     no gh and no GitHub login.
+  --repo OWNER/NAME  Accepted and ignored here (nothing is posted from this
+                     machine); give it to `just verify publish`.
+  --issue N          Accepted and ignored here; give it to `just verify publish`.
+  --comment-tag TAG  Prefix the first line of the record with TAG (e.g.
+                     '[codex]'). Agents must pass their own tag.
   --box NAME         Must match the box name in box/dev.ini (shipped: dev).
                      The manifest decides the box name; omission uses it.
                      A mismatch exits 2 before any side effect.
@@ -502,6 +512,8 @@ _on_exit() {
 # 5.1  real-machine bench
 # =============================================================================
 _51_W=""
+_51_RUN_ID=""
+_51_PAYLOAD=""
 
 _51_cleanup() {
     local _crc=0
@@ -609,49 +621,28 @@ _51_collect_metrics() {
     return 0
 }
 
-_51_write_body() {
-    local _tag="$1" _run_id="$2" _fence='```' _host
+# Write this run's record file (#1102) and print `record=<path> run=<run id>
+# head=<SHA>`. The test machine has no gh and no GitHub login, so nothing is
+# posted here: the file is copied to the development machine and published
+# with `just verify publish <record>`. $5 is the raw result lines to keep.
+_record_emit() {
+    local _item="$1" _title="$2" _run_id="$3" _head="$4" _payload="$5" _host _tmp _path _dir
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
-    [[ -z "${COMMENT_TAG}" ]] || _tag="${COMMENT_TAG} ${_tag}"
-    printf '%s (%s, run %s, head %s)\n\n%stext\n' "${_tag}" "${_host}" "${_run_id}" "${_51_HEAD}" "${_fence}" \
-        >"${_51_W}/body.md" || { guard_fail "writing the comment body failed"; return 1; }
-    cat -- "${_51_W}/three.txt" >>"${_51_W}/body.md" \
-        || { guard_fail "appending the measured lines to the comment body failed"; return 1; }
-    printf '%s\n' "${_fence}" >>"${_51_W}/body.md" \
-        || { guard_fail "closing the comment body failed"; return 1; }
-}
-
-# Publish this run's three lines, then verify THAT comment by id. An old
-# comment that looks the same must not be able to answer for this run, so the
-# body carries a per-run id and all three lines are required verbatim.
-_51_publish() {
-    local _tag="$1" _run_id="$2" _cid _posted
-    _51_write_body "${_tag}" "${_run_id}" || return 1
-    _cid="$(_comment_post_readback "${_51_W}/body.md" "${_51_W}/posted.json")" || return 1
-    # jq's status is checked separately from its answer: a jq that died
-    # half-way must not be read as "posted=0", or as anything else.
-    _posted="$(jq -r --arg rid "${_run_id}" --arg tag "${_tag}" --arg iss "${ISSUE}" \
-        --arg comment_tag "${COMMENT_TAG}" --arg head "${_51_HEAD}" \
-        --rawfile three "${_51_W}/three.txt" '
-            ($three | rtrimstr("\n") | split("\n")) as $lines
-            | if (.issue_url | endswith("/issues/" + $iss))
-                 and (.body | contains($tag)) and (.body | contains($rid))
-                 and (.body | contains(", head " + $head + ")"))
-                 and ($comment_tag == "" or (.body | startswith($comment_tag + " ")))
-                 and ([$lines[] as $l | (.body | contains($l))] | all)
-              then 1 else 0 end' "${_51_W}/posted.json")" \
-        || { guard_fail "judging comment ${_cid} failed"; return 1; }
-    case "${_posted}" in
-        0 | 1) ;;
-        *)
-            guard_fail "the verdict on comment ${_cid} is '${_posted}', neither 0 nor 1"
-            return 1
-            ;;
-    esac
-    printf 'posted=%s comment=%s run=%s head=%s\n' "${_posted}" "${_cid}" "${_run_id}" "${_51_HEAD}"
-    [[ "${_posted}" == "1" ]] \
-        || { guard_fail "comment ${_cid} on #${ISSUE} does not carry run id ${_run_id}, head ${_51_HEAD} plus the three lines measured above"; return 1; }
-    return 0
+    _dir="${RECORD_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/worktool/realbox-records}"
+    _tmp="$(mktemp "${TMPDIR:-/tmp}/wt-record-payload.XXXXXXXX")" \
+        || { guard_fail "mktemp failed"; return 1; }
+    if ! printf '%s\n' "${_payload}" >"${_tmp}"; then
+        rm -f -- "${_tmp}"
+        guard_fail "writing the record payload failed"
+        return 1
+    fi
+    if ! _path="$(realbox_record_write "${_dir}" "${_item}" "${_title}" "${COMMENT_TAG}" "${_run_id}" \
+        "${_head}" "${_host}" "${_tmp}" distrobox just git)"; then
+        rm -f -- "${_tmp}"
+        return 1
+    fi
+    rm -f -- "${_tmp}" || { guard_fail "removing ${_tmp} failed"; return 1; }
+    printf 'record=%s run=%s head=%s\n' "${_path}" "${_run_id}" "${_head}"
 }
 
 _51_prepare_config() {
@@ -670,9 +661,9 @@ _51_prepare_config() {
 }
 
 _51_body() {
-    local _tag='M3 5.1 real-machine bench' _stamp _run_id _brc _trc
+    local _stamp _brc _trc
     _stamp="$(date -u +%Y%m%dT%H%M%SZ)" || { guard_fail "date failed"; return 1; }
-    _run_id="m3-51-${_stamp}-$$"
+    _51_RUN_ID="m3-51-${_stamp}-$$"
     _51_prepare_config || return 1
 
     XDG_DATA_HOME="${_51_W}/data" XDG_CACHE_HOME="${_51_W}/cache" XDG_CONFIG_HOME="${_51_W}/config" \
@@ -700,13 +691,16 @@ _51_body() {
     [[ "${_trc}" -eq 0 ]] \
         || { guard_fail "tee into ${_51_W}/bench.txt exited ${_trc} -- the captured bench output is not trustworthy"; return 1; }
     _51_collect_metrics || return 1
-    _51_publish "${_tag}" "${_run_id}" || return 1
+    # Keep the three lines past scratch cleanup; the record is written once
+    # the cleanup has succeeded (item_51).
+    _51_PAYLOAD="$(cat -- "${_51_W}/three.txt")" \
+        || { guard_fail "reading the measured lines failed"; return 1; }
     return 0
 }
 
 _51_require_tools() {
-    guard_require distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp git
+    guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
+        cat rm find cmp git sha256sum mv
 }
 
 # The commit this checkout measures, resolved before anything is created:
@@ -738,6 +732,10 @@ item_51() {
     _51_body || _rc=$?
     # Cleanup failure takes precedence over an inconclusive bench result.
     _cleanup_pop_run || _rc=1
+    # The record claims a passed, cleaned-up run, so it is written last.
+    if [[ "${_rc}" -eq 0 ]]; then
+        _record_emit 5.1 'M3 5.1 real-machine bench' "${_51_RUN_ID}" "${_51_HEAD}" "${_51_PAYLOAD}" || _rc=1
+    fi
     return "${_rc}"
 }
 
@@ -1764,6 +1762,10 @@ _set_option() {
             [[ "$2" =~ ^[0-9]+$ ]] || { _usage_error "invalid --issue '$2'"; return 1; }
             ISSUE="$2"
             ;;
+        --record-dir)
+            [[ -n "$2" ]] || { _usage_error "invalid --record-dir ''"; return 1; }
+            RECORD_DIR="$2"
+            ;;
         --box)
             [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || { _usage_error "invalid --box '$2'"; return 1; }
             [[ "$2" == "${MANIFEST_BOX}" ]] \
@@ -1790,13 +1792,13 @@ realbox_run() {
             -h | --help) _help=1 ;;
             -l | --list) _list=1 ;;
             --allow-real-box) OPT_IN=1 ;;
-            --repo | --issue | --box | --image | --comment-tag)
+            --repo | --issue | --box | --image | --comment-tag | --record-dir)
                 _opt="$1"
                 shift
                 [[ $# -gt 0 ]] || { _usage_error "${_opt} needs a value"; return 2; }
                 _set_option "${_opt}" "$1" || return 2
                 ;;
-            --repo=* | --issue=* | --box=* | --image=* | --comment-tag=*)
+            --repo=* | --issue=* | --box=* | --image=* | --comment-tag=* | --record-dir=*)
                 _set_option "${1%%=*}" "${1#*=}" || return 2
                 ;;
             -*) _usage_error "unknown option '$1'"; return 2 ;;
