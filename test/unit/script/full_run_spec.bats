@@ -101,6 +101,17 @@ _fr() {
     assert_output "full-run: ${SHA} completed success run=11"
 }
 
+# Closing and reopening the --jq quote around ${SHA} hides the program from
+# the linter and breaks on any quote in it; the program stays one quoted
+# heredoc and the values are substituted into it (#1104).
+@test "the jq program is not spliced through shell quotes (#1104)" {
+    local splice
+    splice="$(printf '\042\047\042$%s' '{SHA}')"
+    run grep -nF -e "${splice}" "${SCRIPT}"
+    assert_failure
+    assert_output ""
+}
+
 @test "the newest run of the sha completed with success is green (0)" {
     _run "full-serial ${SHA}" completed success 11 2026-11-10T01:00:00Z
     _fr
