@@ -1109,6 +1109,38 @@ STUB
     assert_line 'cleanup-rc=0'
 }
 
+@test "5.1: read-back fails when the comment lacks or misstates the head SHA (#1096)" {
+    # Exercise the actual jq verdict with this run's posted body, rewritten.
+    local _sha=0123456789abcdef0123456789abcdef01234567
+    cp "${STUBS}/gh" "${STATE}/gh"
+    ln -sf "$(cat "${STATE}/real/jq")" "${STUBS}/jq"
+    cat >"${STUBS}/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == api ]]; then
+    jq -n --rawfile body "${FAKE_STATE_DIR}/last-comment-body" \
+        --arg from "${READ_BACK_FROM:-}" --arg to "${READ_BACK_TO:-}" \
+        '{issue_url: "https://api.github.com/repos/ycpss91255/worktool/issues/22",
+          body: (if $from == "" then $body else ($body | sub($from; $to)) end)}'
+else
+    exec "${FAKE_STATE_DIR}/gh" "$@"
+fi
+STUB
+    READ_BACK_FROM=", head ${_sha}" READ_BACK_TO='' \
+        run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_line --partial 'posted=0 comment=9001'
+    assert_line 'cleanup-rc=0'
+    READ_BACK_FROM="${_sha}" READ_BACK_TO=fedcba9876543210fedcba9876543210fedcba98 \
+        run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_line --partial 'posted=0 comment=9001'
+    assert_line 'cleanup-rc=0'
+    run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    assert_line --regexp "^posted=1 comment=9001 run=m3-51-[^ ]+ head=${_sha}\$"
+}
+
 @test "5.1: invalid comment tags exit 2 on stderr before help or side effects" {
     bats_require_minimum_version 1.5.0
     local _tag
