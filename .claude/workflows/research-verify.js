@@ -79,8 +79,11 @@ const checkSources = (v) => {
 }
 const QUESTION = checkQuestion(A.question)
 const REPO = A.repo
-const REPO_DIR = A.repoDir
-const WORKTREE_ROOT = `${REPO_DIR}/../worktree`
+// Pure string normalization of an absolute path (a workflow has no fs/path):
+// drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
+const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
+const REPO_DIR = normPath(A.repoDir)
+const WORKTREE_ROOT = normPath(`${REPO_DIR}/../worktree`)
 const SOURCES = checkSources(A.sources)
 const CONTEXT = checkContext(A.context)
 const RUN_ID = `research #${A.issue}`

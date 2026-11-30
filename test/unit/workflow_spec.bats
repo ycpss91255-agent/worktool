@@ -136,20 +136,39 @@ JS
     run _pl_run
     assert_success
     run jq -cr '[
-        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/work/../worktree/n")),
-        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/work/../worktree/.scratch/n"))
+        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/worktree/n")),
+        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/worktree/.scratch/n"))
     ]' <<<"${output}"
     assert_output '[true,true]'
 
     run _rv_run '{"repo":"o/r","repoDir":"/w","issue":7,"question":"q"}' "$(_rv_ok_replies)"
     assert_success
     run jq -cr '[
-        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/w/../worktree/.scratch/research-7-0123456789abcdef")),
+        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/worktree/.scratch/research-7-0123456789abcdef")),
         (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("[ -z \"$before\" ] && mkdir -p")),
         (.calls[-1].prompt | contains("git -C '\''/w'\'' status --porcelain --untracked-files=all -- .")),
         (.calls[-1].prompt | contains(":(exclude)") | not)
     ]' <<<"${output}"
     assert_output '[true,true,true,true]'
+}
+
+# Issue #1098: codex-cli rejects a non-normalized -C/-o path, so every path
+# derived from repoDir is normalized whatever spelling repoDir arrives in.
+_wf_repo_dir_spellings() { printf '%s\n' /a/b/src /a/b/src/ /a/./b/src /a//b/src /a/b/x/../src; }
+
+@test "pr-loop (node): any repoDir spelling yields normalized worktree, scratch and codex paths (#1098)" {
+    local dir json
+    while IFS= read -r dir; do
+        run _pl_run "$(jq -cn --arg d "${dir}" '{repoDir:$d}')"
+        assert_success
+        json="${output}"
+        run jq -cr '.calls[] | select(.role | startswith("implement:")) | .prompt | [
+            contains("cd /a/b/src && if [ ! -e '\''/a/b/worktree/n'\'' ]; then git fetch origin && git worktree add -b b /a/b/worktree/n origin/main"),
+            contains("codex exec --skip-git-repo-check -C '\''/a/b/worktree/n'\'' -o '\''/a/b/worktree/.scratch/n/implement.md'\''"),
+            contains("codex exec resume --skip-git-repo-check -o '\''/a/b/worktree/.scratch/n/implement.md'\''"),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]' <<<"${json}"
+        assert_output '[true,true,true,true]'
+    done < <(_wf_repo_dir_spellings)
 }
 
 # The meta block of $1: from the first line to its closing "}" line.
@@ -457,14 +476,14 @@ _pl_blocked_run() {
 @test "pr-loop (node): codex is the default implementer and Claude reviews with shared guardrails" {
     run _pl_run
     assert_success
-    run jq -cr '[.error, (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/work/../worktree/n\u0027 -o \u0027/work/../worktree/.scratch/n/implement.md\u0027 - < \u0027/work/../worktree/.scratch/n/implement-prompt.md\u0027")), (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("Work ONLY inside /work/../worktree/n")), (.calls[] | select(.role | startswith("review:")) | .prompt | contains("Run ONE codex re-verification") | not)]' <<<"${output}"
+    run jq -cr '[.error, (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/worktree/n\u0027 -o \u0027/worktree/.scratch/n/implement.md\u0027 - < \u0027/worktree/.scratch/n/implement-prompt.md\u0027")), (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("Work ONLY inside /worktree/n")), (.calls[] | select(.role | startswith("review:")) | .prompt | contains("Run ONE codex re-verification") | not)]' <<<"${output}"
     assert_output '[null,true,true,true]'
 }
 
 @test "pr-loop (node): codex wrapper creates the worktree before exec and omits setup from the brief" {
     run _pl_run
     assert_success
-    run jq -cr '(.calls[] | select(.role | startswith("implement:")) | .prompt) as $p | (($p | index("git worktree add -b b /work/../worktree/n origin/main")) < ($p | index("codex exec --skip-git-repo-check -C \u0027/work/../worktree/n\u0027"))) and (($p | split("brief:\n")[1]) | contains("git worktree add") | not)' <<<"${output}"
+    run jq -cr '(.calls[] | select(.role | startswith("implement:")) | .prompt) as $p | (($p | index("git worktree add -b b /worktree/n origin/main")) < ($p | index("codex exec --skip-git-repo-check -C \u0027/worktree/n\u0027"))) and (($p | split("brief:\n")[1]) | contains("git worktree add") | not)' <<<"${output}"
     assert_output 'true'
 }
 
@@ -478,7 +497,7 @@ _pl_blocked_run() {
 @test "pr-loop (node): Fix rounds return to the selected implementer" {
     run _pl_blocked_run codex
     assert_success
-    run jq -r '.calls[] | select(.role | startswith("fix:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/work/../worktree/n\u0027")' <<<"${output}"
+    run jq -r '.calls[] | select(.role | startswith("fix:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/worktree/n\u0027")' <<<"${output}"
     assert_output 'true'
 
     run _pl_blocked_run claude
@@ -636,7 +655,7 @@ _pl_blocked_run() {
 # the pinned first launch and same-session continuation (#453), both one
 # bounded foreground call with literal quoted paths, and no detaching.
 _pl_launch_checks() {
-    local s="/work/../worktree/.scratch/n/$1" wt="/work/../worktree/n"
+    local s="/worktree/.scratch/n/$1" wt="/worktree/n"
     local first="rc=0; WORKTOOL_AGENT_ROLE=pr-loop timeout 570 codex exec --skip-git-repo-check -C '${wt}' -o '${s}.md' - < '${s}-prompt.md' > '${s}.md.log' 2>&1 || rc=\$?; echo \"\$rc\" > '${s}.rc'"
     local again="rc=0; cd '${wt}' && WORKTOOL_AGENT_ROLE=pr-loop timeout 570 codex exec resume --skip-git-repo-check -o '${s}.md' <session-id> - < '${s}-continue.md' >> '${s}.md.log' 2>&1 || rc=\$?; echo \"\$rc\" > '${s}.rc'"
     local role="$2" json="$3"
@@ -749,9 +768,9 @@ _pl_launch_checks() {
 @test "no template hardcodes a machine path, a session scratchpad or a session URL; repoDir is required" {
     run grep -nE '/tmp/claude-|/home/[a-z]+/|claude.ai/code/session_' "${PR_LOOP}" "${FANOUT}" "${REPO_ROOT}/doc/workflow.md"
     assert_failure
-    run grep -cF "const WORKTREE_ROOT = \`\${REPO_DIR}/../worktree\`" "${PR_LOOP}"
+    run grep -cF "const WORKTREE_ROOT = normPath(\`\${REPO_DIR}/../worktree\`)" "${PR_LOOP}"
     assert_output "1"
-    run grep -c "const REPO_DIR = A.repoDir$" "${PR_LOOP}" "${FANOUT}"
+    run grep -c "const REPO_DIR = \(normPath(A.repoDir)\|A.repoDir\)$" "${PR_LOOP}" "${FANOUT}"
     assert_output --partial "pr-loop.js:1"
     assert_output --partial "milestone-fanout.js:1"
     run grep -n 'sessionUrl' "${PR_LOOP}" "${FANOUT}" "${REPO_ROOT}/doc/workflow.md"
@@ -892,6 +911,20 @@ fi
 exec "$(dirname "$0")/agy-research" "$@"
 SH
     chmod +x "${stub}/agy"
+}
+
+@test "research-verify (node): any repoDir spelling yields a normalized scratch for agy and codex (#1098)" {
+    local dir
+    while IFS= read -r dir; do
+        run _rv_run "$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:7,question:"q"}')" "$(_rv_ok_replies)"
+        assert_success
+        run jq -cr '[(.calls[] | select(.role | test("^(agy|codex-verify):")) | .prompt | [
+            contains("cd '\''/a/b/worktree/.scratch/research-7-0123456789abcdef'\''"),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)])]' <<<"${output}"
+        assert_output '[[true,true],[true,true]]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${RESEARCH}"
+    assert_success
 }
 
 @test "research-verify resolves a fresh model before each agy research call" {
@@ -1242,9 +1275,9 @@ _rv_src_check() {
 @test "research-verify keeps its files outside repoDir, hardcodes no machine path, and never merges or pushes" {
     run grep -nE '/tmp/claude-|/home/[a-z]+/|claude.ai/code/session_' "${RESEARCH}"
     assert_failure
-    run grep -c "const REPO_DIR = A.repoDir$" "${RESEARCH}"
+    run grep -c "const REPO_DIR = normPath(A.repoDir)$" "${RESEARCH}"
     assert_output "1"
-    run grep -cF "const WORKTREE_ROOT = \`\${REPO_DIR}/../worktree\`" "${RESEARCH}"
+    run grep -cF "const WORKTREE_ROOT = normPath(\`\${REPO_DIR}/../worktree\`)" "${RESEARCH}"
     assert_output "1"
     run grep -nE 'gh pr merge|/merge|mergePullRequest|HEAD:main|git push|--auto' "${RESEARCH}"
     assert_failure
@@ -1597,7 +1630,7 @@ _codex_rel_answer() {
 
 @test "pr-loop (node): the codex answer is extracted with local paths rewritten repo-relative, and that file is posted" {
     local dir="${BATS_TEST_TMPDIR}/repo dir/\$(touch ${BATS_TEST_TMPDIR}/pwned);x'q" span
-    local scratch="${dir}/../worktree/.scratch/n1" wt="${dir}/../worktree/n1"
+    local scratch="${dir%/*}/worktree/.scratch/n1" wt="${dir%/*}/worktree/n1"
     local replies='{"implement:": {"status":"ready","reason":""}, "stage-check:Implement": {"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"}, "locate:": {"pr": 9, "sha": "abc"}, "ci:": {"state": "green", "sha": "abc", "detail": ""},
         "review:": {"verdict":"mergeable","defects":[],"limitations":[],"answer":"","suggestions":[]}}'
     run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
@@ -1623,7 +1656,7 @@ _codex_rel_answer() {
     local stub="${BATS_TEST_TMPDIR}/bin" dir scratch
     mkdir -p "${stub}"
     dir="${BATS_TEST_TMPDIR}/dir with space/\$(touch ${BATS_TEST_TMPDIR}/pwned);x'q"
-    scratch="${dir}/../worktree/.scratch/research-7-0123456789abcdef"
+    scratch="${dir%/*}/worktree/.scratch/research-7-0123456789abcdef"
     git init -q "${dir}"
     mkdir -p "${BATS_TEST_TMPDIR}/raw"
     _codex_raw_with_paths "${dir}" "${scratch}" '' > "${BATS_TEST_TMPDIR}/raw/codex.txt"
@@ -1929,7 +1962,7 @@ _rv_assert_fails_closed() {
     local json="${output}"
     run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | .role | sub(":.*"; ":")] | join(" ")' <<<"${json}"
     assert_output "agy: codex-verify: claude-verify: synthesize: record: repo-check:"
-    run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("Intermediate files (notes, drafts, logs) go ONLY under \"/w/../worktree/.scratch/research-7-0123456789abcdef/\"") | not) | .role] | length' <<<"${json}"
+    run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("Intermediate files (notes, drafts, logs) go ONLY under \"/worktree/.scratch/research-7-0123456789abcdef/\"") | not) | .role] | length' <<<"${json}"
     assert_output "0"
     run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("never create, edit or delete any other path under \"/w\"") | not) | .role] | length' <<<"${json}"
     assert_output "0"
@@ -2264,6 +2297,28 @@ _discuss_replies() {
         "record:":{url:"https://github.com/o/r/issues/309#issuecomment-1"}}'
 }
 
+# Each template carries pr-loop's normPath helper unchanged (#1098):
+# workflow scripts cannot import each other.
+_wf_same_norm_path() {
+    local want
+    want="$(grep -x 'const normPath = .*' "${PR_LOOP}")"
+    [[ -n "${want}" ]] && [[ "$(grep -x 'const normPath = .*' "$1")" == "${want}" ]]
+}
+
+@test "discuss (node): any repoDir spelling yields a normalized codex -C/-o and scratch (#1098)" {
+    local dir
+    while IFS= read -r dir; do
+        DISCUSS_ARGS="$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:309,question:"q"}')" \
+            _discuss_run "$(_discuss_replies)"
+        run jq -cr '.calls[] | select(.role | startswith("codex:")) | .prompt | [
+            contains("codex exec --skip-git-repo-check -C /a/b/src -o /a/b/worktree/.scratch/discuss-309-0123456789abcdef/codex-r1.md "),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]' <<<"${output}"
+        assert_output '[true,true]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${WF_DIR}/discuss.js"
+    assert_success
+}
+
 @test "discuss: first answers are independent and receive the approved context" {
     _discuss_run "$(_discuss_replies)"
     local json="${output}"
@@ -2483,7 +2538,7 @@ _discuss_replies() {
 
 @test "discuss: Record builds before a separate hook checked publication and removes stale bodies" {
     local dir="${BATS_TEST_TMPDIR}/record/repo" scratch posted="${BATS_TEST_TMPDIR}/posted" json replies
-    scratch="${dir}/../worktree/.scratch/discuss-309-0123456789abcdef"
+    scratch="${BATS_TEST_TMPDIR}/record/worktree/.scratch/discuss-309-0123456789abcdef"
     mkdir -p "${scratch}" "${BATS_TEST_TMPDIR}/bin" "${dir}"
     printf 'Unique codex text\ndoc/contract.md:9\n' > "${scratch}/codex-r1.md"
     printf "#!/bin/sh\ncp \"\$7\" \"%s\"\necho https://github.com/o/r/issues/309#issuecomment-1\n" "${posted}" > "${BATS_TEST_TMPDIR}/bin/gh"
@@ -2564,7 +2619,7 @@ _scratch_assert_isolated() {
     for nonce in 0123456789abcdef fedcba9876543210; do
         other=0123456789abcdef
         if [ "${nonce}" = "${other}" ]; then other=fedcba9876543210; fi
-        scratch="${BATS_TEST_TMPDIR}/repo/../worktree/.scratch/${template%%-verify}-${issue}-${nonce}"
+        scratch="${BATS_TEST_TMPDIR}/worktree/.scratch/${template%%-verify}-${issue}-${nonce}"
         run jq -cr --arg s "${scratch}" --arg other "${other}" '[.error,.result.status,
             ([.calls[] | select(.role | startswith("nonce:") | not) |
                 (.prompt | contains($s)) and (.prompt | contains($other) | not)] | all)]'             "${BATS_TEST_TMPDIR}/${nonce}.json"
@@ -2703,7 +2758,7 @@ _scratch_assert_isolated() {
                 run jq -e --arg b "${base}" '
                     .error == null and .result.ciState == "green" and
                     (.calls[] | select(.role | startswith("implement:")) | .prompt |
-                        contains("git worktree add -b b /work/../worktree/n origin/" + $b)) and
+                        contains("git worktree add -b b /worktree/n origin/" + $b)) and
                     (.calls[] | select(.role | test("^(implement|publish):")) | .prompt |
                         select(contains("gh pr create")) | contains("--base " + $b + " --head b")) and
                     ([.calls[].prompt | test("gh pr merge|mergePullRequest|HEAD:main")] | any | not)
@@ -2877,7 +2932,7 @@ SH
         PATH="${root}/bin:${PATH}" run _pl_resume_run "${extra}"
         assert_success
         json="${output}"
-        run jq -e --arg state "${root}/src/../worktree/n/.agents/state/" '
+        run jq -e --arg state "${root}/worktree/n/.agents/state/" '
             .error == null and .result.pr == 7 and
             (.calls[] | select(.role | startswith("implement:")) | .prompt |
                 (if contains("brief:\n") then split("brief:\n")[1] else . end) |
@@ -3139,6 +3194,23 @@ _handover_replies() {
         "machine:":{content:"machine: output\n"},"evidence:":{evidenceContent:"evidence: output\n",readyContent:"ready: output\n"}} | ."sync:".checks=."head:".checks | ."evidence:" += {sha:."head:".sha,checks:."head:".checks}'
 }
 
+@test "milestone-handover (node): any repoDir spelling yields normalized codex -C/-o paths (#1098)" {
+    local dir sha
+    sha="$(printf 'a%.0s' {1..40})"
+    while IFS= read -r dir; do
+        _handover_run "$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,base:"m3/5-acceptance",pr:7}')" \
+            "$(_handover_replies | jq -c --arg d "${dir}" '."sync:".repoDir = $d')"
+        run jq -cr --arg sha "${sha}" '[(.calls[] | select(.role | test("^(sync|review):")) | .prompt | [
+            (contains("work ONLY inside \"/a/b/src\"")),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]),
+            (.calls[] | select(.role == "review:") | .prompt |
+                contains("codex exec --skip-git-repo-check -C '\''/a/b/src'\'' -o '\''/a/b/src/.agents/state/milestone-handover-7-" + $sha + "/codex-result.json'\''"))]' <<<"${output}"
+        assert_output '[[true,true],[true,true],true]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${WF_DIR}/milestone-handover.js"
+    assert_success
+}
+
 @test "milestone-handover defers every PR comment until both independent reports are ready (#603)" {
     _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "$(_handover_replies)"
     run jq -e '
@@ -3315,7 +3387,7 @@ _pl_retry_run() {
     run jq -e '.error == null and .result.ciState == "green" and
         ([.calls[].role | select(startswith("implement:"))] | length) == 2 and
         (.calls[] | select(.role == "implement:#417:retry1") | .prompt |
-            contains("Continue implementation") and contains("/work/../worktree/n") and
+            contains("Continue implementation") and contains("/worktree/n") and
             (contains("git worktree add") | not)) and
         ([.calls[].role] | index("implement-wait:#417:retry1") < index("implement:#417:retry1"))' <<<"${output}"
     assert_success
