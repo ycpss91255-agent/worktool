@@ -12,6 +12,20 @@ REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)"
 source "${REPO_ROOT}/lib/log.sh"
 # shellcheck source=git_common_dir.sh
 source "${REPO_ROOT}/lib/git_common_dir.sh"
+HELP=0
+for ARG in "$@"; do
+    case "${ARG}" in
+        --help|-h) HELP=1 ;;
+        *) printf "verify-all.sh: unknown option '%s' (see --help)\n" "${ARG}" >&2; exit 2 ;;
+    esac
+done
+if [[ "${HELP}" == 1 ]]; then
+    printf 'Usage: just test verify-all [--help]\n'
+    printf 'Run "just verify all" in worktool-verify:local as the CI verify-all job does\n'
+    printf '(build the image first with "just test verify-env"). Works from a plain\n'
+    printf 'clone and from a linked worktree (common Git directory mounted read-only).\n'
+    exit 0
+fi
 GIT_MOUNT=()
 if ! GIT_SPEC="$(git_common_dir_mount "${REPO_ROOT}")"; then
     log_error "verify-all.sh: cannot resolve the common Git directory of ${REPO_ROOT}"

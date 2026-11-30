@@ -351,6 +351,7 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（headless 無 gh 憑證啟動；`--` 後原樣轉發） |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
+| `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just verify all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
 | `just test build [args]` | `./script/test/test.sh --build [args]` |
 | `just test lint [args]` | `./script/test/test.sh --lint [args]` |
 | `just test script-layout [args]` | `./script/test/check-script-layout.sh [args]`（檢查腳本版面） |
