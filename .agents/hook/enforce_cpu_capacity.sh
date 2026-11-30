@@ -10,7 +10,8 @@
 #   - the running worktool test containers: `docker ps` rows whose image is
 #     one script/test/test.sh runs (worktool-test, worktool-system-real,
 #     worktool-ghostty; any tag);
-#   - loadavg and nproc, for the record.
+#   - nproc and MemTotal (/proc/meminfo), which set the container limit;
+#   - loadavg, for the record.
 # Over a limit (see the constant block) it BLOCKS (exit 2) with the current
 # values, the limits and what to do instead. A foreground Agent and every
 # other tool pass untouched; work already running is never interrupted.
@@ -19,7 +20,7 @@
 # says so. `docker ps` failing -> judged on PSI only, likewise noted.
 #
 # Inputs are injectable for the spec: CPU_GATE_PSI_FILE, CPU_GATE_LOADAVG_FILE,
-# CPU_GATE_NPROC, and `docker` found on PATH.
+# CPU_GATE_MEMINFO_FILE, CPU_GATE_NPROC, and `docker` found on PATH.
 #
 # Exit codes: 0 = allow, 2 = block.
 
@@ -32,8 +33,17 @@ hook_bootstrap "cpu-capacity"
 # --- Limits (the one place to tune them) --------------------------------------
 # Block when PSI some avg60 is ABOVE this percentage.
 readonly CPU_GATE_PSI_LIMIT=50
-# Block when the running test containers reach this count.
-readonly CPU_GATE_CONTAINERS_LIMIT=2
+# Block when the running test containers reach the container limit, derived
+# from the host capacity (#1100; the fixed 2 of #279/#288 was tuned for an
+# 8-core box):
+#   limit = max(FLOOR, min(nproc / CPUS_PER, MemTotal GiB / GIB_PER))
+# (integer division). Each test container runs its bats jobs across the
+# cores, so about 4 CPUs and 4 GiB per container keep an 8-CPU host at 2
+# and let a 32-CPU / 31 GiB host run 7. MemTotal, not MemAvailable: the cap
+# is a capacity, the current load is PSI's job.
+readonly CPU_GATE_CONTAINERS_FLOOR=2
+readonly CPU_GATE_CPUS_PER_CONTAINER=4
+readonly CPU_GATE_GIB_PER_CONTAINER=4
 # Image repositories script/test/test.sh runs its gates in.
 readonly CPU_GATE_TEST_IMAGES_RE='^worktool-(test|system-real|ghostty)(:|$)'
 # Seconds `docker ps` may take before it counts as failed.
@@ -67,6 +77,27 @@ _nproc() {
     printf '%s\n' "${_n}"
 }
 
+# _mem_gib - print MemTotal in whole GiB; 1 when unreadable.
+_mem_gib() {
+    local _file="${CPU_GATE_MEMINFO_FILE:-/proc/meminfo}" _kb
+    [[ -r "${_file}" ]] || return 1
+    _kb="$(awk '$1 == "MemTotal:" { print $2; exit }' "${_file}")"
+    [[ "${_kb}" =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "$((_kb / 1048576))"
+}
+
+# _container_limit <nproc> - print the container limit for this host.
+_container_limit() {
+    local _lim=${CPU_GATE_CONTAINERS_FLOOR} _gib _by_cpu _by_mem
+    if _gib="$(_mem_gib)"; then
+        _by_cpu=$(($1 / CPU_GATE_CPUS_PER_CONTAINER))
+        _by_mem=$((_gib / CPU_GATE_GIB_PER_CONTAINER))
+        ((_by_mem < _by_cpu)) && _by_cpu=${_by_mem}
+        ((_by_cpu > _lim)) && _lim=${_by_cpu}
+    fi
+    printf '%s\n' "${_lim}"
+}
+
 # _test_containers - print how many running containers use a test image;
 # 1 when `docker ps` is missing or fails.
 _test_containers() {
@@ -93,8 +124,9 @@ _gated() {
 main() {
     hook_read_input
     _gated || hook_allow
-    local _psi _cnt _nproc _over=0 _psi_txt _cnt_txt
+    local _psi _cnt _nproc _lim _over=0 _psi_txt _cnt_txt
     _nproc="$(_nproc)"
+    _lim="$(_container_limit "${_nproc}")"
     if _psi="$(_psi_some_avg60)"; then
         _psi_txt="PSI some avg60 ${_psi} (limit ${CPU_GATE_PSI_LIMIT})"
         awk -v v="${_psi}" -v l="${CPU_GATE_PSI_LIMIT}" 'BEGIN { exit !(v > l) }' && _over=1
@@ -102,8 +134,8 @@ main() {
         _psi_txt="PSI unavailable (judged on test containers only)"
     fi
     if _cnt="$(_test_containers)"; then
-        _cnt_txt="test containers ${_cnt} (limit ${CPU_GATE_CONTAINERS_LIMIT})"
-        ((_cnt >= CPU_GATE_CONTAINERS_LIMIT)) && _over=1
+        _cnt_txt="test containers ${_cnt} (limit ${_lim})"
+        ((_cnt >= _lim)) && _over=1
     else
         _cnt_txt="test containers unknown (docker ps failed; judged on PSI only)"
     fi
