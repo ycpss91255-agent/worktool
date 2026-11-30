@@ -5,6 +5,8 @@ _54_PID=""
 _54_REAP_RESULT=""
 _54_POLL_FD=""
 _54_KEEP_EVIDENCE=0
+_54_HEAD=""
+_54_RECORD_OK=1
 
 _54_cleanup() {
     local rc=0 failed=0
@@ -161,18 +163,23 @@ _54_wait() {
     done
 }
 
+# Print one cell result line and keep it verbatim for the matrix record.
+_54_report() {
+    printf '%s\n' "$1"
+    printf '%s\n' "$1" >>"${_54_W}/record.txt" || _54_RECORD_OK=0
+}
+
 _54_failure_report() {
     local phase="$1" signal="$2" rc="$3" dir="$4" line cleanup=missing
     while IFS= read -r line; do
         case "${line}" in cleanup-rc=*) cleanup="${line#cleanup-rc=}" ;; esac
     done <"${dir}/capture"
     cat "${dir}/capture" >&2
-    printf 'interrupt %s %s: FAIL (rc=%s; cleanup-rc=%s; evidence=%s)\n' \
-        "${phase}" "${signal}" "${rc}" "${cleanup}" "${dir}"
+    _54_report "interrupt ${phase} ${signal}: FAIL (rc=${rc}; cleanup-rc=${cleanup}; evidence=${dir})"
 }
 
 _54_prestart_failure() {
-    printf 'interrupt %s %s: FAIL (%s)\n' "$1" "$2" "$3"
+    _54_report "interrupt $1 $2: FAIL ($3)"
     return 1
 }
 
@@ -277,8 +284,7 @@ _54_signal() {
             guard_fail "interrupt ${phase} ${signal}: phase crossed or became unreadable at signal delivery; retry the cell"
         fi
     fi
-    printf 'interrupt %s %s: signal-phase=%s signal-after-ms=%s\n' \
-        "${phase}" "${signal}" "${observed}" "$((signalled - started))"
+    _54_report "interrupt ${phase} ${signal}: signal-phase=${observed} signal-after-ms=$((signalled - started))"
     [[ "${observed}" == "${phase}" ]]
 }
 
@@ -306,12 +312,10 @@ _54_finish_cell() {
     _54_PID=""
     if [[ "${inconclusive}" -eq 1 ]]; then
         cat "${dir}/capture" >&2
-        printf 'interrupt %s %s: INCONCLUSIVE (rc=3; cleanup-rc=0; host too busy, re-run when idle)\n' \
-            "${phase}" "${signal}"
+        _54_report "interrupt ${phase} ${signal}: INCONCLUSIVE (rc=3; cleanup-rc=0; host too busy, re-run when idle)"
         return 3
     fi
-    printf 'interrupt %s %s: rc=%s cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS\n' \
-        "${phase}" "${signal}" "${child_rc}"
+    _54_report "interrupt ${phase} ${signal}: rc=${child_rc} cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS"
 }
 
 _54_cell() {
@@ -346,28 +350,38 @@ _54_cell() {
 # failed cell (issue #782).
 _54_require_tools() {
     _51_require_tools || return $?
-    guard_require setsid env bash distrobox just gh grep cmp mktemp mkdir rm mkfifo
+    guard_require setsid env bash distrobox just gh jq git grep cmp mktemp mkdir rm mkfifo
 }
 
 # Persist this run's matrix as one issue comment and re-read it by id
 # through 5.1's helper, so the cells outlive the deleted evidence directory.
 _54_publish() {
-    local tag='M3 5.4 interrupt matrix' stamp host run_id fence='```'
+    local tag='M3 5.4 interrupt matrix' stamp host run_id cid fence='```'
+    [[ "${_54_RECORD_OK}" -eq 1 ]] || { guard_fail 'a cell line is missing from the matrix record'; return 1; }
     stamp="$(date -u +%Y%m%dT%H%M%SZ)" || { guard_fail 'date failed'; return 1; }
     host="$(uname -sm)" || { guard_fail 'uname failed'; return 1; }
     run_id="m3-54-${stamp}-$$"
     [[ -z "${COMMENT_TAG}" ]] || tag="${COMMENT_TAG} ${tag}"
-    printf '%s (%s, run %s)\n\n%stext\nrun=%s\n%s' "${tag}" "${host}" "${run_id}" \
-        "${fence}" "${run_id}" "${fence}" >"${_54_W}/record.md" \
-        || { guard_fail 'writing the matrix record failed'; return 1; }
-    _comment_post_readback "${_54_W}/record.md" "${_54_W}/record.json" >/dev/null
+    {
+        printf '%s (%s, run %s, head %s)\n\n%stext\nrun=%s\nhead=%s\n' "${tag}" "${host}" \
+            "${run_id}" "${_54_HEAD}" "${fence}" "${run_id}" "${_54_HEAD}"
+        cat -- "${_54_W}/record.txt"
+        printf '%s' "${fence}"
+    } >"${_54_W}/record.md" || { guard_fail 'writing the matrix record failed'; return 1; }
+    cid="$(_comment_post_readback "${_54_W}/record.md" "${_54_W}/record.json")" || return 1
+    printf 'interrupt-matrix-record: posted=1 comment=%s run=%s head=%s\n' \
+        "${cid}" "${run_id}" "${_54_HEAD}"
 }
 
 item_54() {
     _54_KEEP_EVIDENCE=0
+    _54_RECORD_OK=1
     _54_require_tools || return $?
+    _54_HEAD="$(head_sha "${REPO_ROOT}")" \
+        || { guard_fail "cannot read the full HEAD SHA of ${REPO_ROOT}"; return 1; }
     _54_W="$(mktemp -d "${TMPDIR:-/tmp}/wt-m3-54.XXXXXXXX")" || return 1
     _cleanup_push 54
+    : >"${_54_W}/record.txt" || return 1
     mkfifo "${_54_W}/poll" || return 1
     exec {_54_POLL_FD}<>"${_54_W}/poll"
     local phase signal expected rc=0 cell_rc

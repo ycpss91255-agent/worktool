@@ -81,6 +81,8 @@ source "${LIB_DIR}/distrobox_manager.sh"
 # shellcheck source=script/verify/config_backup_paths.sh
 source "${SCRIPT_DIR}/config_backup_paths.sh"
 
+# shellcheck source=lib/head_sha.sh
+source "${LIB_DIR}/head_sha.sh"
 # shellcheck source=lib/realbox_interrupt.sh
 source "${LIB_DIR}/realbox_interrupt.sh"
 
