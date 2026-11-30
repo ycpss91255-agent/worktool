@@ -173,3 +173,9 @@ _permissions() {
     refute_line "'milestone-gate-approval'"
     refute_line '"milestone-gate-approval"'
 }
+
+@test "a run re-reads the PR after posting and re-posts until the answer is stable (issue #1120)" {
+    run _body
+    assert_line --partial 'for attempt in'
+    assert_line --partial 'converged'
+}
