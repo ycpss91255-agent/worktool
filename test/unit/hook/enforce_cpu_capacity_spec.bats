@@ -6,9 +6,10 @@
 # hook reads the CPU pressure (PSI `some avg60`, plus loadavg and nproc for
 # the record) and the number of running worktool test containers; over a
 # limit it blocks (exit 2) with the current values, the limits and what to
-# do instead. Every input is injected: the PSI and loadavg files and nproc
-# through CPU_GATE_* variables, `docker ps` through a PATH stub that prints
-# ${DOCKER_STUB_DIR}/ps (one image and state per line).
+# do instead. Every input is injected: the PSI, loadavg and meminfo files and
+# nproc through CPU_GATE_* variables, `docker ps` through a PATH stub that
+# prints ${DOCKER_STUB_DIR}/ps (one image and state per line). The container
+# limit follows the host capacity (issue #1100).
 
 load "${BATS_TEST_DIRNAME}/../../helper/common"
 load "${BATS_TEST_DIRNAME}/../../helper/hook"
@@ -29,9 +30,12 @@ STUB
     : >"${DOCKER_STUB_DIR}/ps"
     CPU_GATE_PSI_FILE="${BATS_TEST_TMPDIR}/psi"
     CPU_GATE_LOADAVG_FILE="${BATS_TEST_TMPDIR}/loadavg"
+    CPU_GATE_MEMINFO_FILE="${BATS_TEST_TMPDIR}/meminfo"
     CPU_GATE_NPROC=8
-    export PATH CPU_GATE_PSI_FILE CPU_GATE_LOADAVG_FILE CPU_GATE_NPROC
+    export PATH CPU_GATE_PSI_FILE CPU_GATE_LOADAVG_FILE CPU_GATE_MEMINFO_FILE CPU_GATE_NPROC
+    unset CPU_GATE_CONTAINERS_LIMIT
     _psi 10.00
+    _mem 16
     printf '3.10 2.50 2.00 2/900 12345\n' >"${CPU_GATE_LOADAVG_FILE}"
 }
 
@@ -39,6 +43,12 @@ STUB
 _psi() {
     printf 'some avg10=1.00 avg60=%s avg300=1.00 total=100\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' \
         "$1" >"${CPU_GATE_PSI_FILE}"
+}
+
+# _mem <gib> - a /proc/meminfo fixture with MemTotal of <gib> GiB.
+_mem() {
+    printf 'MemTotal:       %s kB\nMemFree:         1048576 kB\nMemAvailable:    2097152 kB\n' \
+        "$(($1 * 1048576))" >"${CPU_GATE_MEMINFO_FILE}"
 }
 
 # _containers <n> [image] [state] - n containers of <image> (default the
@@ -128,13 +138,26 @@ _launch() {
     done
 }
 
-@test "the container limit stays fixed when nproc changes" {
-    CPU_GATE_NPROC=4
-    _containers 3
+@test "the container limit follows host CPUs and memory, never below 2" {
+    local _row _cpus _gib _limit
+    for _row in 4:8:2 8:16:2 8:64:2 32:31:7 32:64:8 64:16:4; do
+        IFS=: read -r _cpus _gib _limit <<<"${_row}"
+        CPU_GATE_NPROC="${_cpus}"
+        _mem "${_gib}"
+        : >"${DOCKER_STUB_DIR}/ps"
+        _containers "$((_limit - 1))"
+        _launch Workflow
+        assert_success
+        _containers 1
+        _launch Workflow
+        assert_failure 2
+        assert_output --partial "test containers ${_limit} (limit ${_limit})"
+    done
+    _psi 50.01
+    : >"${DOCKER_STUB_DIR}/ps"
     _launch Workflow
     assert_failure 2
-    assert_output --partial "test containers 3 (limit 2)"
-    assert_output --partial "nproc 4"
+    assert_output --partial "PSI some avg60 50.01 (limit 50)"
 }
 
 @test "every test image test.sh runs counts, any tag; other images do not" {
