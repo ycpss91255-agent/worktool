@@ -413,9 +413,8 @@ item_54() {
             esac
         done
     done
-    if [[ "${rc}" -ne 1 ]]; then
-        _54_publish || rc=1
-    fi
+    # Every finished matrix is recorded; a failed record never passes.
+    _54_publish || rc=1
     if [[ "${rc}" -ne 1 ]]; then
         _cleanup_pop_run || return 1
         if [[ "${rc}" -eq 0 ]]; then
