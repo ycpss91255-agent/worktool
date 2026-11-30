@@ -80,6 +80,8 @@ source "${LIB_DIR}/manifest.sh"
 source "${LIB_DIR}/distrobox_manager.sh"
 # shellcheck source=lib/head_sha.sh
 source "${LIB_DIR}/head_sha.sh"
+# shellcheck source=lib/realbox_record.sh
+source "${LIB_DIR}/realbox_record.sh"
 # shellcheck source=script/verify/config_backup_paths.sh
 source "${SCRIPT_DIR}/config_backup_paths.sh"
 
@@ -617,24 +619,6 @@ _51_write_body() {
         || { guard_fail "appending the measured lines to the comment body failed"; return 1; }
     printf '%s\n' "${_fence}" >>"${_51_W}/body.md" \
         || { guard_fail "closing the comment body failed"; return 1; }
-}
-
-# Post body file $1 to #ISSUE, then re-read THAT comment by id into $2 and
-# print the id. 5.1 and 5.4 share it; each judges the re-read JSON itself.
-_comment_post_readback() {
-    local _body="$1" _json="$2" _url _cid
-    _url="$(guard_timed "${TIMEOUT_SHORT}" gh issue comment "${ISSUE}" --repo "${REPO}" \
-        --body-file "${_body}")" || { guard_fail "gh issue comment failed"; return 1; }
-    _cid="${_url##*-}"
-    case "${_cid}" in
-        '' | *[!0-9]*)
-            guard_fail "cannot parse a comment id out of '${_url}'"
-            return 1
-            ;;
-    esac
-    guard_timed "${TIMEOUT_SHORT}" gh api "repos/${REPO}/issues/comments/${_cid}" \
-        >"${_json}" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
-    printf '%s\n' "${_cid}"
 }
 
 # Publish this run's three lines, then verify THAT comment by id. An old

@@ -31,6 +31,10 @@ gate *args:
 realbox *args:
     ./script/verify/realbox.sh "$@"
 
+# Publish a realbox record to the acceptance issue and verify the read-back (development machine, needs gh; args: RECORD, --repo, --issue, --comment-tag, --help).
+publish *args:
+    ./script/verify/publish.sh "$@"
+
 # Run every non-real-machine acceptance group (args: --list, --help).
 all *args:
     ./script/verify/all.sh "$@"
