@@ -44,6 +44,8 @@ readonly CPU_GATE_PSI_LIMIT=50
 readonly CPU_GATE_CONTAINERS_FLOOR=2
 readonly CPU_GATE_CPUS_PER_CONTAINER=4
 readonly CPU_GATE_GIB_PER_CONTAINER=4
+# A positive integer in the environment variable CPU_GATE_CONTAINERS_LIMIT
+# replaces the computed limit on one machine.
 # Image repositories script/test/test.sh runs its gates in.
 readonly CPU_GATE_TEST_IMAGES_RE='^worktool-(test|system-real|ghostty)(:|$)'
 # Seconds `docker ps` may take before it counts as failed.
@@ -89,6 +91,11 @@ _mem_gib() {
 # _container_limit <nproc> - print "<limit>|<how it was derived>" for this
 # host; MemTotal unreadable -> the floor (never unlimited).
 _container_limit() {
+    if [[ "${CPU_GATE_CONTAINERS_LIMIT:-}" =~ ^[1-9][0-9]*$ ]]; then
+        printf '%s|container limit %s = CPU_GATE_CONTAINERS_LIMIT override\n' \
+            "${CPU_GATE_CONTAINERS_LIMIT}" "${CPU_GATE_CONTAINERS_LIMIT}"
+        return 0
+    fi
     local _lim=${CPU_GATE_CONTAINERS_FLOOR} _gib _by_cpu _by_mem _basis='floor (MemTotal unavailable)'
     if _gib="$(_mem_gib)"; then
         _by_cpu=$(($1 / CPU_GATE_CPUS_PER_CONTAINER))
