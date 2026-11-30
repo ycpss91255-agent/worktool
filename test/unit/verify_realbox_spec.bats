@@ -622,6 +622,19 @@ setup() {
     [ ! -s "${STATE}/boxes" ]
 }
 
+@test "5.1: git not on PATH is unavailable and exits 3 before side effects (#1096)" {
+    local _path="${BATS_TEST_TMPDIR}/no-git" _tool
+    mkdir -p "${_path}"
+    for _tool in bash dirname awk distrobox just gh jq mktemp timeout grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps ghostty; do
+        ln -s "$(command -v "${_tool}")" "${_path}/${_tool}"
+    done
+    run env PATH="${_path}" "${REALBOX}" --allow-real-box 5.1
+    assert_failure 3
+    assert_output --partial "[UNAVAILABLE] realbox.sh: git not found on PATH"
+    assert_equal "$(_count_calls distrobox)" '0'
+    [ ! -s "${STATE}/boxes" ]
+}
+
 @test "stub contract: failing stream shims drain pipeline input before answering" {
     local _tool _probe="${BATS_TEST_TMPDIR}/stream-probe.sh"
     cat >"${_probe}" <<'EOF'
