@@ -8,10 +8,15 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)"
+# shellcheck source=log.sh
+source "${REPO_ROOT}/lib/log.sh"
 # shellcheck source=git_common_dir.sh
 source "${REPO_ROOT}/lib/git_common_dir.sh"
 GIT_MOUNT=()
-GIT_SPEC="$(git_common_dir_mount "${REPO_ROOT}")"
+if ! GIT_SPEC="$(git_common_dir_mount "${REPO_ROOT}")"; then
+    log_error "verify-all.sh: cannot resolve the common Git directory of ${REPO_ROOT}"
+    exit 1
+fi
 if [[ -n "${GIT_SPEC}" ]]; then
     GIT_MOUNT=(-v "${GIT_SPEC}")
 fi
