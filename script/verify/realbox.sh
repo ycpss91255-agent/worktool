@@ -719,9 +719,12 @@ _51_require_tools() {
 
 # The commit this checkout measures, resolved before anything is created:
 # a #22 record without it cannot be tied to the acceptance head (#1096).
+# Uncommitted changes would make the named head a lie, so they are refused.
 _51_resolve_head() {
     _51_HEAD="$(head_sha "${REPO_ROOT}")" \
         || { guard_fail "cannot resolve the head commit of ${REPO_ROOT}; refusing to measure without a commit SHA"; return 1; }
+    head_sha_clean "${REPO_ROOT}" \
+        || { guard_fail "the checkout ${REPO_ROOT} does not match head ${_51_HEAD}; commit or stash, then re-run"; return 1; }
 }
 
 item_51() {
