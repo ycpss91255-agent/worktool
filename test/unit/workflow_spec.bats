@@ -5674,6 +5674,21 @@ _pl_804_run() {
     assert_success
 }
 
+@test "pr-loop verifies the actual remote head before and after final CI (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto" change expected
+    mkdir -p "$root"
+    printf '1111111 first commit\n' > "$root/commits"
+    for change in stable before after unreadable; do
+        rm -f "$root/body" "$root/watched"
+        jq -n '{body:"[codex] Human text",headRefOid:"abc",baseRefOid:"abcdef"}' > "$root/pr.json"
+        AUTO_REAL_CI=1 AUTO_HEAD_CHANGE="$change" _pl_auto_body
+        expected=red
+        [[ "$change" != stable ]] || expected=green
+        run jq -e --arg expected "$expected" '.result.ciState == $expected' <<<"$output"
+        assert_success
+    done
+}
+
 # ciState describes CI on the reported head only: a head no CI stage judged is
 # never green (#810). Every case pins the (sha, ciState) pair: the judged head
 # keeps its verdict, and a head a pushing stage may have moved without a
