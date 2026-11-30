@@ -179,13 +179,20 @@ commit_email_lookup_id() {
 
 # Check that the ID of noreply email $2 (commit $1) is the GitHub ID of its
 # login. A diagnostic goes to stderr on failure. Addresses that are not of
-# the `<id>+<login>` form pass untouched.
+# the `<id>+<login>` form pass untouched. Uses and fills the caller's
+# associative array _commit_email_ids (login -> ID, empty = lookup failed),
+# so a login is looked up once per commit_email_evaluate run.
 _commit_email_id_ok() {
     local _where="$1" _email="$2" _local _id _login _real
     _local="${_email%@users.noreply.github.com}"
     [[ "${_local}" =~ ^([0-9]+)\+(.+)$ ]] || return 0
     _id="${BASH_REMATCH[1]}" _login="${BASH_REMATCH[2]}"
-    if ! _real="$(commit_email_lookup_id "${_login}")"; then
+    if [[ -z "${_commit_email_ids[${_login}]+x}" ]]; then
+        _real="$(commit_email_lookup_id "${_login}")" || _real=''
+        _commit_email_ids[${_login}]="${_real}"
+    fi
+    _real="${_commit_email_ids[${_login}]}"
+    if [[ -z "${_real}" ]]; then
         log_error "${_where} <${_email}>: could not look up the GitHub ID of ${_login} (GitHub API users/${_login}); failing closed."
         return 1
     fi
@@ -209,6 +216,7 @@ _commit_email_record_ok() {
 
 commit_email_evaluate() {
     local _sha _an _ae _cn _ce _bad=0 _n=0
+    local -A _commit_email_ids=()
     while IFS=$'\t' read -r _sha _an _ae _cn _ce || [[ -n "${_sha}" ]]; do
         _n=$((_n + 1))
         _commit_email_record_ok "${_sha}" "${_an}" "${_ae}" "${_cn}" "${_ce}" || _bad=$((_bad + 1))
