@@ -5804,6 +5804,19 @@ test unit test/unit/pending.bats'
     done
 }
 
+@test "pr-loop excludes CI runs appearing during final body generation (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto" json
+    mkdir -p "$root"
+    jq -n '{body:"[codex] Human text",headRefOid:"abc",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 first commit\n' > "$root/commits"
+    AUTO_REAL_CI=1 AUTO_DELAYED_OLD=1 _pl_auto_body
+    json="$output"
+    run jq -e '.result.ciState == "red" and
+        (.result.blockingLeft | index("final body CI did not go green on the same head") != null)' <<<"$json"
+    assert_success
+    [[ ! -e "$root/watched" ]]
+}
+
 @test "milestone-handover permits only proven inactive CI route placeholders (#1088)" {
     local sample checks routing replies mutation
     sample="${REPO_ROOT}/test/unit/fixture/handover-routing-1087.json"
