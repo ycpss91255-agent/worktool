@@ -3086,6 +3086,23 @@ _handover_replies() {
         "machine:":{content:"machine: output\n"},"evidence:":{evidenceContent:"evidence: output\n",readyContent:"ready: output\n"}} | ."sync:".checks=."head:".checks | ."evidence:" += {sha:."head:".sha,checks:."head:".checks}'
 }
 
+@test "milestone-handover (node): any repoDir spelling yields normalized codex -C/-o paths (#1098)" {
+    local dir sha
+    sha="$(printf 'a%.0s' {1..40})"
+    while IFS= read -r dir; do
+        _handover_run "$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,base:"m3/5-acceptance",pr:7}')" \
+            "$(_handover_replies | jq -c --arg d "${dir}" '."sync:".repoDir = $d')"
+        run jq -cr --arg sha "${sha}" '[(.calls[] | select(.role | test("^(sync|review):")) | .prompt | [
+            (contains("work ONLY inside \"/a/b/src\"")),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]),
+            (.calls[] | select(.role == "review:") | .prompt |
+                contains("codex exec --skip-git-repo-check -C '\''/a/b/src'\'' -o '\''/a/b/src/.agents/state/milestone-handover-7-" + $sha + "/codex-result.json'\''"))]' <<<"${output}"
+        assert_output '[[true,true],[true,true],true]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${WF_DIR}/milestone-handover.js"
+    assert_success
+}
+
 @test "milestone-handover defers every PR comment until both independent reports are ready (#603)" {
     _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "$(_handover_replies)"
     run jq -e '
