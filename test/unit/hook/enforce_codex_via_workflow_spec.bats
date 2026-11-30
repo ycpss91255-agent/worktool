@@ -143,3 +143,21 @@ _check() {
     _check "setsid nohup bash -c 'bash \"quoted script.sh\"'"
     assert_success
 }
+
+@test "wrapper comments are not inspected as launches (#1052)" {
+    local cmd
+    mkdir -p "${BATS_TEST_TMPDIR}/doc"
+    printf '%s\n' 'Run it after codex review.' '(see `.claude/`). `${DIR}` is unset.' \
+        > "${BATS_TEST_TMPDIR}/doc/guide.md"
+    printf '%s\n' '#!/usr/bin/env bash' "# Poll loop (doc/guide.md)." \
+        'source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"' 'echo ready' \
+        > "${BATS_TEST_TMPDIR}/watch.sh"
+    for cmd in './watch.sh --prs 1050' 'bash watch.sh --prs 1050' \
+        "cd ${REPO_ROOT} && .agents/script/monitor/wait-pr-ci.sh --repo ycpss91255/worktool --prs 1050"; do
+        _check "${cmd}"
+        if [[ "${status}" -ne 0 ]]; then
+            printf 'Unexpected refusal: %s\n%s\n' "${cmd}" "${output}" >&2
+        fi
+        assert_success
+    done
+}
