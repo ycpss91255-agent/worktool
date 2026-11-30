@@ -107,11 +107,12 @@ _newest() {
 # job exactly once and its explicit checkout proof; dispatch headSha describes
 # the workflow ref, so the successful proof step binds its tested input SHA.
 # gh's built-in jq evaluates the rule, so the host needs no jq (#1104); SHA is
-# validated 40-hex, so it is safe inside the expression.
+# validated 40-hex, so it is safe inside the expression; TITLE is the one
+# definition of the run title, spliced in beside it.
 _verified_jobs() {
     local _id="$1" _verdict _prog
     _prog="$(cat <<'JQ'
-        "__SHA__" as $sha | ("full-serial " + $sha) as $title |
+        "__SHA__" as $sha | "__TITLE__" as $title |
         .displayTitle == $title and .status == "completed" and .conclusion == "success" and
         ((.event == "workflow_dispatch") or
          ((.event == "push" or .event == "schedule") and .headSha == $sha)) and
@@ -128,9 +129,10 @@ _verified_jobs() {
                   all($proof[]; .status == "completed" and .conclusion == "success")))))
 JQ
 )"
+    _prog="${_prog//__SHA__/${SHA}}"
     _verdict="$(gh run view "${_id}" -R "${REPO}" \
         --json displayTitle,headSha,event,status,conclusion,jobs \
-        --jq "${_prog//__SHA__/${SHA}}")" || return 2
+        --jq "${_prog//__TITLE__/${TITLE}}")" || return 2
     case "${_verdict}" in
         true) return 0 ;;
         false) return 1 ;;
