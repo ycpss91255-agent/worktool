@@ -622,6 +622,19 @@ setup() {
     [ ! -s "${STATE}/boxes" ]
 }
 
+@test "5.1: git not on PATH is unavailable and exits 3 before side effects (#1096)" {
+    local _path="${BATS_TEST_TMPDIR}/no-git" _tool
+    mkdir -p "${_path}"
+    for _tool in bash dirname awk distrobox just gh jq mktemp timeout grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps ghostty; do
+        ln -s "$(command -v "${_tool}")" "${_path}/${_tool}"
+    done
+    run env PATH="${_path}" "${REALBOX}" --allow-real-box 5.1
+    assert_failure 3
+    assert_output --partial "[UNAVAILABLE] realbox.sh: git not found on PATH"
+    assert_equal "$(_count_calls distrobox)" '0'
+    [ ! -s "${STATE}/boxes" ]
+}
+
 @test "stub contract: failing stream shims drain pipeline input before answering" {
     local _tool _probe="${BATS_TEST_TMPDIR}/stream-probe.sh"
     cat >"${_probe}" <<'EOF'
@@ -1109,6 +1122,38 @@ STUB
     assert_line 'cleanup-rc=0'
 }
 
+@test "5.1: read-back fails when the comment lacks or misstates the head SHA (#1096)" {
+    # Exercise the actual jq verdict with this run's posted body, rewritten.
+    local _sha=0123456789abcdef0123456789abcdef01234567
+    cp "${STUBS}/gh" "${STATE}/gh"
+    ln -sf "$(cat "${STATE}/real/jq")" "${STUBS}/jq"
+    cat >"${STUBS}/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == api ]]; then
+    jq -n --rawfile body "${FAKE_STATE_DIR}/last-comment-body" \
+        --arg from "${READ_BACK_FROM:-}" --arg to "${READ_BACK_TO:-}" \
+        '{issue_url: "https://api.github.com/repos/ycpss91255/worktool/issues/22",
+          body: (if $from == "" then $body else ($body | sub($from; $to)) end)}'
+else
+    exec "${FAKE_STATE_DIR}/gh" "$@"
+fi
+STUB
+    READ_BACK_FROM=", head ${_sha}" READ_BACK_TO='' \
+        run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_line --partial 'posted=0 comment=9001'
+    assert_line 'cleanup-rc=0'
+    READ_BACK_FROM="${_sha}" READ_BACK_TO=fedcba9876543210fedcba9876543210fedcba98 \
+        run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_line --partial 'posted=0 comment=9001'
+    assert_line 'cleanup-rc=0'
+    run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    assert_line --regexp "^posted=1 comment=9001 run=m3-51-[^ ]+ head=${_sha}\$"
+}
+
 @test "5.1: invalid comment tags exit 2 on stderr before help or side effects" {
     bats_require_minimum_version 1.5.0
     local _tag
@@ -1131,16 +1176,27 @@ STUB
     local _first _rid _expected="${STATE}/expected-body"
     IFS= read -r _first <"${STATE}/last-comment-body"
     _rid="${_first##*, run }"
-    _rid="${_rid%)}"
+    _rid="${_rid%%,*}"
     [[ "${_rid}" == m3-51-* ]]
-    printf 'M3 5.1 real-machine bench (%s, run %s)\n\n```text\n' \
-        "$(uname -sm)" "${_rid}" >"${_expected}"
+    printf 'M3 5.1 real-machine bench (%s, run %s, head %s)\n\n```text\n' \
+        "$(uname -sm)" "${_rid}" 0123456789abcdef0123456789abcdef01234567 >"${_expected}"
     printf '%s\n' \
         'enter: min=136.1 median=171.1 max=197.0 ms' \
         'shell: min=143.8 median=176.9 max=215.5 ms' \
         'inbox: min=14.9 median=17.5 max=25.4 ms' '```' >>"${_expected}"
     run diff -u "${_expected}" "${STATE}/last-comment-body"
     assert_success
+}
+
+@test "5.1: the posted body names the full head SHA of the checkout (#1096)" {
+    FAKE_GIT_HEAD=fedcba9876543210fedcba9876543210fedcba98 \
+        run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    local _first
+    IFS= read -r _first <"${STATE}/last-comment-body"
+    [[ "${_first}" == 'M3 5.1 real-machine bench ('*', run m3-51-'*', head fedcba9876543210fedcba9876543210fedcba98)' ]]
+    run grep -c '^git -C .* rev-parse --verify HEAD$' "${STATE}/calls.log"
+    assert_output '1'
 }
 
 @test "5.1 happy path prints the documented lines and exits 0" {
@@ -1153,6 +1209,37 @@ STUB
     assert_line "rc=0"
     assert_line --partial "posted=1 comment=9001 run=m3-51-"
     assert_line "cleanup-rc=0"
+}
+
+@test "5.1: an unresolvable head SHA fails before scratch, box or comment (#1096)" {
+    local _case
+    # rev-parse failing with a plausible SHA, printing nothing, printing a short SHA.
+    for _case in '128:0123456789abcdef0123456789abcdef01234567' '0:' '0:0123456'; do
+        FAKE_GIT_HEAD_RC="${_case%%:*}" FAKE_GIT_HEAD="${_case#*:}" \
+            run "${REALBOX}" --allow-real-box 5.1
+        assert_failure 1
+        assert_output --partial 'cannot resolve the head commit'
+        assert_equal "$(_count_calls 'just box assemble')" '0'
+        assert_equal "$(_count_calls gh)" '0'
+        run find "${TMPDIR}" -mindepth 1 -print
+        assert_success
+        assert_output ''
+    done
+}
+
+@test "5.1: a dirty or unreadable work tree is refused before scratch, box or comment (#1096)" {
+    FAKE_GIT_STATUS_OUT=' M script/verify/realbox.sh' run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_output --partial 'has uncommitted changes'
+    # status failing with no output looks clean (plausible output, non-zero exit).
+    FAKE_GIT_STATUS_RC=128 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_output --partial 'cannot tell whether'
+    assert_equal "$(_count_calls 'just box assemble')" '0'
+    assert_equal "$(_count_calls gh)" '0'
+    run find "${TMPDIR}" -mindepth 1 -print
+    assert_success
+    assert_output ''
 }
 
 @test "5.1: distrobox list prints a plausible table but exits 1 (plausible output, non-zero exit)" {
@@ -1545,6 +1632,51 @@ STUB
     refute_output --partial "just box setup"
     run cat "${HOME}/.config/ghostty/config"
     assert_output "font-size = 12"
+}
+
+@test "#1112: active unlocked session with a caller id passes the desktop preflight" {
+    _fake_window_process
+    FAKE_LOCKED_HINT=no FAKE_SESSION_ACTIVE=yes FAKE_SESSION_STATE=active run _window_input 4242
+    assert_equal "$(cat "${STATE}/window-rc")" "0"
+    refute_output --partial "[INCONCLUSIVE]"
+}
+
+@test "#1112: inactive unlocked session with a caller id is inconclusive before any action" {
+    local mode active sess_state
+    for mode in offseat online; do
+        case "${mode}" in
+            offseat) active=no sess_state=online ;;
+            online) active=yes sess_state=online ;;
+        esac
+        FAKE_LOCKED_HINT=no FAKE_SESSION_ACTIVE="${active}" FAKE_SESSION_STATE="${sess_state}" \
+            run "${REALBOX}" --allow-real-box 5.2
+        assert_equal "${status}" "3"
+        assert_output --partial "[INCONCLUSIVE] item 5.2: graphical session graphical-test is not active"
+        assert_output --partial "switch back to it"
+        [ ! -e "$(_backup_dir)" ]
+        run cat "${STATE}/calls.log"
+        refute_output --partial "just box assemble"
+        refute_output --partial "just box setup"
+        run cat "${HOME}/.config/ghostty/config"
+        assert_output "font-size = 12"
+    done
+}
+
+@test "#1112: locked session keeps the lock message even when it is also inactive" {
+    FAKE_LOCKED_HINT=yes FAKE_SESSION_ACTIVE=no FAKE_SESSION_STATE=online run "${REALBOX}" --allow-real-box 5.2
+    assert_equal "${status}" "3"
+    assert_output --partial "item 5.2: session is locked"
+    refute_output --partial "is not active"
+}
+
+@test "#1112: inactive session is refused before the window phase of 5.2.2" {
+    _auto_window_tools
+    _realbox_quiet 5.2.1
+    FAKE_LOCKED_HINT=no FAKE_SESSION_ACTIVE=no FAKE_SESSION_STATE=online run "${REALBOX}" --allow-real-box 5.2.2
+    assert_equal "${status}" "3"
+    assert_output --partial "[INCONCLUSIVE] item 5.2"
+    assert_output --partial "graphical session graphical-test is not active"
+    refute_output --partial "ghostty-reload=1"
 }
 
 @test "#529: undeterminable session warns and proceeds through the window flow" {

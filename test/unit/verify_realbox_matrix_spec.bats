@@ -10,18 +10,11 @@ setup() {
     : >"${MATRIX_STATE}/boxes"
     export FAKE_STATE_DIR="${MATRIX_STATE}"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/distrobox"
+    # The copied checkout is not a git work tree; the inner 5.1 asks for HEAD.
+    install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/git"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/bin/just"
-    cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1 $2" == 'issue view' ]]; then
-    echo '[]'
-else
-    echo posted >>"${MATRIX_STATE}/comments"
-    exit 1
-fi
-STUB
-    chmod +x "${MATRIX_STATE}/bin/gh"
+    _matrix_record_gh
+    _matrix_head_git
     export PATH="${MATRIX_STATE}/bin:${PATH}"
     unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
     _copy_matrix_repo
@@ -226,9 +219,10 @@ STUB
         done
     done
     expected+='interrupt-matrix: PASS (6/6)'
-    [ "${#lines[@]}" -eq 13 ]
+    [ "${#lines[@]}" -eq 14 ]
     for line in "${lines[@]}"; do
-        [[ "${line}" == *'signal-phase='* ]] || actual+="${line}"$'\n'
+        [[ "${line}" == *'signal-phase='* || "${line}" == 'interrupt-matrix-record: '* ]] \
+            || actual+="${line}"$'\n'
     done
     assert_equal "${actual%$'\n'}" "${expected}"
     for signal in INT TERM HUP; do
@@ -1052,4 +1046,139 @@ STUB
     assert_success
     _matrix_assert_recovery "${stderr}"
     [[ "${stderr}" != *'child reap wait deadline exceeded'* ]]
+}
+
+# Inner 5.1 posts stay recorded as an unexpected comment. The outer 5.4
+# record is the only body naming the matrix; it is kept for read-back.
+_matrix_record_gh() {
+    cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"${MATRIX_STATE}/gh-calls"
+if [[ "$1 $2" == 'issue view' ]]; then
+    echo '[]'
+elif [[ "$1 $2" == 'issue comment' && "$4 $5" == "--repo ycpss91255/worktool" ]] \
+    && grep -q 'M3 5.4 interrupt matrix' "$7"; then
+    [[ "${MATRIX_RECORD_FAIL:-}" != post ]] || exit 1
+    cp -- "$7" "${MATRIX_STATE}/record-body"
+    echo "https://github.com/ycpss91255/worktool/issues/$3#issuecomment-9054"
+elif [[ "$1 $2" == 'api repos/ycpss91255/worktool/issues/comments/9054' ]]; then
+    [[ "${MATRIX_RECORD_FAIL:-}" != read ]] || exit 1
+    sed -e "${MATRIX_RECORD_TAMPER:-}" "${MATRIX_STATE}/record-body" >"${MATRIX_STATE}/record-read"
+    jq -n --rawfile body "${MATRIX_STATE}/record-read" \
+        '{issue_url: "https://api.github.com/repos/ycpss91255/worktool/issues/22", body: $body}'
+else
+    echo posted >>"${MATRIX_STATE}/comments"
+    exit 1
+fi
+STUB
+    chmod +x "${MATRIX_STATE}/bin/gh"
+}
+
+@test "#1095: a failed record post or read-back never passes the matrix" {
+    _matrix_response_clock
+    local mode
+    for mode in post read; do
+        rm -f "${MATRIX_STATE}/gh-calls"
+        MATRIX_RECORD_FAIL="${mode}" run "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_line 'interrupt-matrix: FAIL'
+        refute_output --partial 'interrupt-matrix: PASS'
+        run grep -c '^issue comment 22 ' "${MATRIX_STATE}/gh-calls"
+        assert_output 1
+    done
+}
+
+# The copied tree is not a checkout; answer its HEAD lookup with a fixed SHA.
+_matrix_head_git() {
+    export MATRIX_HEAD_SHA=0123456789abcdef0123456789abcdef01234567
+    cat >"${MATRIX_STATE}/bin/git" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"${MATRIX_STATE}/git-calls"
+case "$1 $3" in
+    '-C rev-parse') printf '%s\n' "${MATRIX_HEAD_SHA}" ;;
+    '-C status') ;;
+    *) exit 1 ;;
+esac
+STUB
+    chmod +x "${MATRIX_STATE}/bin/git"
+}
+
+@test "#1095: a passing matrix records every cell, its run id and the full head SHA" {
+    _matrix_response_clock
+    run --separate-stderr "${REALBOX}" --allow-real-box 5.4
+    assert_success
+    local record_re="^interrupt-matrix-record: posted=1 comment=9054 run=(m3-54-[0-9]{8}T[0-9]{6}Z-[0-9]+) head=${MATRIX_HEAD_SHA}$"
+    assert_line --regexp "${record_re}"
+    assert_equal "${lines[-1]}" 'interrupt-matrix: PASS (6/6)'
+    local line run_id='' cells=0 body="${MATRIX_STATE}/record-body"
+    local -a out=("${lines[@]}")
+    for line in "${out[@]}"; do
+        [[ ! "${line}" =~ ${record_re} ]] || run_id="${BASH_REMATCH[1]}"
+    done
+    [ -n "${run_id}" ]
+    run head -n 1 "${body}"
+    assert_output --regexp "^M3 5\.4 interrupt matrix \(.+, run ${run_id}, head ${MATRIX_HEAD_SHA}\)$"
+    grep -qFx "run=${run_id}" "${body}"
+    grep -qFx "head=${MATRIX_HEAD_SHA}" "${body}"
+    # One HEAD lookup for the matrix record, plus one per inner 5.1 (rev-parse
+    # and the clean-tree status check).
+    run grep -c ' rev-parse ' "${MATRIX_STATE}/git-calls"
+    assert_output 7
+    run grep -c ' status ' "${MATRIX_STATE}/git-calls"
+    assert_output 6
+    for line in "${out[@]}"; do
+        [[ "${line}" == 'interrupt '[ab]*': '* ]] || continue
+        grep -qFx -- "${line}" "${body}"
+        cells=$((cells + 1))
+    done
+    [ "${cells}" -eq 12 ]
+}
+
+@test "#1095: a read-back that differs from the posted record fails the matrix" {
+    _matrix_response_clock
+    local tamper
+    for tamper in '/^interrupt bench HUP: /d' "s/^head=${MATRIX_HEAD_SHA}\$/head=${MATRIX_HEAD_SHA%?}0/" \
+        's/^run=m3-54-/run=m3-51-/' "\$a\\"; do
+        MATRIX_RECORD_TAMPER="${tamper}" run "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_line --regexp '^interrupt-matrix-record: posted=0 comment=9054 run=m3-54-[^ ]+ head=[0-9a-f]{40}$'
+        assert_line 'interrupt-matrix: FAIL'
+        refute_output --partial 'posted=1 comment=9054'
+        refute_output --partial 'interrupt-matrix: PASS'
+    done
+}
+
+# The posted record holds exactly the cell lines the run printed ($2...),
+# in order, including the line matching $1.
+_matrix_assert_recorded_cells() {
+    local line printed='' expected="$1"
+    shift
+    for line in "$@"; do
+        [[ "${line}" == 'interrupt '[ab]*': '* ]] && printed+="${line}"$'\n'
+    done
+    [[ "${printed}" == *"${expected}"* ]]
+    run grep '^interrupt [ab]' "${MATRIX_STATE}/record-body"
+    assert_output "${printed%$'\n'}"
+}
+
+@test "#1095: a matrix that does not pass still records the cells it ran" {
+    _matrix_response_clock
+    MATRIX_BENCH_EXIT_CELL=bench-INT MATRIX_BENCH_RC=3 \
+        run "${REALBOX}" --allow-real-box 5.4
+    assert_failure 3
+    assert_line --regexp "^interrupt-matrix-record: posted=1 comment=9054 run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
+    assert_line 'interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)'
+    _matrix_assert_recorded_cells 'interrupt bench INT: INCONCLUSIVE (rc=3;' "${lines[@]}"
+    rm -f -- "${MATRIX_STATE}/record-body"
+    sed -i "/elif \[\[ \"\${phase}\" == bench \]\]; then/a\\
+    if [[ \"\${TMPDIR}/\" == */bench-TERM/* ]]; then exit 1; fi" "${MATRIX_STATE}/bin/just"
+    MATRIX_BENCH_EXIT_CELL=bench-INT MATRIX_BENCH_RC=3 \
+        run "${REALBOX}" --allow-real-box 5.4
+    assert_failure 1
+    assert_line --regexp "^interrupt-matrix-record: posted=1 comment=9054 run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
+    assert_line 'interrupt-matrix: FAIL'
+    refute_output --partial 'interrupt-matrix: PASS'
+    _matrix_assert_recorded_cells 'interrupt bench TERM: FAIL (rc=1; cleanup-rc=0; evidence=' "${lines[@]}"
 }

@@ -971,6 +971,7 @@ lib/log.sh|test/unit/verify_run_signal_spec.bats
 lib/log.sh|test/unit/verify_evidence_spec.bats
 lib/log.sh|test/unit/verify_ui_spec.bats
 lib/guard.sh|test/unit/guard_spec.bats
+lib/head_sha.sh|test/unit/head_sha_spec.bats
 lib/guard.sh|test/unit/verify_gate_spec.bats
 lib/guard.sh|test/unit/verify_diagram_spec.bats
 lib/guard.sh|test/unit/verify_ui_spec.bats
@@ -1070,6 +1071,7 @@ script/verify/config_backup_paths.sh|test/unit/realbox_52_doc_spec.bats
 lib/verify_run.sh|test/unit/realbox_52_doc_spec.bats
 lib/distrobox_manager.sh|test/unit/realbox_52_doc_spec.bats
 lib/realbox_interrupt.sh|test/unit/realbox_52_doc_spec.bats
+lib/head_sha.sh|test/unit/realbox_52_doc_spec.bats
 script/verify/realbox.sh|test/unit/realbox_52_doc_spec.bats
 test/helper/realbox_window.bash|test/unit/realbox_52_doc_spec.bats
 test/unit/fixture/realbox_shim.sh|test/unit/realbox_52_doc_spec.bats
@@ -1089,7 +1091,9 @@ lib/verify_run.sh|test/unit/verify_realbox_matrix_spec.bats
 lib/distrobox_manager.sh|test/unit/verify_realbox_spec.bats
 lib/distrobox_manager.sh|test/unit/verify_realbox_matrix_spec.bats
 lib/realbox_interrupt.sh|test/unit/verify_realbox_spec.bats
+lib/head_sha.sh|test/unit/verify_realbox_spec.bats
 lib/realbox_interrupt.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/head_sha.sh|test/unit/verify_realbox_matrix_spec.bats
 lib/log.sh|test/unit/acceptance_51_doc_spec.bats
 lib/enter.sh|test/unit/acceptance_51_doc_spec.bats
 lib/config.sh|test/unit/acceptance_51_doc_spec.bats
@@ -1098,6 +1102,7 @@ lib/verify_run.sh|test/unit/acceptance_51_doc_spec.bats
 lib/manifest.sh|test/unit/acceptance_51_doc_spec.bats
 lib/distrobox_manager.sh|test/unit/acceptance_51_doc_spec.bats
 lib/realbox_interrupt.sh|test/unit/acceptance_51_doc_spec.bats
+lib/head_sha.sh|test/unit/acceptance_51_doc_spec.bats
 lib/config_backup.sh|test/unit/acceptance_51_doc_spec.bats
 script/verify/config_backup_paths.sh|test/unit/acceptance_51_doc_spec.bats
 script/verify/realbox.sh|test/unit/verify_realbox_spec.bats
