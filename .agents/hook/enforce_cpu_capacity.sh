@@ -45,7 +45,8 @@ readonly CPU_GATE_CONTAINERS_FLOOR=2
 readonly CPU_GATE_CPUS_PER_CONTAINER=4
 readonly CPU_GATE_GIB_PER_CONTAINER=4
 # A positive integer in the environment variable CPU_GATE_CONTAINERS_LIMIT
-# replaces the computed limit on one machine.
+# replaces the computed limit on one machine; any other value is ignored
+# (the computed limit applies) and the block message names it.
 # Image repositories script/test/test.sh runs its gates in.
 readonly CPU_GATE_TEST_IMAGES_RE='^worktool-(test|system-real|ghostty)(:|$)'
 # Seconds `docker ps` may take before it counts as failed.
@@ -105,6 +106,8 @@ _container_limit() {
         _basis="max(${CPU_GATE_CONTAINERS_FLOOR}, min(nproc $1 / ${CPU_GATE_CPUS_PER_CONTAINER}"
         _basis+=", MemTotal ${_gib} GiB / ${CPU_GATE_GIB_PER_CONTAINER}))"
     fi
+    [[ -z "${CPU_GATE_CONTAINERS_LIMIT:-}" ]] \
+        || _basis+="; CPU_GATE_CONTAINERS_LIMIT '${CPU_GATE_CONTAINERS_LIMIT}' ignored (not a positive integer)"
     printf '%s|container limit %s = %s\n' "${_lim}" "${_lim}" "${_basis}"
 }
 
