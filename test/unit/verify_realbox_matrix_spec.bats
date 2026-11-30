@@ -12,7 +12,7 @@ setup() {
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/distrobox"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/bin/just"
     _matrix_record_gh
-    export MATRIX_HEAD_SHA=0123456789abcdef0123456789abcdef01234567
+    _matrix_head_git
     export PATH="${MATRIX_STATE}/bin:${PATH}"
     unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
     _copy_matrix_repo
@@ -217,9 +217,10 @@ STUB
         done
     done
     expected+='interrupt-matrix: PASS (6/6)'
-    [ "${#lines[@]}" -eq 13 ]
+    [ "${#lines[@]}" -eq 14 ]
     for line in "${lines[@]}"; do
-        [[ "${line}" == *'signal-phase='* ]] || actual+="${line}"$'\n'
+        [[ "${line}" == *'signal-phase='* || "${line}" == 'interrupt-matrix-record: '* ]] \
+            || actual+="${line}"$'\n'
     done
     assert_equal "${actual%$'\n'}" "${expected}"
     for signal in INT TERM HUP; do
@@ -1084,4 +1085,45 @@ STUB
         run grep -c '^issue comment 22 ' "${MATRIX_STATE}/gh-calls"
         assert_output 1
     done
+}
+
+# The copied tree is not a checkout; answer its HEAD lookup with a fixed SHA.
+_matrix_head_git() {
+    export MATRIX_HEAD_SHA=0123456789abcdef0123456789abcdef01234567
+    cat >"${MATRIX_STATE}/bin/git" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"${MATRIX_STATE}/git-calls"
+[[ "$1 $3" == '-C rev-parse' ]] || exit 1
+printf '%s\n' "${MATRIX_HEAD_SHA}"
+STUB
+    chmod +x "${MATRIX_STATE}/bin/git"
+}
+
+@test "#1095: a passing matrix records every cell, its run id and the full head SHA" {
+    _matrix_response_clock
+    run --separate-stderr "${REALBOX}" --allow-real-box 5.4
+    assert_success
+    local record_re="^interrupt-matrix-record: posted=1 comment=9054 run=(m3-54-[0-9]{8}T[0-9]{6}Z-[0-9]+) head=${MATRIX_HEAD_SHA}$"
+    assert_line --regexp "${record_re}"
+    assert_equal "${lines[-1]}" 'interrupt-matrix: PASS (6/6)'
+    local line run_id='' cells=0 body="${MATRIX_STATE}/record-body"
+    local -a out=("${lines[@]}")
+    for line in "${out[@]}"; do
+        [[ ! "${line}" =~ ${record_re} ]] || run_id="${BASH_REMATCH[1]}"
+    done
+    [ -n "${run_id}" ]
+    run head -n 1 "${body}"
+    assert_output --regexp "^M3 5\.4 interrupt matrix \(.+, run ${run_id}, head ${MATRIX_HEAD_SHA}\)$"
+    grep -qFx "run=${run_id}" "${body}"
+    grep -qFx "head=${MATRIX_HEAD_SHA}" "${body}"
+    run grep -c '' "${MATRIX_STATE}/git-calls"
+    assert_output 1
+    grep -q ' rev-parse ' "${MATRIX_STATE}/git-calls"
+    for line in "${out[@]}"; do
+        [[ "${line}" == 'interrupt '[ab]*': '* ]] || continue
+        grep -qFx -- "${line}" "${body}"
+        cells=$((cells + 1))
+    done
+    [ "${cells}" -eq 12 ]
 }
