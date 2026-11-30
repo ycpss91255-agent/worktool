@@ -30,6 +30,8 @@ eval／xargs、不透明 launcher、非 shell 直譯器與不可讀包裝腳本�
 未提到 codex 的 awk、jq、python、背景 launcher、xargs、just 與 docker 日常指令放行。
 包裝腳本只讀取不執行，仍遞迴檢查 `bash <路徑>`、`./x.sh` 與 launcher 後的腳本；
 `bash -c` 檢查字串內容，不把 `-c` 當檔案路徑。靜態遞迴檢查上限為 16 層。
+依 #1052，讀取包裝腳本時略過 shell 註解（位於字首、不在引號或命令替換內的 `#` 到行尾），
+註解裡的路徑、撇號與反引號文字不再被當成啟動指令；Codex 原始文字計數仍包含註解。
 未被結構化檢查核對的 Codex 原始文字會觸發拒絕，單純提到 Codex 也可能被擋。
 僅透過 PATH 解析的自訂執行檔、自訂 just recipe、編碼或執行時才組出的呼叫不在靜態檢查範圍；
 此 hook 是合作 agent 的規則護欄，不是作業系統 sandbox，也不驗證 agent 身分真偽。
