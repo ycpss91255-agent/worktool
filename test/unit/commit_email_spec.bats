@@ -31,8 +31,11 @@
 #   - the record format fed through a real `git log` round-trips, and a
 #     forged old committer date or a forged noreply@github.com committer
 #     does not let a plain author email through;
-#   - the library is pure: no GitHub API call, no `set`, nothing on stdout
-#     at source time.
+#   - the format predicates are pure: only commit_email_lookup_id calls the
+#     GitHub API (`gh`), no function uses curl or wget; sourcing sets
+#     nothing and prints nothing. Specs stub `gh` on PATH: the stub answers
+#     `api users/<login>` from GH_STUB_IDS (`<login> <id>` per line) and
+#     appends every call to GH_STUB_LOG.
 
 load "${BATS_TEST_DIRNAME}/../helper/common"
 
@@ -45,6 +48,45 @@ setup() {
     PLAIN='someone@example.com'
     WEB='noreply@github.com'
     ZERO='0000000000000000000000000000000000000000'
+    _stub_gh
+}
+
+# Put a fake `gh` first on PATH. It logs each call to GH_STUB_LOG, exits
+# GH_STUB_EXIT when that is set, prints GH_STUB_OUT when that is set, and
+# otherwise answers `api users/<login>` with the ID listed for <login> in
+# GH_STUB_IDS (404 for an unknown login). The fixture account someone has
+# ID 12345, matching NR.
+_stub_gh() {
+    local _bin="${BATS_TEST_TMPDIR}/bin"
+    mkdir -p "${_bin}"
+    cat > "${_bin}/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${GH_STUB_LOG}"
+if [[ -n "${GH_STUB_EXIT:-}" ]]; then
+    printf 'gh: stub failure\n' >&2
+    exit "${GH_STUB_EXIT}"
+fi
+if [[ -n "${GH_STUB_OUT+x}" ]]; then
+    printf '%s\n' "${GH_STUB_OUT}"
+    exit 0
+fi
+login="${2#users/}"
+while read -r name id; do
+    [[ "${name}" == "${login}" ]] && { printf '%s\n' "${id}"; exit 0; }
+done < "${GH_STUB_IDS}"
+printf 'gh: HTTP 404: Not Found (users/%s)\n' "${login}" >&2
+exit 1
+STUB
+    chmod +x "${_bin}/gh"
+    export GH_STUB_LOG="${BATS_TEST_TMPDIR}/gh.log" GH_STUB_IDS="${BATS_TEST_TMPDIR}/gh.ids"
+    : > "${GH_STUB_LOG}"
+    printf '%s\n' 'someone 12345' > "${GH_STUB_IDS}"
+    export PATH="${_bin}:${PATH}"
+}
+
+# Print how many times the stub gh was called.
+_gh_calls() {
+    wc -l < "${GH_STUB_LOG}" | tr -d ' '
 }
 
 # Print one commit record: $1 sha, $2 author email, $3 committer email
@@ -83,9 +125,24 @@ _log_evaluate() {
     assert_output ""
 }
 
-@test "commit_email.sh makes no GitHub API call (pure predicate)" {
-    run grep -nE '(^|[^_[:alnum:]])(gh|curl|wget)([[:space:]]|$)' "${LIB_DIR}/commit_email.sh"
+# Print the body of every function commit_email.sh defines, except the one
+# allowed to call the GitHub API (commit_email_lookup_id).
+_pure_function_bodies() {
+    local _f _fs
+    mapfile -t _fs < <(bash -c 'source "$1"; compgen -A function' _ "${LIB_DIR}/commit_email.sh")
+    for _f in "${_fs[@]}"; do
+        [[ "${_f}" == commit_email_lookup_id ]] && continue
+        declare -f "${_f}"
+    done
+}
+
+@test "only commit_email_lookup_id may call the GitHub API; the format predicates stay pure" {
+    run grep -nE '(^|[^_[:alnum:]])(curl|wget)([[:space:]]|$)' "${LIB_DIR}/commit_email.sh"
     assert_failure
+    run _pure_function_bodies
+    assert_success
+    assert_output --partial 'commit_email_is_noreply'
+    refute_output --regexp '(^|[^_[:alnum:]])gh([[:space:]]|$)'
 }
 
 @test "the record format carries no date (no commit-supplied date decides anything)" {
