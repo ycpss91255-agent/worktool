@@ -35,7 +35,9 @@ export BATS_NO_PARALLELIZE_WITHIN_FILE=true
 #   (`FAKE_MODE=hang _with_entry ...`), which bash exports to the child.
 #   FAKE_MODE selects WHAT hangs: `hang` (every call), `hang-format` (only
 #   `info --format`, the post-readiness details query), `hang-ps` (only
-#   `ps`, the cleanup queries).
+#   `ps`, the cleanup queries); `flood-ps` makes `ps -a --format` name the
+#   box first and then write far more than the pipe capacity, so the box
+#   check must hold however much output follows the match (issue #409).
 
 load "${BATS_TEST_DIRNAME}/../helper/common"
 
@@ -69,6 +71,14 @@ case "${FAKE_MODE:-}" in
     hang)        exec sleep 1000 ;;
     hang-format) [[ "${1:-}" == info && "$*" == *--format* ]] && exec sleep 1000 ;;
     hang-ps)     [[ "${1:-}" == ps ]] && exec sleep 1000 ;;
+    # `ps -a --format` names the dev box first, then keeps writing ~1 MiB
+    # of other names (far past the pipe capacity) with SIGPIPE left at its
+    # default, so an early-exit reader kills this writer (issue #409).
+    flood-ps)
+        if [[ "${1:-}" == ps && "$*" == *--format* ]]; then
+            printf 'dev\n%s\n' "$(yes other-box-name | head -n 60000)"
+            exit 0
+        fi ;;
     # First probe fails at once; every later probe ignores SIGTERM and
     # hangs, so `timeout` has to escalate to SIGKILL after its kill grace.
     fail-then-hang-ignore-term)
@@ -341,6 +351,17 @@ _with_entry() {
     # The fake `ps -aq` lists the one leftover: a real numeric count.
     assert_output --partial "cleanup: containers left in the nested daemon: 1"
     assert_output --partial "[system-real] stopping nested dockerd"
+    run cat "${FAKE_LOG}"
+    assert_line "distrobox rm -f dev"
+    assert_line "docker rm -f dev"
+    run kill -0 "$(cat "${PIDFILE}")"
+    assert_failure
+}
+
+@test "_cleanup still removes the dev box when docker ps keeps writing past the pipe capacity after naming it, and keeps the pending status (#409)" {
+    FAKE_MODE=flood-ps _with_entry _cleanup live 3
+    assert_failure 3
+    assert_output --partial "cleanup: box 'dev' still present - removing"
     run cat "${FAKE_LOG}"
     assert_line "distrobox rm -f dev"
     assert_line "docker rm -f dev"
