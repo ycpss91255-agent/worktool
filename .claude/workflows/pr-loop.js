@@ -355,6 +355,7 @@ const section = start + '\\nhead: ' + head + '\\n\\n## commits\\n' +
   commits.split('\\n').filter(Boolean).map(line => '- ' + line).join('\\n') +
   '\\n\\nCI: ' + ${JSON.stringify(conclusion)} + '\\n' + end;
 const from = data.body.indexOf(start), to = data.body.indexOf(end);
+if ((from < 0) !== (to < 0) || (from >= 0 && to < from)) throw Error('Malformed machine markers');
 const body = from < 0 && to < 0 ? data.body + '\\n\\n' + section :
   data.body.slice(0, from) + section + data.body.slice(to + end.length);
 fs.writeFileSync(${JSON.stringify(output)}, body);
@@ -369,14 +370,15 @@ const updateAutoBody = (pr, conclusion) => agent(`Run this fixed command verbati
 const result = async (extra) => {
   if (extra.pr && ['green', 'red'].includes(extra.ciState)) {
     const updated = await updateAutoBody(extra.pr, extra.ciState)
+    if (!updated?.ok) return { issue: A.issue, ...reviewFindings, ...extra, ciState: 'red', blockingLeft: [...extra.blockingLeft, 'machine PR body update failed'] }
     if (updated.changed && extra.ciState === 'green') {
       const final = await agent(`Only collect final body CI; never edit, commit or push. Run \`timeout 1800 gh pr checks ${extra.pr} --repo ${REPO} --watch --fail-fast\` in the foreground. Return state "green" only when it exits 0, otherwise "red"; sha = ${extra.sha}.`, {
         label: `${RUN_ID} auto-ci:#${extra.pr}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose',
       })
       if (!final || final.state !== 'green' || final.sha !== extra.sha) {
-        await updateAutoBody(extra.pr, 'red')
+        const failed = await updateAutoBody(extra.pr, 'red')
         return { issue: A.issue, ...reviewFindings, ...extra, ciState: 'red',
-          blockingLeft: [...extra.blockingLeft, 'final body CI did not go green on the same head'] }
+          blockingLeft: [...extra.blockingLeft, 'final body CI did not go green on the same head', ...(!failed?.ok ? ['machine PR body update failed'] : [])] }
       }
     }
   }
@@ -656,7 +658,8 @@ In ${WT}, gates already passed in the separate job stage. Gate evidence, copied 
   const checked = await checkStage(loc.pr, 'Implement')
   if (!checked.ok) return result({ pr: loc.pr, sha: checked.sha || loc.sha, ciState: ciAt(checked.sha || loc.sha), codexVerdict: 'skipped', rounds: 0, blockingLeft: [checked.detail] })
   phase('CI')
-  await updateAutoBody(loc.pr, 'pending')
+  const body = await updateAutoBody(loc.pr, 'pending')
+  if (!body?.ok) return result({ pr: loc.pr, sha: checked.sha, ciState: 'none', codexVerdict: 'blocked', rounds: 0, blockingLeft: ['machine PR body update failed'] })
   const ci = await agent(CI(loc.pr), { label: `${RUN_ID} ci:#${loc.pr}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose' })
   const judged = noteCi(ci, checked.sha)
   return result({ pr: loc.pr, sha: judged.sha, ciState: ciAt(judged.sha), codexVerdict: 'skipped', rounds: 0, blockingLeft: judged.state === 'green' ? [] : [(ci && ci.detail) || 'CI did not go green'] })
@@ -720,7 +723,8 @@ sha = implemented.sha
 log(`#${A.issue}: PR #${pr} at ${sha.slice(0, 7)}`)
 
 phase('CI')
-await updateAutoBody(pr, 'pending')
+const initialBody = await updateAutoBody(pr, 'pending')
+if (!initialBody?.ok) return result({ pr, sha, ciState: 'none', codexVerdict: 'blocked', rounds: 0, blockingLeft: ['machine PR body update failed'] })
 let ci = await agent(CI(pr), { label: `${RUN_ID} ci:#${pr}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose' })
 sha = noteCi(ci, sha).sha
 if (!ci || ci.state !== 'green') return result({ pr, sha, ciState: ciAt(sha), codexVerdict: 'skipped', rounds: 0, blockingLeft: [(ci && ci.detail) || 'CI did not go green'] })
@@ -779,7 +783,8 @@ Use gh pr comment ${pr} --repo ${REPO} --body-file <literal path>. Then read the
     schema: { type: 'object', properties: { posted: { type: 'boolean' } }, required: ['posted'] }, agentType: 'general-purpose',
   })
   if (!adoption || adoption.posted !== true) return result({ pr, sha: checked.sha, ciState: ciAt(checked.sha), codexVerdict: 'blocked', rounds: fixes, blockingLeft: ['adoption comment publication failed'] })
-  await updateAutoBody(pr, 'pending')
+  const fixedBody = await updateAutoBody(pr, 'pending')
+  if (!fixedBody?.ok) return result({ pr, sha: checked.sha, ciState: 'red', codexVerdict: 'blocked', rounds: fixes, blockingLeft: ['machine PR body update failed'] })
   ci = await agent(CI(pr), { label: `${RUN_ID} ci:#${pr}:r${fixes}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose' })
   sha = noteCi(ci, checked.sha).sha
   if (!ci || ci.state !== 'green') return result({ pr, sha, ciState: ciAt(sha), codexVerdict: 'blocked', rounds: fixes, blockingLeft: [(ci && ci.detail) || 'CI red after fix round'].concat(blocking) })
