@@ -704,6 +704,54 @@ _pl_launch_checks() {
     assert_output '[true,true,true]'
 }
 
+# The codex implementer only works when the repo PreToolUse hooks really fire (#553).
+_pl_probe_run() {
+    local probe="$1" extra="${2:-{\}}"
+    local replies
+    replies="$(jq -cn --argjson probe "${probe}" '{"hook-probe:": $probe, "implement:": {"status":"ready","reason":""}, "stage-check:Implement": {"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"}, "stage-check:Fix": {"evidence":"{\"status\":\"\",\"localHead\":\"def\",\"remoteHead\":\"def\",\"prHead\":\"def\",\"errors\":\"\"}"}, "locate:": {"pr": 7, "sha": "abc"}, "ci:": {"state": "green", "sha": "abc", "detail": ""}, "review:": {"verdict":"blocked","defects":["broken"],"limitations":[],"answer":"x","suggestions":[]}}')"
+    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "$(jq -cn --argjson extra "${extra}" '{runTag:"test-run",repo:"o/r",repoDir:"/work",issue:283,branch:"b",name:"n",task:"t",implementer:"codex"} + $extra')" \
+        "${replies}"
+}
+
+@test "pr-loop (node): a refused hook probe lets the codex implementer proceed, probing once before it (#553)" {
+    run _pl_probe_run '{"state":"refused","detail":"blocked by hook"}' '{"maxRounds":1}'
+    assert_success
+    run jq -cr '[.calls[].role | select(startswith("hook-probe:") or startswith("implement:") or startswith("fix:"))] | map(split(":")[0])' <<<"${output}"
+    assert_output '["hook-probe","implement","fix"]'
+}
+
+@test "pr-loop (node): the hook probe runs a hook-blocked sleep under the pr-loop role, bounded and in the worktree (#553)" {
+    run _pl_probe_run '{"state":"refused","detail":"blocked by hook"}'
+    assert_success
+    run jq -r '.calls[] | select(.role | startswith("hook-probe:")) | .prompt | [contains("WORKTOOL_AGENT_ROLE=pr-loop"), contains("timeout 120 codex exec"), contains("/worktree/n"), contains("sleep 6"), contains("delegate long gates and all waits to the workflow job stage")] | all' <<<"${output}"
+    assert_output 'true'
+}
+
+@test "pr-loop (node): a probe the hooks did not refuse fails closed before any codex implement and says to trust the hooks (#553)" {
+    run _pl_probe_run '{"state":"passed","detail":"sleep ran"}'
+    assert_success
+    run jq -cr '[.error, ([.calls[].role | select(startswith("implement:"))] | length), .result.codexVerdict, (.result.blockingLeft | join(" ") | contains("/hooks") and contains("main checkout"))]' <<<"${output}"
+    assert_output '[null,0,"blocked",true]'
+}
+
+@test "pr-loop (node): a probe error or missing probe result fails closed before any codex implement (#553)" {
+    local probe
+    for probe in '{"state":"error","detail":"codex failed"}' 'null'; do
+        run _pl_probe_run "${probe}"
+        assert_success
+        run jq -cr '[.error, ([.calls[].role | select(startswith("implement:"))] | length), .result.codexVerdict, (.result.blockingLeft | join(" ") | contains("hook"))]' <<<"${output}"
+        assert_output '[null,0,"blocked",true]'
+    done
+}
+
+@test "pr-loop (node): claude implementer never runs the hook probe (#553)" {
+    run _pl_probe_run '{"state":"passed","detail":"x"}' '{"implementer":"claude"}'
+    assert_success
+    run jq -cr '[.calls[].role | select(startswith("hook-probe:"))] | length' <<<"${output}"
+    assert_output '0'
+}
+
 @test "pr-loop (node): an invalid implementer value throws a clear error" {
     run _pl_run '{"implementer":"other"}'
     assert_success
