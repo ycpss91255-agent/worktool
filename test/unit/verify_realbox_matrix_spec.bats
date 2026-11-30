@@ -1150,4 +1150,6 @@ _matrix_assert_recorded_cells() {
     assert_failure 1
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'interrupt-matrix: PASS'
+    assert_output --partial "record: cannot create ${BATS_TEST_TMPDIR}/ro/notadir"
+    refute_output --partial 'cannot snapshot issue comments'
 }
