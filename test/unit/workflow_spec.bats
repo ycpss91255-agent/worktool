@@ -5599,6 +5599,30 @@ _pl_804_run() {
     done
 }
 
+@test "pr-loop light blocks CI when machine metadata generation fails (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto"
+    mkdir -p "$root"
+    jq -n '{body:"[codex]\n<!-- pr-loop:auto:start -->\nbroken",
+        headRefOid:"aaaaaaa",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 first commit\n' > "$root/commits"
+    _pl_auto_body light
+    run jq -e '.result.blockingLeft == ["machine PR body update failed"] and
+        ([.calls[] | select(.role | startswith("ci:"))] | length == 0)' <<<"$output"
+    assert_success
+}
+
+@test "pr-loop full blocks CI when machine metadata generation fails (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto"
+    mkdir -p "$root"
+    jq -n '{body:"[codex]\n<!-- pr-loop:auto:end -->\nbroken",
+        headRefOid:"aaaaaaa",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 first commit\n' > "$root/commits"
+    _pl_auto_body full
+    run jq -e '.result.blockingLeft == ["machine PR body update failed"] and
+        ([.calls[] | select(.role | startswith("ci:"))] | length == 0)' <<<"$output"
+    assert_success
+}
+
 # ciState describes CI on the reported head only: a head no CI stage judged is
 # never green (#810). Every case pins the (sha, ciState) pair: the judged head
 # keeps its verdict, and a head a pushing stage may have moved without a
