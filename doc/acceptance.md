@@ -586,6 +586,8 @@ prereq-ok
 
 執行 `just verify all` 依序驗證 ui、gate、setup、diagram 與 evidence；任一群組失敗即停止並列出已通過和未執行的群組。全部通過回 0，失敗回 1，無法驗證或結果未定回 3。此指令不執行需使用實機的 realbox。裸 `just verify` 只列清單，不執行驗證。
 
+要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`，再執行 `just test verify-all`：它與 CI 使用同一個入口，在該映像內執行 `just verify all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
+
 ### 自動測試驗收
 
 - [ ] 2. 自動測試:七個階段全綠(含 300 ms 進盒延遲 gate)

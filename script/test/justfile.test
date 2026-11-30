@@ -89,3 +89,7 @@ script-layout *args:
 # Build the acceptance image and check real host tools against a uid-1001 checkout.
 verify-env *args:
     ./script/test/verify-env.sh "$@"
+
+# Run just verify all in the acceptance container as CI does, from a clone or a linked worktree.
+verify-all *args:
+    ./script/test/verify-all.sh "$@"

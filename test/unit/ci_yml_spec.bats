@@ -876,7 +876,10 @@ _leg_names() {
     assert_line "          WORKTOOL_VERIFY_GATE_RUN: \${{ github.run_id }}"
     assert_line "          WORKTOOL_VERIFY_GATE_SHA: \${{ github.event.pull_request.head.sha }}"
     assert_line "          WORKTOOL_VERIFY_GATE_REPO: \${{ github.repository }}"
-    assert_line --regexp '^          docker run --rm .*-e WORKTOOL_VERIFY_GATE_RUN -e WORKTOOL_VERIFY_GATE_SHA -e WORKTOOL_VERIFY_GATE_REPO '
+    # The container command is the repo entry local runs use too (#1097);
+    # verify_all_entry_spec.bats locks what it forwards.
+    assert_line '        run: just test verify-all'
+    refute_output --partial 'docker run'
 }
 
 # Execute the checked-in aggregator shell with resolved Actions inputs.
