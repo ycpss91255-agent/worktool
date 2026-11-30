@@ -32,8 +32,9 @@ STUB
     CPU_GATE_LOADAVG_FILE="${BATS_TEST_TMPDIR}/loadavg"
     CPU_GATE_MEMINFO_FILE="${BATS_TEST_TMPDIR}/meminfo"
     CPU_GATE_NPROC=8
-    export PATH CPU_GATE_PSI_FILE CPU_GATE_LOADAVG_FILE CPU_GATE_MEMINFO_FILE CPU_GATE_NPROC
-    unset CPU_GATE_CONTAINERS_LIMIT
+    CPU_GATE_CONTAINERS_LIMIT=''
+    export PATH CPU_GATE_PSI_FILE CPU_GATE_LOADAVG_FILE CPU_GATE_MEMINFO_FILE CPU_GATE_NPROC \
+        CPU_GATE_CONTAINERS_LIMIT
     _psi 10.00
     _mem 16
     printf '3.10 2.50 2.00 2/900 12345\n' >"${CPU_GATE_LOADAVG_FILE}"
@@ -173,7 +174,7 @@ _launch() {
 @test "CPU_GATE_CONTAINERS_LIMIT overrides the computed container limit" {
     CPU_GATE_NPROC=32
     _mem 31
-    export CPU_GATE_CONTAINERS_LIMIT=3
+    CPU_GATE_CONTAINERS_LIMIT=3
     _containers 2
     _launch Workflow
     assert_success
@@ -191,7 +192,7 @@ _launch() {
     _containers 7
     local _bad
     for _bad in 0 abc -1 2.5; do
-        export CPU_GATE_CONTAINERS_LIMIT="${_bad}"
+        CPU_GATE_CONTAINERS_LIMIT="${_bad}"
         _launch Workflow
         assert_failure 2
         assert_output --partial "test containers 7 (limit 7)"
