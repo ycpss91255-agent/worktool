@@ -544,22 +544,6 @@ setup() {
     _prepare_realbox_tools
 }
 
-@test "realbox: missing jq is unavailable before any box action" {
-    local _path="${BATS_TEST_TMPDIR}/no-jq" _tool
-    mkdir -p "${_path}"
-    for _tool in bash dirname awk distrobox just gh mktemp timeout grep cut sort wc tee date uname mkdir ln; do
-        ln -s "$(command -v "${_tool}")" "${_path}/${_tool}"
-    done
-    run env PATH="${_path}" "${REALBOX}" --allow-real-box 5.1
-    assert_failure 3
-    assert_output --partial "[UNAVAILABLE] realbox.sh: jq not found on PATH"
-    refute_output --partial "[FAIL]"
-    assert_equal "$(_count_calls distrobox)" "0"
-    run find "${TMPDIR}" -mindepth 1 -print
-    assert_success
-    assert_output ''
-}
-
 @test "5.2: missing Ghostty refuses every step before backups or config writes" {
     local _path="${BATS_TEST_TMPDIR}/no-ghostty" _tool _item
     mkdir -p "${_path}"
@@ -657,7 +641,7 @@ EOF
 _path_without() {
     local _tool _path="${BATS_TEST_TMPDIR}/without-$1"
     mkdir -p "${_path}"
-    for _tool in env bash dirname realpath ghostty distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
+    for _tool in env bash dirname realpath ghostty distrobox just gh jq git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
         [[ "${_tool}" != "$1" ]] || continue
         ln -sf "$(type -P "${_tool}")" "${_path}/${_tool}"
     done
@@ -800,7 +784,7 @@ _ghostty_config() { printf '%s\n' "${HOME}/.config/ghostty/config"; }
         touch -d '2001-01-01 01:01:01.123456789' "${dir}"
     done
 
-    run "${REALBOX}" --allow-real-box 5.3
+    run "${REALBOX}" --allow-real-box --record-dir "${BATS_TEST_TMPDIR}/records" 5.3
 
     assert_success
     assert_line 'restore-ok=1'
@@ -1048,7 +1032,7 @@ FRAG
         fi
         assert_success
         assert_line 'preexisting-dev=0'
-        assert_line --partial 'posted=1 comment=9001 run=m3-51-'
+        assert_line --partial 'record='
         assert_line 'cleanup-rc=0'
         [ ! -s "${STATE}/boxes" ]
     done
@@ -1088,70 +1072,12 @@ FRAG
     assert_equal "$(_count_calls 'distrobox rm')" '0'
 }
 
-@test "5.1: --comment-tag prefixes the first body.md line" {
+@test "5.1: --comment-tag prefixes the first line of the record" {
     run "${REALBOX}" --allow-real-box --comment-tag '[claude]' 5.1
     assert_success
     local _first
-    IFS= read -r _first <"${STATE}/last-comment-body"
+    IFS= read -r _first <"$(_output_record "${lines[@]}")"
     [[ "${_first}" == '[claude] M3 5.1 real-machine bench ('* ]]
-}
-
-@test "5.1: read-back requires the comment tag at the start of the body" {
-    # Exercise the actual jq verdict with this run's posted body and metrics.
-    cp "${STUBS}/gh" "${STATE}/gh"
-    ln -sf "$(cat "${STATE}/real/jq")" "${STUBS}/jq"
-    cat >"${STUBS}/gh" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1" == api ]]; then
-    jq -n --rawfile body "${FAKE_STATE_DIR}/last-comment-body" \
-        --arg prefix "${READ_BACK_PREFIX:-}" \
-        '{issue_url: "https://api.github.com/repos/ycpss91255/worktool/issues/22",
-          body: ($prefix + $body)}'
-else
-    exec "${FAKE_STATE_DIR}/gh" "$@"
-fi
-STUB
-    run "${REALBOX}" --allow-real-box --comment-tag '[claude]' 5.1
-    assert_success
-    assert_line --partial 'posted=1 comment=9001'
-    READ_BACK_PREFIX='unexpected text ' \
-        run "${REALBOX}" --allow-real-box --comment-tag '[claude]' 5.1
-    assert_failure 1
-    assert_line --partial 'posted=0 comment=9001'
-    assert_line 'cleanup-rc=0'
-}
-
-@test "5.1: read-back fails when the comment lacks or misstates the head SHA (#1096)" {
-    # Exercise the actual jq verdict with this run's posted body, rewritten.
-    local _sha=0123456789abcdef0123456789abcdef01234567
-    cp "${STUBS}/gh" "${STATE}/gh"
-    ln -sf "$(cat "${STATE}/real/jq")" "${STUBS}/jq"
-    cat >"${STUBS}/gh" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1" == api ]]; then
-    jq -n --rawfile body "${FAKE_STATE_DIR}/last-comment-body" \
-        --arg from "${READ_BACK_FROM:-}" --arg to "${READ_BACK_TO:-}" \
-        '{issue_url: "https://api.github.com/repos/ycpss91255/worktool/issues/22",
-          body: (if $from == "" then $body else ($body | sub($from; $to)) end)}'
-else
-    exec "${FAKE_STATE_DIR}/gh" "$@"
-fi
-STUB
-    READ_BACK_FROM=", head ${_sha}" READ_BACK_TO='' \
-        run "${REALBOX}" --allow-real-box 5.1
-    assert_failure 1
-    assert_line --partial 'posted=0 comment=9001'
-    assert_line 'cleanup-rc=0'
-    READ_BACK_FROM="${_sha}" READ_BACK_TO=fedcba9876543210fedcba9876543210fedcba98 \
-        run "${REALBOX}" --allow-real-box 5.1
-    assert_failure 1
-    assert_line --partial 'posted=0 comment=9001'
-    assert_line 'cleanup-rc=0'
-    run "${REALBOX}" --allow-real-box 5.1
-    assert_success
-    assert_line --regexp "^posted=1 comment=9001 run=m3-51-[^ ]+ head=${_sha}\$"
 }
 
 @test "5.1: invalid comment tags exit 2 on stderr before help or side effects" {
@@ -1170,11 +1096,12 @@ STUB
     assert_equal "$(_count_calls gh)" '0'
 }
 
-@test "5.1: omitting --comment-tag preserves the original comment body" {
+@test "5.1: omitting --comment-tag leaves the first line untagged and the body as before" {
     run "${REALBOX}" --allow-real-box 5.1
     assert_success
-    local _first _rid _expected="${STATE}/expected-body"
-    IFS= read -r _first <"${STATE}/last-comment-body"
+    local _first _rid _expected="${STATE}/expected-body" _rec
+    _rec="$(_output_record "${lines[@]}")"
+    IFS= read -r _first <"${_rec}"
     _rid="${_first##*, run }"
     _rid="${_rid%%,*}"
     [[ "${_rid}" == m3-51-* ]]
@@ -1184,16 +1111,17 @@ STUB
         'enter: min=136.1 median=171.1 max=197.0 ms' \
         'shell: min=143.8 median=176.9 max=215.5 ms' \
         'inbox: min=14.9 median=17.5 max=25.4 ms' '```' >>"${_expected}"
-    run diff -u "${_expected}" "${STATE}/last-comment-body"
+    # The record is the comment body followed by the machine-readable footer.
+    run diff -u "${_expected}" <(head -n 7 "${_rec}")
     assert_success
 }
 
-@test "5.1: the posted body names the full head SHA of the checkout (#1096)" {
+@test "5.1: the record names the full head SHA of the checkout (#1096)" {
     FAKE_GIT_HEAD=fedcba9876543210fedcba9876543210fedcba98 \
         run "${REALBOX}" --allow-real-box 5.1
     assert_success
     local _first
-    IFS= read -r _first <"${STATE}/last-comment-body"
+    IFS= read -r _first <"$(_output_record "${lines[@]}")"
     [[ "${_first}" == 'M3 5.1 real-machine bench ('*', run m3-51-'*', head fedcba9876543210fedcba9876543210fedcba98)' ]]
     run grep -c '^git -C .* rev-parse --verify HEAD$' "${STATE}/calls.log"
     assert_output '1'
@@ -1207,7 +1135,7 @@ STUB
     assert_line "shell: min=143.8 median=176.9 max=215.5 ms"
     assert_line "inbox: min=14.9 median=17.5 max=25.4 ms"
     assert_line "rc=0"
-    assert_line --partial "posted=1 comment=9001 run=m3-51-"
+    assert_line --partial "record="
     assert_line "cleanup-rc=0"
 }
 
@@ -1419,7 +1347,7 @@ inbox: min=14.9 median=17.5 max=25.4 ms' \
         run "${REALBOX}" --allow-real-box 5.1
     assert_success
     assert_line "rc=0"
-    assert_line --partial "posted=1 comment=9001 run=m3-51-"
+    assert_line --partial "record="
     refute_output --partial "shell median 300.0 ms"
 }
 
@@ -1446,48 +1374,6 @@ inbox: min=14.9 median=17.5 max=25.4 ms' \
     assert_failure
     assert_output --partial "counting the distinct bench metrics failed"
     refute_output --partial "posted="
-}
-
-@test "5.1: gh issue comment prints a plausible URL but exits 1 (plausible output, non-zero exit)" {
-    FAKE_GH_COMMENT_RC=1 run "${REALBOX}" --allow-real-box 5.1
-    assert_failure
-    assert_output --partial "gh issue comment failed"
-    refute_output --partial "posted="
-}
-
-@test "5.1: a comment URL with no numeric id is refused" {
-    FAKE_GH_COMMENT_OUT='https://github.com/ycpss91255/worktool/issues/22' \
-        run "${REALBOX}" --allow-real-box 5.1
-    assert_failure
-    assert_output --partial "cannot parse a comment id out of"
-}
-
-@test "5.1: gh api prints plausible JSON but exits 1 (plausible output, non-zero exit)" {
-    FAKE_GH_API_RC=1 FAKE_GH_API_OUT='{"issue_url":"x","body":"y"}' \
-        run "${REALBOX}" --allow-real-box 5.1
-    assert_failure
-    assert_output --partial "re-reading comment 9001 failed"
-    refute_output --partial "posted="
-}
-
-@test "5.1: jq prints 1 but exits 1 (plausible output, non-zero exit)" {
-    FAKE_JQ_RC=1 FAKE_JQ_OUT=1 run "${REALBOX}" --allow-real-box 5.1
-    assert_failure
-    assert_output --partial "judging comment 9001 failed"
-    refute_output --partial "posted=1"
-}
-
-@test "5.1: jq answers 0, so posted=0 and the item fails" {
-    FAKE_JQ_OUT=0 run "${REALBOX}" --allow-real-box 5.1
-    assert_failure
-    assert_line --partial "posted=0 comment=9001"
-    assert_output --partial "does not carry run id"
-}
-
-@test "5.1: a verdict that is neither 0 nor 1 is refused" {
-    FAKE_JQ_OUT='true' run "${REALBOX}" --allow-real-box 5.1
-    assert_failure
-    assert_output --partial "is 'true', neither 0 nor 1"
 }
 
 _create_home_before_cleanup() {
@@ -1616,7 +1502,7 @@ STUB
 @test "5.1: the box survives cleanup, so the item fails even though every check passed" {
     FAKE_DBX_RM_REMOVES=0 run "${REALBOX}" --allow-real-box 5.1
     assert_failure
-    assert_line --partial "posted=1"
+    refute_output --partial "record="
     assert_line "cleanup-rc=1"
     assert_output --partial "survived cleanup"
 }
@@ -4042,7 +3928,8 @@ ${id} | dev | Up | ubuntu:24.04" \
     refute_output --partial 'host too busy mid-run'
     assert_line 'cleanup-rc=0'
     [ ! -s "${STATE}/boxes" ]
-    [ -e "${STATE}/last-comment-body" ]
+    run bash -c 'ls "$1"/m3-51-*.record' _ "$(_record_dir)"
+    assert_success
 }
 
 @test "#641: failed first start cleans up without bench or publication" {
@@ -5696,4 +5583,115 @@ STUB
     assert_failure
     refute_output --partial 'window-evidence:'
     [ ! -e "${STATE}/closed" ]
+}
+
+# --- #1102: realbox items write a record; the test machine has no GitHub ----
+
+# PATH with every tool 5.1 needs and neither gh nor jq.
+_path_no_github() {
+    local _tool _path="${BATS_TEST_TMPDIR}/no-github"
+    mkdir -p "${_path}"
+    for _tool in env bash dirname realpath ghostty distrobox just git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
+        ln -sf "$(type -P "${_tool}")" "${_path}/${_tool}"
+    done
+    printf '%s\n' "${_path}"
+}
+
+_record_dir() { printf '%s\n' "${HOME}/.local/state/worktool/realbox-records"; }
+
+# Path of the record in the output lines given as arguments (`record=<path> run=... head=...`).
+_output_record() {
+    local _line
+    for _line in "$@"; do
+        [[ "${_line}" == record=* ]] || continue
+        _line="${_line#record=}"
+        printf '%s\n' "${_line%% run=*}"
+        return 0
+    done
+    return 1
+}
+
+@test "#1102: 5.1 with gh and jq absent from PATH writes a self-contained record and prints its path" {
+    local _path _file
+    _path="$(_path_no_github)"
+    run env PATH="${_path}" "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    assert_line --regexp "^record=$(_record_dir)/m3-51-[0-9]{8}T[0-9]{6}Z-[0-9]+\.record run=m3-51-[0-9]{8}T[0-9]{6}Z-[0-9]+ head=0123456789abcdef0123456789abcdef01234567\$"
+    assert_line 'cleanup-rc=0'
+    refute_output --partial 'posted='
+    assert_equal "$(_count_calls gh)" '0'
+    _file="$(printf '%s\n' "${output}" | sed -n 's/^record=\([^ ]*\) .*/\1/p')"
+    [ -f "${_file}" ]
+    run head -n 1 "${_file}"
+    assert_output --regexp '^M3 5\.1 real-machine bench \(.+, run m3-51-[^ ]+, head 0123456789abcdef0123456789abcdef01234567\)$'
+    grep -qFx 'item: 5.1' "${_file}"
+    grep -qFx 'head: 0123456789abcdef0123456789abcdef01234567' "${_file}"
+    grep -qFx 'enter: min=136.1 median=171.1 max=197.0 ms' "${_file}"
+    grep -qFx 'shell: min=143.8 median=176.9 max=215.5 ms' "${_file}"
+    grep -qFx 'inbox: min=14.9 median=17.5 max=25.4 ms' "${_file}"
+    grep -q '^tool: distrobox ' "${_file}"
+    grep -q '^tool: just ' "${_file}"
+    grep -q '^sha256: [0-9a-f]\{64\}$' "${_file}"
+    run bash -c 'source "$1/lib/guard.sh"; source "$1/lib/realbox_record.sh"; realbox_record_check "$2"' _ "${REPO_ROOT}" "${_file}"
+    assert_success
+}
+
+@test "#1102: --record-dir and --comment-tag choose the record's place and first line" {
+    run "${REALBOX}" --allow-real-box --record-dir "${BATS_TEST_TMPDIR}/out" --comment-tag '[claude]' 5.1
+    assert_success
+    assert_line --regexp "^record=${BATS_TEST_TMPDIR}/out/m3-51-[^ ]+\.record run=m3-51-[^ ]+ head=[0-9a-f]{40}\$"
+    run bash -c 'head -n 1 "$1"/*.record' _ "${BATS_TEST_TMPDIR}/out"
+    assert_output --regexp '^\[claude\] M3 5\.1 real-machine bench \('
+    [ ! -e "$(_record_dir)" ]
+}
+
+@test "#1102: 5.1 writes no record when the bench fails, is inconclusive or cleanup fails" {
+    FAKE_JUST_BENCH_RC=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    FAKE_JUST_BENCH_RC=3 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 3
+    FAKE_DBX_RM_REMOVES=0 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    refute_output --partial 'record='
+    [ ! -e "$(_record_dir)" ]
+}
+
+@test "#1102: 5.1 does not require gh or jq" {
+    local _p
+    for _p in gh jq; do
+        run env PATH="$(_path_without "${_p}")" "${REALBOX}" --allow-real-box 5.1
+        refute_output --partial "${_p} not found on PATH"
+    done
+}
+
+@test "#1102: 5.3 with gh and jq absent from PATH writes a record of its refusal results" {
+    local _path _file
+    _path="$(_path_no_github)"
+    run env PATH="${_path}" "${REALBOX}" --allow-real-box 5.3
+    assert_success
+    assert_line --regexp "^record=$(_record_dir)/m3-53-[0-9]{8}T[0-9]{6}Z-[0-9]+\.record run=m3-53-[0-9]{8}T[0-9]{6}Z-[0-9]+ head=0123456789abcdef0123456789abcdef01234567\$"
+    assert_equal "$(_count_calls gh)" '0'
+    _file="$(_output_record "${lines[@]}")"
+    run head -n 1 "${_file}"
+    assert_output --regexp '^M3 5\.3 negative refusal \(.+, run m3-53-[^ ]+, head 0123456789abcdef0123456789abcdef01234567\)$'
+    grep -qFx 'item: 5.3' "${_file}"
+    grep -qFx '51-rc=1' "${_file}"
+    grep -qFx '52-rc=1' "${_file}"
+    grep -qFx 'still-there=dev' "${_file}"
+    grep -qFx 'decoy-cleanup-rc=0' "${_file}"
+    grep -q '^tool: distrobox ' "${_file}"
+    run bash -c 'source "$1/lib/guard.sh"; source "$1/lib/realbox_record.sh"; realbox_record_check "$2"' _ "${REPO_ROOT}" "${_file}"
+    assert_success
+}
+
+@test "#1102: 5.3 does not require gh or jq and writes no record when it fails" {
+    local _p
+    FAKE_DBX_CREATE_RC=1 run "${REALBOX}" --allow-real-box 5.3
+    assert_failure
+    refute_output --partial 'record='
+    [ ! -e "$(_record_dir)" ]
+    for _p in gh jq; do
+        run env PATH="$(_path_without "${_p}")" "${REALBOX}" --allow-real-box 5.3
+        refute_output --partial "${_p} not found on PATH"
+    done
 }

@@ -229,6 +229,10 @@ _fake_assemble_manifest() {
 # the box namespace).
 _fake_just() {
     local _verb="${2:-}" _rc _out
+    if [[ "${1:-}" == --version ]]; then
+        printf 'just fake\n'
+        return 0
+    fi
     case "${_verb}" in
         assemble)
             _fake_assemble_manifest || return 1
@@ -314,12 +318,17 @@ _fake_jq() {
 }
 
 # --- git ---------------------------------------------------------------------
-# realbox.sh only asks for the checkout's HEAD and whether it is clean; any
+# realbox.sh only asks for the checkout's HEAD, whether it is clean and its
+# version (for the record file); any
 # other call is refused so a new git use cannot pass by accident.
 _FAKE_GIT_SHA='0123456789abcdef0123456789abcdef01234567'
 
 _fake_git() {
     case "$*" in
+        --version)
+            printf 'git version fake\n'
+            return 0
+            ;;
         *' rev-parse --verify HEAD')
             printf '%s\n' "${FAKE_GIT_HEAD-${_FAKE_GIT_SHA}}"
             return "${FAKE_GIT_HEAD_RC:-0}"
