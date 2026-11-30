@@ -179,3 +179,9 @@ _permissions() {
     assert_line --partial 'for attempt in'
     assert_line --partial 'converged'
 }
+
+@test "there is no concurrency block, so no run is ever cancelled (issue #1120)" {
+    run _body
+    refute_line --regexp '^concurrency:'
+    refute_line --partial 'cancel-in-progress'
+}
