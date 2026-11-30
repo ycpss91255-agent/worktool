@@ -354,8 +354,8 @@ const section = start + '\\nhead: ' + head + '\\n\\n## commits\\n' +
   commits.split('\\n').filter(Boolean).map(line => '- ' + line).join('\\n') +
   '\\n\\nCI: ' + ${JSON.stringify(conclusion)} + '\\n' + end;
 const from = data.body.indexOf(start), to = data.body.indexOf(end);
-if (from < 0 || to < 0) throw Error('Machine markers missing');
-const body = data.body.slice(0, from) + section + data.body.slice(to + end.length);
+const body = from < 0 && to < 0 ? data.body + '\\n\\n' + section :
+  data.body.slice(0, from) + section + data.body.slice(to + end.length);
 fs.writeFileSync(${JSON.stringify(output)}, body);
 process.stdout.write(body === data.body ? 'unchanged' : 'changed');
 `
