@@ -369,8 +369,24 @@ _54_publish() {
         printf '%s' "${fence}"
     } >"${_54_W}/record.md" || { guard_fail 'writing the matrix record failed'; return 1; }
     cid="$(_comment_post_readback "${_54_W}/record.md" "${_54_W}/record.json")" || return 1
-    printf 'interrupt-matrix-record: posted=1 comment=%s run=%s head=%s\n' \
-        "${cid}" "${run_id}" "${_54_HEAD}"
+    _54_verify_record "${cid}" "${run_id}"
+}
+
+# The re-read comment must sit on #ISSUE and equal the posted body byte for
+# byte; an unreadable answer is a mismatch, never a pass.
+_54_verify_record() {
+    local cid="$1" run_id="$2" on_issue posted=0
+    on_issue="$(jq -r --arg iss "${ISSUE}" '.issue_url | endswith("/issues/" + $iss)' \
+        "${_54_W}/record.json")" || { guard_fail "judging comment ${cid} failed"; return 1; }
+    jq -j '.body' "${_54_W}/record.json" >"${_54_W}/record-read.md" \
+        || { guard_fail "reading the body of comment ${cid} failed"; return 1; }
+    if [[ "${on_issue}" == true ]] && cmp -s -- "${_54_W}/record.md" "${_54_W}/record-read.md"; then
+        posted=1
+    fi
+    printf 'interrupt-matrix-record: posted=%s comment=%s run=%s head=%s\n' \
+        "${posted}" "${cid}" "${run_id}" "${_54_HEAD}"
+    [[ "${posted}" -eq 1 ]] \
+        || { guard_fail "comment ${cid} on #${ISSUE} is not the record run ${run_id} posted, byte for byte"; return 1; }
 }
 
 item_54() {
