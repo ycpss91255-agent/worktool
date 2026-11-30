@@ -178,14 +178,22 @@ commit_email_lookup_id() {
 }
 
 # Check that the ID of noreply email $2 (commit $1) is the GitHub ID of its
-# login. A diagnostic goes to stderr on failure. Addresses that are not of
-# the `<id>+<login>` form pass untouched. Uses and fills the caller's
+# login. A diagnostic goes to stderr on failure. Legacy id-less noreply
+# addresses and noreply@github.com pass untouched; a local part with a `+`
+# that is not `<digits>+<login>` fails. Uses and fills the caller's
 # associative array _commit_email_ids (login -> ID, empty = lookup failed),
 # so a login is looked up once per commit_email_evaluate run.
 _commit_email_id_ok() {
     local _where="$1" _email="$2" _local _id _login _real
+    [[ "${_email}" == *@users.noreply.github.com ]] || return 0
     _local="${_email%@users.noreply.github.com}"
-    [[ "${_local}" =~ ^([0-9]+)\+(.+)$ ]] || return 0
+    [[ "${_local}" == *+* ]] || return 0
+    # A GitHub login is letters, digits and `-`; anything else would end up
+    # in the API path, so it fails before any lookup.
+    if [[ ! "${_local}" =~ ^([0-9]+)\+([A-Za-z0-9-]+)$ ]]; then
+        log_error "${_where} <${_email}>: malformed <id>+<login> noreply address; failing closed."
+        return 1
+    fi
     _id="${BASH_REMATCH[1]}" _login="${BASH_REMATCH[2]}"
     if [[ -z "${_commit_email_ids[${_login}]+x}" ]]; then
         _real="$(commit_email_lookup_id "${_login}")" || _real=''
