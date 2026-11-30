@@ -325,7 +325,6 @@ const collectReview = (review) => {
   }
   return true
 }
-const result = (extra) => ({ issue: A.issue, ...reviewFindings, ...extra })
 // ciState describes CI of the returned head only (#810): the last CI stage's
 // state when it judged exactly that head, otherwise none. Every return pairs
 // sha with ciAt(sha) (sha "" is always none). A head a pushing stage may have moved without a
@@ -337,6 +336,39 @@ const noteCi = (ci, head) => {
   return lastCi
 }
 const ciAt = (head) => head && head === lastCi.sha ? lastCi.state : 'none'
+// Only this fixed command owns machine metadata; agents execute it verbatim.
+const autoBodyCommand = (pr, conclusion) => {
+  const input = `${WT}/.agents/state/pr-loop-body-input.json`
+  const output = `${WT}/.agents/state/pr-loop-body.md`
+  const status = `${WT}/.agents/state/pr-loop-body-status`
+  const program = `
+const fs = require('node:fs');
+const {execFileSync} = require('node:child_process');
+const data = JSON.parse(fs.readFileSync(${JSON.stringify(input)}, 'utf8'));
+const head = data.headRefOid, base = data.baseRefOid;
+if (!/^[a-f0-9]+$/.test(head) || !/^[a-f0-9]+$/.test(base)) throw Error('Invalid PR commit');
+execFileSync('git', ['fetch', 'origin', base, head], {stdio:'pipe'});
+const commits = execFileSync('git', ['log', '--reverse', '--format=%h %s', base + '..' + head], {encoding:'utf8'}).trimEnd();
+const start = '<!-- pr-loop:auto:start -->', end = '<!-- pr-loop:auto:end -->';
+const section = start + '\\nhead: ' + head + '\\n\\n## commits\\n' +
+  commits.split('\\n').filter(Boolean).map(line => '- ' + line).join('\\n') +
+  '\\n\\nCI: ' + ${JSON.stringify(conclusion)} + '\\n' + end;
+const from = data.body.indexOf(start), to = data.body.indexOf(end);
+if (from < 0 || to < 0) throw Error('Machine markers missing');
+const body = data.body.slice(0, from) + section + data.body.slice(to + end.length);
+fs.writeFileSync(${JSON.stringify(output)}, body);
+process.stdout.write(body === data.body ? 'unchanged' : 'changed');
+`
+  return `cd ${sq(WT)} && mkdir -p .agents/state && gh pr view ${pr} --repo ${REPO} --json body,headRefOid,baseRefOid > ${sq(input)} && node -e ${sq(program)} > ${sq(status)} && { if [ "$(cat ${sq(status)})" = changed ]; then gh pr edit ${pr} --repo ${REPO} --body-file ${sq(output)} >&2 || exit 1; fi; cat ${sq(status)}; }`
+}
+const updateAutoBody = (pr, conclusion) => agent(`Run this fixed command verbatim in the foreground; never write or paraphrase the body yourself: \`${autoBodyCommand(pr, conclusion)}\`. Return ok true only on exit 0 and changed true only when stdout is changed.`, {
+  label: `${RUN_ID} auto-body:#${pr}:${conclusion}`, phase: 'CI', effort: 'low', agentType: 'general-purpose',
+  schema: { type: 'object', properties: { ok: { type: 'boolean' }, changed: { type: 'boolean' } }, required: ['ok', 'changed'] },
+})
+const result = async (extra) => {
+  if (extra.pr && ['green', 'red'].includes(extra.ciState)) await updateAutoBody(extra.pr, extra.ciState)
+  return { issue: A.issue, ...reviewFindings, ...extra }
+}
 
 // Publish only a clean fast-forward; recheck all guards after the gates.
 const pushAhead = async (pr, stage) => {
@@ -611,6 +643,7 @@ In ${WT}, gates already passed in the separate job stage. Gate evidence, copied 
   const checked = await checkStage(loc.pr, 'Implement')
   if (!checked.ok) return result({ pr: loc.pr, sha: checked.sha || loc.sha, ciState: ciAt(checked.sha || loc.sha), codexVerdict: 'skipped', rounds: 0, blockingLeft: [checked.detail] })
   phase('CI')
+  await updateAutoBody(loc.pr, 'pending')
   const ci = await agent(CI(loc.pr), { label: `${RUN_ID} ci:#${loc.pr}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose' })
   const judged = noteCi(ci, checked.sha)
   return result({ pr: loc.pr, sha: judged.sha, ciState: ciAt(judged.sha), codexVerdict: 'skipped', rounds: 0, blockingLeft: judged.state === 'green' ? [] : [(ci && ci.detail) || 'CI did not go green'] })
@@ -674,6 +707,7 @@ sha = implemented.sha
 log(`#${A.issue}: PR #${pr} at ${sha.slice(0, 7)}`)
 
 phase('CI')
+await updateAutoBody(pr, 'pending')
 let ci = await agent(CI(pr), { label: `${RUN_ID} ci:#${pr}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose' })
 sha = noteCi(ci, sha).sha
 if (!ci || ci.state !== 'green') return result({ pr, sha, ciState: ciAt(sha), codexVerdict: 'skipped', rounds: 0, blockingLeft: [(ci && ci.detail) || 'CI did not go green'] })
@@ -732,6 +766,7 @@ Use gh pr comment ${pr} --repo ${REPO} --body-file <literal path>. Then read the
     schema: { type: 'object', properties: { posted: { type: 'boolean' } }, required: ['posted'] }, agentType: 'general-purpose',
   })
   if (!adoption || adoption.posted !== true) return result({ pr, sha: checked.sha, ciState: ciAt(checked.sha), codexVerdict: 'blocked', rounds: fixes, blockingLeft: ['adoption comment publication failed'] })
+  await updateAutoBody(pr, 'pending')
   ci = await agent(CI(pr), { label: `${RUN_ID} ci:#${pr}:r${fixes}`, phase: 'CI', effort: 'low', schema: CI_SCHEMA, agentType: 'general-purpose' })
   sha = noteCi(ci, checked.sha).sha
   if (!ci || ci.state !== 'green') return result({ pr, sha, ciState: ciAt(sha), codexVerdict: 'blocked', rounds: fixes, blockingLeft: [(ci && ci.detail) || 'CI red after fix round'].concat(blocking) })
