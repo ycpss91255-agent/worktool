@@ -5697,3 +5697,70 @@ STUB
     refute_output --partial 'window-evidence:'
     [ ! -e "${STATE}/closed" ]
 }
+
+# --- #1102: realbox items write a record; the test machine has no GitHub ----
+
+# PATH with every tool 5.1 needs and neither gh nor jq.
+_path_no_github() {
+    local _tool _path="${BATS_TEST_TMPDIR}/no-github"
+    mkdir -p "${_path}"
+    for _tool in env bash dirname realpath ghostty distrobox just git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
+        ln -sf "$(type -P "${_tool}")" "${_path}/${_tool}"
+    done
+    printf '%s\n' "${_path}"
+}
+
+_record_dir() { printf '%s\n' "${HOME}/.local/state/worktool/realbox-records"; }
+
+@test "#1102: 5.1 with gh and jq absent from PATH writes a self-contained record and prints its path" {
+    local _path _file
+    _path="$(_path_no_github)"
+    run env PATH="${_path}" "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    assert_line --regexp "^record=$(_record_dir)/m3-51-[0-9]{8}T[0-9]{6}Z-[0-9]+\.record run=m3-51-[0-9]{8}T[0-9]{6}Z-[0-9]+ head=0123456789abcdef0123456789abcdef01234567\$"
+    assert_line 'cleanup-rc=0'
+    refute_output --partial 'posted='
+    assert_equal "$(_count_calls gh)" '0'
+    _file="$(printf '%s\n' "${output}" | sed -n 's/^record=\([^ ]*\) .*/\1/p')"
+    [ -f "${_file}" ]
+    run head -n 1 "${_file}"
+    assert_output --regexp '^M3 5\.1 real-machine bench \(.+, run m3-51-[^ ]+, head 0123456789abcdef0123456789abcdef01234567\)$'
+    grep -qFx 'item: 5.1' "${_file}"
+    grep -qFx 'head: 0123456789abcdef0123456789abcdef01234567' "${_file}"
+    grep -qFx 'enter: min=136.1 median=171.1 max=197.0 ms' "${_file}"
+    grep -qFx 'shell: min=143.8 median=176.9 max=215.5 ms' "${_file}"
+    grep -qFx 'inbox: min=14.9 median=17.5 max=25.4 ms' "${_file}"
+    grep -q '^tool: distrobox ' "${_file}"
+    grep -q '^tool: just ' "${_file}"
+    grep -q '^sha256: [0-9a-f]\{64\}$' "${_file}"
+    run bash -c 'source "$1/lib/guard.sh"; source "$1/lib/realbox_record.sh"; realbox_record_check "$2"' _ "${REPO_ROOT}" "${_file}"
+    assert_success
+}
+
+@test "#1102: --record-dir and --comment-tag choose the record's place and first line" {
+    run "${REALBOX}" --allow-real-box --record-dir "${BATS_TEST_TMPDIR}/out" --comment-tag '[claude]' 5.1
+    assert_success
+    assert_line --regexp "^record=${BATS_TEST_TMPDIR}/out/m3-51-[^ ]+\.record run=m3-51-[^ ]+ head=[0-9a-f]{40}\$"
+    run bash -c 'head -n 1 "$1"/*.record' _ "${BATS_TEST_TMPDIR}/out"
+    assert_output --regexp '^\[claude\] M3 5\.1 real-machine bench \('
+    [ ! -e "$(_record_dir)" ]
+}
+
+@test "#1102: 5.1 writes no record when the bench fails, is inconclusive or cleanup fails" {
+    FAKE_JUST_BENCH_RC=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    FAKE_JUST_BENCH_RC=3 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 3
+    FAKE_DBX_RM_REMOVES=0 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    refute_output --partial 'record='
+    [ ! -e "$(_record_dir)" ]
+}
+
+@test "#1102: 5.1 does not require gh or jq" {
+    local _p
+    for _p in gh jq; do
+        run env PATH="$(_path_without "${_p}")" "${REALBOX}" --allow-real-box 5.1
+        refute_output --partial "${_p} not found on PATH"
+    done
+}
