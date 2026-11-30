@@ -30,6 +30,8 @@ eval／xargs、不透明 launcher、非 shell 直譯器與不可讀包裝腳本�
 未提到 codex 的 awk、jq、python、背景 launcher、xargs、just 與 docker 日常指令放行。
 包裝腳本只讀取不執行，仍遞迴檢查 `bash <路徑>`、`./x.sh` 與 launcher 後的腳本；
 `bash -c` 檢查字串內容，不把 `-c` 當檔案路徑。靜態遞迴檢查上限為 16 層。
+依 #1052，讀取包裝腳本時略過 shell 註解（位於字首、不在引號或命令替換內的 `#` 到行尾），
+註解裡的路徑、撇號與反引號文字不再被當成啟動指令；Codex 原始文字計數仍包含註解。
 未被結構化檢查核對的 Codex 原始文字會觸發拒絕，單純提到 Codex 也可能被擋。
 僅透過 PATH 解析的自訂執行檔、自訂 just recipe、編碼或執行時才組出的呼叫不在靜態檢查範圍；
 此 hook 是合作 agent 的規則護欄，不是作業系統 sandbox，也不驗證 agent 身分真偽。
@@ -171,7 +173,7 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
 
 ## full 迴圈內容
 
-1. **Implement**:agent 在自己的 worktree(`git worktree add -b <branch> <repoDir>/../worktree/<name> origin/main`)依 TDD 做:
+1. **Implement**:agent 在自己的 worktree(`git worktree add -b <branch> <worktree 根>/<name> origin/main`;`<worktree 根>` 是 repoDir 同層的 `worktree/`,由 workflow 先把路徑正規化成不含 `.`、`..`、重複或結尾斜線的絕對路徑,codex 的 `-C`、`-o` 才收得下,#1098)依 TDD 做:
    先寫測試看到 RED,再實作到 GREEN;每個 TDD 切片只在 Docker 內跑該 spec（`just test <tier> <spec...> [--filter REGEX]`）；
    push 前跑 `just test lint` 與改到的 spec（見 ADR-0014 決策 2）。本機不跑整個 tier；全部 tier 由 CI 執行；
    開 PR(zh-TW 描述:`Closes #N`、`Part of`、「這個 PR 只做一件事」、commit 清單、「測試證據」)。
@@ -207,7 +209,7 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
 
 ## milestone-fanout
 
-用途：讓多個彼此獨立的 sub-issue 各跑一遍 `pr-loop`。每批最多 `concurrency` 個 `pr-loop` 子 workflow 並行（預設 10）；一批結束才開始下一批。`concurrency` 限制同時進行的實作工作數；CPU 閘門（#279／#288）另外限制同時執行的測試容器數，上限仍為 2。每個結果完成後都會寫入 log，workflow 本身不 merge。
+用途：讓多個彼此獨立的 sub-issue 各跑一遍 `pr-loop`。每批最多 `concurrency` 個 `pr-loop` 子 workflow 並行（預設 10）；一批結束才開始下一批。`concurrency` 限制同時進行的實作工作數；CPU 閘門（#279／#288）另外限制同時執行的測試容器數；上限依主機容量推算（`max(2, min(nproc / 4, MemTotal GiB / 4))`，下限 2，可用 `CPU_GATE_CONTAINERS_LIMIT` 覆寫，#1100）。每個結果完成後都會寫入 log，workflow 本身不 merge。
 
 | 參數 | 必要 | 說明 |
 |------|------|------|
