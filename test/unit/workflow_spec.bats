@@ -5804,6 +5804,16 @@ test unit test/unit/pending.bats'
     done
 }
 
+@test "pr-loop preserves existing RED recheck whitespace acceptance (#681)" {
+    local evidence
+    evidence="$(jq -cn --arg body $'## RED\n```text\n\vjust test unit test/unit/example_spec.bats\nnot ok 1 regression\n```' \
+        '{evidence:([{source:"body",body:$body}] | tojson)}')"
+    run _pl_run '{}' '{"defects":[],"limitations":[],"suggestions":[],"answer":"ok"}' "$evidence" canned
+    assert_success
+    run jq -e '.result.blockingLeft == [] and .result.codexVerdict != "blocked"' <<<"$output"
+    assert_success
+}
+
 @test "pr-loop collects final body CI through bounded jobs and registered hooks (#681)" {
     local root="$BATS_TEST_TMPDIR/auto" json
     mkdir -p "$root"
