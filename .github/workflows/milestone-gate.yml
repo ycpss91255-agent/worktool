@@ -44,15 +44,16 @@ permissions:
   pull-requests: read
   issues: read
 
-concurrency:
-  group: milestone-gate-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+# No concurrency group (issue #1120). Any group cancels a still-pending run
+# when a newer one arrives, even with cancel-in-progress: false, and a
+# cancelled run leaves a cancelled check run on the head that makes the PR
+# UNSTABLE. Runs therefore all complete; the evaluate step re-reads the PR
+# after posting so the last status posted always reflects the latest state.
 
 jobs:
   # The job id and name must never equal the status context
   # `milestone-gate-approval` (issue #258): a same-named check run would also
-  # satisfy or block the required check, and when concurrency cancels an
-  # older run its cancelled check run blocks an already approved PR.
+  # satisfy or block the required check.
   evaluate:
     name: evaluate-approval
     runs-on: ubuntu-latest
