@@ -405,7 +405,7 @@ _readme_test_matrix_rows() {
     local -a options
     _just --list verify
     assert_success
-    for group in diagram ui setup evidence gate realbox all; do
+    for group in diagram ui setup evidence gate realbox publish all; do
         entry="$(printf '%s\n' "${output}" | awk -v group="${group}" '$1 == group { print }')"
         [[ -n "${entry}" ]]
         case "${group}" in
@@ -413,7 +413,8 @@ _readme_test_matrix_rows() {
             ui|gate|all) options=(--list --help) ;;
             setup) options=(--list --allow-real-box --help) ;;
             evidence) options=(--list --allow-realbox --help) ;;
-            realbox) options=(--list --allow-real-box --repo --issue --comment-tag --box --image --help) ;;
+            realbox) options=(--list --allow-real-box --record-dir --repo --issue --comment-tag --box --image --help) ;;
+            publish) options=(--repo --issue --comment-tag --help) ;;
         esac
         for option in "${options[@]}"; do
             printf '%s\n' "${entry}" | grep -Eq "(^|[[:space:],(])${option}([[:space:],)]|$)"
@@ -864,18 +865,19 @@ EOF
         assert_success
         assert_line --regexp "^ +tier: ${_tier}$"
     done
-    run grep -E '^ +run: just |^ +worktool-verify:local -c ' "${_yml}"
+    run grep -E '^ +run: just ' "${_yml}"
     assert_success
     # A gate leg runs each of its tiers as `just test <tier>` (#841).
     run grep -E 'just test "\$\{tier\}"' "${_yml}"
     assert_success
-    run grep -E '^ +run: just |^ +worktool-verify:local -c |just test "\$\{tier\}"' "${_yml}"
+    run grep -E '^ +run: just |just test "\$\{tier\}"' "${_yml}"
     assert_success
     assert_line --regexp '^ +run: just test system-real$'
     # The unit tier runs as weighted shards of the same recipe (#831).
     assert_line --regexp '^ +run: just test unit --shard \$\{\{ matrix\.shard \}\}/\$\{\{ matrix\.shards \}\}$'
-    # Milestone acceptance drives just verify inside the real-tool container.
-    assert_line --regexp "^ +worktool-verify:local -c 'just verify all'$"
+    # Milestone acceptance runs just verify all in the real-tool container
+    # through the same entry a local run uses (#1097).
+    assert_line --regexp '^ +run: just test verify-all$'
     assert_line --regexp '^ +run: just test verify-env$'
     # Exactly those five invocations: no gate bypasses the grammar.
     assert_equal "${#lines[@]}" 5

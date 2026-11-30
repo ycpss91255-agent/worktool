@@ -20,7 +20,9 @@
 # Public API (all prefixed `hook_`):
 #   hook_bootstrap [name]   set -euo pipefail + HOOK_LIB_DIR / HOOK_REPO_ROOT
 #                           + HOOK_NAME (default: script basename minus .sh)
+#   hook_require_jq         block (exit 2) when jq is missing (fail closed)
 #   hook_read_input         read the stdin JSON payload once into HOOK_INPUT
+#                           (calls hook_require_jq)
 #   hook_field <jq-filter>  echo a field of HOOK_INPUT via jq (empty if absent
 #                           or jq is missing)
 #   hook_subagent_call      true for a nonempty string agent_id
@@ -66,8 +68,22 @@ hook_bootstrap() {
     HOOK_NAME="${_name}"
 }
 
-# hook_read_input - read the hook JSON payload from stdin ONCE.
+# hook_require_jq - fail closed when jq is missing (issue #1103). Every hook
+# parses its payload with jq, and an unreadable payload used to read as "not
+# my tool call", so a guard silently allowed what it exists to block. The host
+# guarantees only docker, just, git and gh (ADR-0011): rather than depend on
+# jq there, a hook that cannot parse its payload blocks (exit 2) and says why.
+hook_require_jq() {
+    command -v jq >/dev/null 2>&1 && return 0
+    hook_block "jq is not installed, so this hook cannot read the tool call (fail closed)." \
+        "Run the tool call where jq exists (the test container), or ask the maintainer to install jq."
+}
+
+# hook_read_input - read the hook JSON payload from stdin ONCE. Blocks
+# (exit 2) when jq is missing, unless the hook has its own payload fallback
+# and sets HOOK_JQ_OPTIONAL=1 first.
 hook_read_input() {
+    [[ "${HOOK_JQ_OPTIONAL:-0}" == 1 ]] || hook_require_jq
     HOOK_INPUT="$(cat)"
 }
 

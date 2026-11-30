@@ -31,8 +31,7 @@
 #
 # GROUP realbox
 #   These items build a real distrobox, rewrite the real ghostty / worktool
-#   configs under $XDG_CONFIG_HOME and the real distrobox.conf, and comment on
-#   a GitHub issue, so:
+#   configs under $XDG_CONFIG_HOME and the real distrobox.conf, so:
 #     - the backup set is the WHOLE set of files `just box setup` can write,
 #       and 5.2 refuses to start when any of them cannot be backed up: the
 #       both Ghostty files and distrobox.conf may be changed by setup;
@@ -44,6 +43,14 @@
 #       confirms ownership after signal forwarding has stopped;
 #     - cleanup and restore run on EXIT INT TERM HUP, and a failed cleanup
 #       fails the whole run.
+#
+# NO GITHUB ON THE TEST MACHINE (#1102)
+#   The machine these items run on is throw-away and has no gh and no GitHub
+#   login. 5.1, 5.3 and 5.4 therefore never post anything: each writes one
+#   self-contained record file (lib/realbox_record.sh) and prints its path.
+#   Copy it to the development machine and run `just verify publish <record>`
+#   (script/verify/publish.sh), which posts it, reads it back by comment id
+#   and compares it byte for byte.
 #
 # USAGE
 #   script/verify/realbox.sh --allow-real-box            # 5.1-5.4
@@ -78,6 +85,10 @@ source "${LIB_DIR}/verify_run.sh"
 source "${LIB_DIR}/manifest.sh"
 # shellcheck source=lib/distrobox_manager.sh
 source "${LIB_DIR}/distrobox_manager.sh"
+# shellcheck source=lib/head_sha.sh
+source "${LIB_DIR}/head_sha.sh"
+# shellcheck source=lib/realbox_record.sh
+source "${LIB_DIR}/realbox_record.sh"
 # shellcheck source=script/verify/config_backup_paths.sh
 source "${SCRIPT_DIR}/config_backup_paths.sh"
 
@@ -92,6 +103,9 @@ BOX="${MANIFEST_BOX}"
 DECOY_IMAGE="ubuntu:24.04"
 OPT_IN=0
 COMMENT_TAG=""
+# Where the items write their record files; empty = the documented default
+# ${XDG_STATE_HOME:-$HOME/.local/state}/worktool/realbox-records (#1102).
+RECORD_DIR=""
 
 # Every external call is wrapped in `timeout`, so a hung distrobox / just / gh
 # fails the run instead of stalling it forever.
@@ -123,8 +137,8 @@ first failure.
 
 Items:
   5.1     Real-machine bench: build the box, measure the enter latency,
-          publish the three numbers to the issue and read that exact comment
-          back. Removes the box it created, on success and on interrupt.
+          write the three numbers into a record file and print its path.
+          Removes the box it created, on success and on interrupt.
   5.2     Ghostty window chain: back up every config `just box setup` can
           write (Ghostty legacy config, config.ghostty, the worktool state file
           and distrobox.conf) plus the Ghostty init log under $XDG_CACHE_HOME,
@@ -142,7 +156,9 @@ Items:
 
   5.4     Automatic interrupt matrix: assemble/bench x INT/TERM/HUP.
           Observes box creation or a bench diagnostic; checks signal status,
-          cleanup, private HOME/tmux, host state and unchanged issue comments.
+          cleanup, private HOME/tmux, host state and that no cell left a
+          record file (no GitHub access is used or needed). Writes one record
+          file of every cell it ran.
           No keyboard input; refuses existing boxes; preserves failed evidence.
           Busy-host bench cells are inconclusive (exit 3); re-run when idle.
           Any failed cell or cleanup takes precedence (exit 1).
@@ -152,11 +168,18 @@ Options:
                      No --allow-real-box is needed; no box or config is touched.
   --allow-real-box   Required to run checks. Says you accept that this run creates and
                      removes a distrobox, rewrites the ghostty and worktool
-                     configs under $XDG_CONFIG_HOME, and comments on an issue.
-  --repo OWNER/NAME  GitHub repository for 5.1 (default: ycpss91255/worktool).
-  --issue N          Issue number 5.1 posts to (default: 22).
-  --comment-tag TAG  Prefix the 5.1 comment with TAG (e.g. '[codex]').
-                     Agents must pass their own tag; omitted keeps the body.
+                     configs under $XDG_CONFIG_HOME, and writes record files.
+  --record-dir DIR   Directory the 5.1, 5.3 and 5.4 record files are written to
+                     (default: $XDG_STATE_HOME/worktool/realbox-records, or
+                     $HOME/.local/state/worktool/realbox-records). Copy the
+                     printed record to the development machine and run
+                     `just verify publish <record>` there; this machine needs
+                     no gh and no GitHub login.
+  --repo OWNER/NAME  Accepted and ignored here (nothing is posted from this
+                     machine); give it to `just verify publish`.
+  --issue N          Accepted and ignored here; give it to `just verify publish`.
+  --comment-tag TAG  Prefix the first line of the record with TAG (e.g.
+                     '[codex]'). Agents must pass their own tag.
   --box NAME         Must match the box name in box/dev.ini (shipped: dev).
                      The manifest decides the box name; omission uses it.
                      A mismatch exits 2 before any side effect.
@@ -498,6 +521,8 @@ _on_exit() {
 # 5.1  real-machine bench
 # =============================================================================
 _51_W=""
+_51_RUN_ID=""
+_51_PAYLOAD=""
 
 _51_cleanup() {
     local _crc=0
@@ -605,58 +630,28 @@ _51_collect_metrics() {
     return 0
 }
 
-_51_write_body() {
-    local _tag="$1" _run_id="$2" _fence='```' _host
+# Write this run's record file (#1102) and print `record=<path> run=<run id>
+# head=<SHA>`. The test machine has no gh and no GitHub login, so nothing is
+# posted here: the file is copied to the development machine and published
+# with `just verify publish <record>`. $5 is the raw result lines to keep.
+_record_emit() {
+    local _item="$1" _title="$2" _run_id="$3" _head="$4" _payload="$5" _host _tmp _path _dir
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
-    [[ -z "${COMMENT_TAG}" ]] || _tag="${COMMENT_TAG} ${_tag}"
-    printf '%s (%s, run %s)\n\n%stext\n' "${_tag}" "${_host}" "${_run_id}" "${_fence}" \
-        >"${_51_W}/body.md" || { guard_fail "writing the comment body failed"; return 1; }
-    cat -- "${_51_W}/three.txt" >>"${_51_W}/body.md" \
-        || { guard_fail "appending the measured lines to the comment body failed"; return 1; }
-    printf '%s\n' "${_fence}" >>"${_51_W}/body.md" \
-        || { guard_fail "closing the comment body failed"; return 1; }
-}
-
-# Publish this run's three lines, then verify THAT comment by id. An old
-# comment that looks the same must not be able to answer for this run, so the
-# body carries a per-run id and all three lines are required verbatim.
-_51_publish() {
-    local _tag="$1" _run_id="$2" _url _cid _posted
-    _51_write_body "${_tag}" "${_run_id}" || return 1
-    _url="$(guard_timed "${TIMEOUT_SHORT}" gh issue comment "${ISSUE}" --repo "${REPO}" \
-        --body-file "${_51_W}/body.md")" || { guard_fail "gh issue comment failed"; return 1; }
-    _cid="${_url##*-}"
-    case "${_cid}" in
-        '' | *[!0-9]*)
-            guard_fail "cannot parse a comment id out of '${_url}'"
-            return 1
-            ;;
-    esac
-    guard_timed "${TIMEOUT_SHORT}" gh api "repos/${REPO}/issues/comments/${_cid}" \
-        >"${_51_W}/posted.json" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
-    # jq's status is checked separately from its answer: a jq that died
-    # half-way must not be read as "posted=0", or as anything else.
-    _posted="$(jq -r --arg rid "${_run_id}" --arg tag "${_tag}" --arg iss "${ISSUE}" \
-        --arg comment_tag "${COMMENT_TAG}" \
-        --rawfile three "${_51_W}/three.txt" '
-            ($three | rtrimstr("\n") | split("\n")) as $lines
-            | if (.issue_url | endswith("/issues/" + $iss))
-                 and (.body | contains($tag)) and (.body | contains($rid))
-                 and ($comment_tag == "" or (.body | startswith($comment_tag + " ")))
-                 and ([$lines[] as $l | (.body | contains($l))] | all)
-              then 1 else 0 end' "${_51_W}/posted.json")" \
-        || { guard_fail "judging comment ${_cid} failed"; return 1; }
-    case "${_posted}" in
-        0 | 1) ;;
-        *)
-            guard_fail "the verdict on comment ${_cid} is '${_posted}', neither 0 nor 1"
-            return 1
-            ;;
-    esac
-    printf 'posted=%s comment=%s run=%s\n' "${_posted}" "${_cid}" "${_run_id}"
-    [[ "${_posted}" == "1" ]] \
-        || { guard_fail "comment ${_cid} on #${ISSUE} does not carry run id ${_run_id} plus the three lines measured above"; return 1; }
-    return 0
+    _dir="${RECORD_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/worktool/realbox-records}"
+    _tmp="$(mktemp "${TMPDIR:-/tmp}/wt-record-payload.XXXXXXXX")" \
+        || { guard_fail "mktemp failed"; return 1; }
+    if ! printf '%s\n' "${_payload}" >"${_tmp}"; then
+        rm -f -- "${_tmp}"
+        guard_fail "writing the record payload failed"
+        return 1
+    fi
+    if ! _path="$(realbox_record_write "${_dir}" "${_item}" "${_title}" "${COMMENT_TAG}" "${_run_id}" \
+        "${_head}" "${_host}" "${_tmp}" distrobox just git)"; then
+        rm -f -- "${_tmp}"
+        return 1
+    fi
+    rm -f -- "${_tmp}" || { guard_fail "removing ${_tmp} failed"; return 1; }
+    printf 'record=%s run=%s head=%s\n' "${_path}" "${_run_id}" "${_head}"
 }
 
 _51_prepare_config() {
@@ -675,9 +670,9 @@ _51_prepare_config() {
 }
 
 _51_body() {
-    local _tag='M3 5.1 real-machine bench' _stamp _run_id _brc _trc
+    local _stamp _brc _trc
     _stamp="$(date -u +%Y%m%dT%H%M%SZ)" || { guard_fail "date failed"; return 1; }
-    _run_id="m3-51-${_stamp}-$$"
+    _51_RUN_ID="m3-51-${_stamp}-$$"
     _51_prepare_config || return 1
 
     XDG_DATA_HOME="${_51_W}/data" XDG_CACHE_HOME="${_51_W}/cache" XDG_CONFIG_HOME="${_51_W}/config" \
@@ -705,17 +700,31 @@ _51_body() {
     [[ "${_trc}" -eq 0 ]] \
         || { guard_fail "tee into ${_51_W}/bench.txt exited ${_trc} -- the captured bench output is not trustworthy"; return 1; }
     _51_collect_metrics || return 1
-    _51_publish "${_tag}" "${_run_id}" || return 1
+    # Keep the three lines past scratch cleanup; the record is written once
+    # the cleanup has succeeded (item_51).
+    _51_PAYLOAD="$(cat -- "${_51_W}/three.txt")" \
+        || { guard_fail "reading the measured lines failed"; return 1; }
     return 0
 }
 
 _51_require_tools() {
-    guard_require distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp
+    guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
+        cat rm find cmp git sha256sum mv
+}
+
+# The commit this checkout measures, resolved before anything is created:
+# a record without it cannot be tied to the acceptance head (#1096).
+# Uncommitted changes would make the named head a lie, so they are refused.
+_51_resolve_head() {
+    _51_HEAD="$(head_sha "${REPO_ROOT}")" \
+        || { guard_fail "cannot resolve the head commit of ${REPO_ROOT}; refusing to measure without a commit SHA"; return 1; }
+    head_sha_clean "${REPO_ROOT}" \
+        || { guard_fail "the checkout ${REPO_ROOT} does not match head ${_51_HEAD}; commit or stash, then re-run"; return 1; }
 }
 
 item_51() {
     _51_require_tools || return $?
+    _51_resolve_head || return 1
     _refuse_preexisting_box \
         "This block deletes the box it creates, so rename or remove yours by hand first." \
         || return 1
@@ -732,6 +741,10 @@ item_51() {
     _51_body || _rc=$?
     # Cleanup failure takes precedence over an inconclusive bench result.
     _cleanup_pop_run || _rc=1
+    # The record claims a passed, cleaned-up run, so it is written last.
+    if [[ "${_rc}" -eq 0 ]]; then
+        _record_emit 5.1 'M3 5.1 real-machine bench' "${_51_RUN_ID}" "${_51_HEAD}" "${_51_PAYLOAD}" || _rc=1
+    fi
     return "${_rc}"
 }
 
@@ -1513,6 +1526,29 @@ _52_unlocked_graphical_session() {
     log_info "item 5.2: confirmed unlocked graphical session ${unlocked} for uid ${uid}"
 }
 
+# The caller's graphical session must own its seat (#1112): an unlocked but
+# switched-away session accepts window requests that never show a window.
+# An unanswerable query keeps the existing warn-and-proceed behavior.
+_52_session_active_or_refuse() {
+    local _props="" _key _value _active="" _state="" _id="${XDG_SESSION_ID:-self}"
+    if ! _props="$(guard_timed "${TIMEOUT_SHORT}" loginctl show-session \
+        "${_id}" --property=Active --property=State 2>/dev/null)"; then
+        return 0
+    fi
+    while IFS='=' read -r _key _value; do
+        case "${_key}" in
+            Active) _active="${_value}" ;;
+            State) _state="${_value}" ;;
+        esac
+    done <<<"${_props}"
+    [[ -n "${_active}" || -n "${_state}" ]] || return 0
+    if [[ "${_active}" != yes || "${_state}" != active ]]; then
+        printf '[INCONCLUSIVE] item 5.2: graphical session %s is not active (Active=%s State=%s); switch back to it and re-run\n' \
+            "${_id}" "${_active:-?}" "${_state:-?}" >&2
+        return 3
+    fi
+}
+
 # Preserve caller-session behavior; otherwise require an unlocked graphical session.
 _52_desktop_preflight() {
     local _locked=""
@@ -1535,6 +1571,7 @@ _52_desktop_preflight() {
         no) ;;
         *) log_warn "item 5.2: cannot determine session lock state; proceeding" ;;
     esac
+    _52_session_active_or_refuse || return $?
     if ! _52_has_display; then
         printf '[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed, re-run from its graphical session\n' >&2
         return 3
@@ -1578,6 +1615,13 @@ item_52() {
 # =============================================================================
 _53_CREATED=0
 _53_W=""
+_53_LINES=""
+
+# Print a result line of this item and keep it for the record (#1102).
+_53_say() {
+    printf '%s\n' "$1"
+    _53_LINES+="$1"$'\n'
+}
 
 _53_cleanup() {
     local _crc=0
@@ -1600,7 +1644,7 @@ _53_cleanup() {
     if [[ "${_crc}" -eq 0 && -n "${_53_W}" ]]; then
         rm -rf -- "${_53_W}" || _crc=1
     fi
-    printf 'decoy-cleanup-rc=%s\n' "${_crc}"
+    _53_say "decoy-cleanup-rc=${_crc}"
     return "${_crc}"
 }
 
@@ -1621,7 +1665,7 @@ _53_still_there() {
         || { guard_fail "distrobox list failed -- 'the box was not deleted' must not be concluded from a list nobody could read"; return 1; }
     [[ "${_e}" -eq 0 ]] \
         || { guard_fail "box '${BOX}' is gone -- it should NOT have been removed"; return 1; }
-    printf 'still-there=%s\n' "${BOX}"
+    _53_say "still-there=${BOX}"
 }
 
 _53_body() {
@@ -1633,7 +1677,7 @@ _53_body() {
     _BOX_REFUSAL_CONFIRMED=0
     item_51
     _rc51=$?
-    printf '51-rc=%s\n' "${_rc51}"
+    _53_say "51-rc=${_rc51}"
     [[ "${_rc51}" -ne 3 ]] || return 3
     [[ "${_rc51}" -ne 0 ]] \
         || { guard_fail "5.1 did NOT refuse a pre-existing '${BOX}' box"; return 1; }
@@ -1645,7 +1689,7 @@ _53_body() {
     _BOX_REFUSAL_CONFIRMED=0
     _52_step2_apply
     _rc52=$?
-    printf '52-rc=%s\n' "${_rc52}"
+    _53_say "52-rc=${_rc52}"
     [[ "${_rc52}" -ne 3 ]] || return 3
     if [[ "${_rc52}" -eq 0 ]]; then
         _cleanup_pop_run
@@ -1660,14 +1704,16 @@ _53_body() {
 }
 
 _53_require_tools() {
-    guard_require ghostty distrobox just gh jq mktemp timeout awk grep cut sort wc tee date uname \
-        mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps realpath stat touch || return $?
+    guard_require ghostty distrobox just mktemp timeout awk grep cut sort wc tee date uname \
+        mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps realpath stat touch git || return $?
     _52_window_require_tools
 }
 
 item_53() {
     _53_CREATED=0
+    _53_LINES=""
     _53_require_tools || return $?
+    _51_resolve_head || return 1
     # The decoy has to be OURS: refuse if a box of that name already exists,
     # so this item can never remove one the maintainer cares about.
     _refuse_preexisting_box \
@@ -1681,6 +1727,12 @@ item_53() {
     local _rc=0
     _53_body || _rc=$?
     _cleanup_pop_run || _rc=1
+    # The record claims a refused-and-untouched run, so it is written last.
+    if [[ "${_rc}" -eq 0 ]]; then
+        local _stamp
+        _stamp="$(date -u +%Y%m%dT%H%M%SZ)" || { guard_fail "date failed"; return 1; }
+        _record_emit 5.3 'M3 5.3 negative refusal' "m3-53-${_stamp}-$$" "${_51_HEAD}" "${_53_LINES%$'\n'}" || _rc=1
+    fi
     return "${_rc}"
 }
 
@@ -1734,6 +1786,10 @@ _set_option() {
             [[ "$2" =~ ^[0-9]+$ ]] || { _usage_error "invalid --issue '$2'"; return 1; }
             ISSUE="$2"
             ;;
+        --record-dir)
+            [[ -n "$2" ]] || { _usage_error "invalid --record-dir ''"; return 1; }
+            RECORD_DIR="$2"
+            ;;
         --box)
             [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || { _usage_error "invalid --box '$2'"; return 1; }
             [[ "$2" == "${MANIFEST_BOX}" ]] \
@@ -1760,13 +1816,13 @@ realbox_run() {
             -h | --help) _help=1 ;;
             -l | --list) _list=1 ;;
             --allow-real-box) OPT_IN=1 ;;
-            --repo | --issue | --box | --image | --comment-tag)
+            --repo | --issue | --box | --image | --comment-tag | --record-dir)
                 _opt="$1"
                 shift
                 [[ $# -gt 0 ]] || { _usage_error "${_opt} needs a value"; return 2; }
                 _set_option "${_opt}" "$1" || return 2
                 ;;
-            --repo=* | --issue=* | --box=* | --image=* | --comment-tag=*)
+            --repo=* | --issue=* | --box=* | --image=* | --comment-tag=* | --record-dir=*)
                 _set_option "${1%%=*}" "${1#*=}" || return 2
                 ;;
             -*) _usage_error "unknown option '$1'"; return 2 ;;
@@ -1790,7 +1846,7 @@ realbox_run() {
 
     # Group realbox: nothing happens without the explicit opt-in.
     if [[ "${OPT_IN}" -ne 1 ]]; then
-        guard_fail "realbox.sh works on THIS machine: it creates and removes a distrobox named '${BOX}', rewrites the ghostty and worktool configs under \$XDG_CONFIG_HOME, and comments on ${REPO}#${ISSUE}. Pass --allow-real-box to say you want that. Refusing to run." || return 2
+        guard_fail "realbox.sh works on THIS machine: it creates and removes a distrobox named '${BOX}', rewrites the ghostty and worktool configs under \$XDG_CONFIG_HOME, and writes record files. Pass --allow-real-box to say you want that. Refusing to run." || return 2
         return 2
     fi
 

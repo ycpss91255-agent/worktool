@@ -16,12 +16,15 @@ worktool/
 │   ├── attribution.sh   署名行判斷(純函式、一份樣式表):attribution_find / attribution_patterns;agent hook enforce_no_attribution 與 CI 檢查(#271)共用(#270)
 │   ├── commit_attribution.sh  commit 訊息與 PR 說明署名檢查:事件範圍、違規 SHA 與行、修正提示(#271)
 │   ├── ci_prior_run.sh  CI meta 路徑的前次 code run 判斷(純函式,不呼叫 GitHub API):ci_prior_run_select / ci_prior_run_evaluate / ci_prior_run_expected_jobs(#688)
-│   ├── commit_email.sh  commit email 判斷(純函式):author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(commit_email_evaluate / commit_email_range,#234)
+│   ├── commit_email.sh  commit email 判斷:author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(格式判斷為純函式,#234);`<id>+<帳號>` 的 ID 須是該帳號的 GitHub ID(只有 commit_email_lookup_id 呼叫 gh,查詢失敗即擋,#515)(commit_email_evaluate / commit_email_range)
 │   ├── config_backup.sh 驗收設定檔備份與還原
 │   ├── distrobox_manager.sh 容器管理器解析
 │   ├── guard.sh         失敗封閉的狀態原語，區分不存在與無法判定，避免失敗被當作通過
+│   ├── head_sha.sh      驗收紀錄的 commit：取完整 head SHA 與確認工作樹乾淨，失敗封閉(#1096)
 │   ├── realbox_interrupt.sh 實機驗收中斷清理
+│   ├── realbox_record.sh 實機項目（5.1/5.3/5.4）在測試機寫出的自包含紀錄檔：寫入、校驗碼檢查，以及開發機發佈用的發出並依留言 id 讀回 helper(#1102)
 │   ├── verify_run.sh    驗收程序執行與訊號處理
+│   ├── git_common_dir.sh linked worktree 的 Git common dir 唯讀掛載參數(test.sh 與 verify-all.sh 共用,#1097)
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)
 ├── box/                 distrobox 盒子清單
 │   └── dev.ini          共用 dev 盒清單(distrobox-assemble 格式;M2 最小工具集)
@@ -32,6 +35,7 @@ worktool/
 │   │   ├── test.sh              測試執行器:host 端旗標 --lint/--unit/.../--system-real
 │   │   │                        (無旗標 = 全部依序跑);容器內以 --ci-* 跑真正的 gate
 │   │   ├── selfcheck.sh         一鍵自檢(使用者 clone 後執行;dry-run 契約 + 無效清單拒絕)
+│   │   ├── verify-all.sh        CI 與本機共用的 verify-all 容器入口(just test verify-all,#1097)
 │   │   └── system-real-entry.sh DinD runner 入口:起巢狀 dockerd、等就緒、跑 real-engine 組、清理
 │   ├── verify/          驗收指令與共用 helper(just verify ...)
 │   │   ├── justfile.verify 驗收命令轉發
@@ -41,7 +45,8 @@ worktool/
 │   │   ├── setup.sh     設定驗證
 │   │   ├── diagram.sh   圖面驗證
 │   │   ├── evidence.sh  外部證據驗證
-│   │   ├── realbox.sh   實機驗收
+│   │   ├── realbox.sh   實機驗收（測試機，不需要 gh，只寫紀錄檔）
+│   │   ├── publish.sh   開發機把實機紀錄檔發到 #22 並逐位元組讀回驗證(#1102)
 │   │   └── config_backup_paths.sh 備份路徑 helper
 │   └── box/             dev 盒生命週期(just box ...)
 │       ├── justfile.box         `box` 命名空間:薄轉發到 assemble.sh / bench.sh / setup.sh / status.sh / enter.sh
@@ -68,7 +73,7 @@ worktool/
 │   │   ├── approval_spec.bats    lib/approval.sh:未貼標籤、有標籤無核准、非 OWNER、agent 標記開頭、正確核准(#187)
 │   │   ├── attribution_spec.bats  lib/attribution.sh:三種署名行在任何位置、大小寫都抓到並原樣列出,只提到 claude 的一般文字不算(#270)
 │   │   ├── commit_attribution_spec.bats  lib/commit_attribution.sh:三種署名、正常訊息、merge commit、範圍外舊 commit 與 PR 說明(#271)
-│   │   ├── commit_email_spec.bats  lib/commit_email.sh:noreply 通過、一般 email 失敗、noreply@github.com committer 不豁免 author、偽造日期／web-flow committer 不能繞過、範圍輸入狀態矩陣(事件用到的欄位缺值即擋、另一事件的欄位忽略)與實際檢查的 commit 集合、git log 往返(#234)
+│   │   ├── commit_email_spec.bats  lib/commit_email.sh:noreply 通過、一般 email 失敗、noreply@github.com committer 不豁免 author、偽造日期／web-flow committer 不能繞過、範圍輸入狀態矩陣(事件用到的欄位缺值即擋、另一事件的欄位忽略)與實際檢查的 commit 集合、git log 往返(#234);以 stub 的 gh 測 noreply ID 核對:一致通過、不一致失敗並列出兩個 ID、查詢失敗或回傳非數字判失敗、格式錯誤不查詢即擋、同一 login 一輪只查一次、noreply@github.com committer 與舊式無 ID 地址不查詢(#515)
 │   │   ├── milestone_gate_yml_spec.bats  milestone-gate.yml 的觸發事件、權限、只跑 main 的可信 checkout、status context 名稱、job 不與 context 同名(文字層級)
 │   │   ├── adr_spec.bats         所有 invariant ADR 的資料驅動格式守門:四節非空、引用 spec 存在、待補揭露
 │   │   ├── adr/                  各 ADR 特有的語意斷言(依 ADR 編號分檔:0004、0005、0006、0007、0008、0009、0010、0011、0012、0013)
@@ -137,7 +142,8 @@ worktool/
 │   │   │                enforce_codex_round_cap、enforce_codex_via_workflow(主 session 派工限制與 agent_id 子代理例外,#366)、
 │   │   │                enforce_scope_on_guard_issues、enforce_issue_milestone、enforce_no_attribution、
 │   │   │                enforce_shellcheck_disable_approval、
-│   │   │                enforce_cpu_capacity(Workflow 或背景 Agent 啟動前檢查 CPU 壓力與測試容器數,#244)、
+│   │   │                enforce_cpu_capacity(Workflow 或背景 Agent 啟動前檢查 CPU 壓力與測試容器數,#244;
+│   │   │                容器上限依 nproc 與 MemTotal 推算、下限 2,可用 CPU_GATE_CONTAINERS_LIMIT 覆寫,#1100)、
 │   │   │                enforce_tdd_commit(git commit 前依暫存區檢查 TDD 的測試與垂直切片,#268)、
 │   │   │                worktree_create、remind_workflow_tdd、remind_no_emoji、enforce_reply_language(Claude Stop 回覆語言,#281)、
 │   │   │                codex_apply_patch(Codex 編輯轉接層,#282))
@@ -351,6 +357,7 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（headless 無 gh 憑證啟動；`--` 後原樣轉發） |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
+| `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just verify all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
 | `just test build [args]` | `./script/test/test.sh --build [args]` |
 | `just test lint [args]` | `./script/test/test.sh --lint [args]` |
 | `just test script-layout [args]` | `./script/test/check-script-layout.sh [args]`（檢查腳本版面） |
@@ -373,6 +380,7 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just verify gate [args]` | `./script/verify/gate.sh [args]`（檢查自動 gate 與 TDD 證據） |
 | `just verify evidence [args]` | `./script/verify/evidence.sh [args]`（查驗 M3 外部 CI 與流程證據） |
 | `just verify realbox [args]` | `./script/verify/realbox.sh [args]`（實機驗收；執行需 `--allow-real-box`） |
+| `just verify publish [args] <紀錄檔>` | `./script/verify/publish.sh [args] <紀錄檔>`（開發機發佈實機紀錄到 #22 並逐位元組讀回驗證；測試機不需要 gh） |
 | `just box` | 列出 box 的動詞(`just --justfile script/box/justfile.box --list`) |
 | `just box assemble [args]` | `./script/box/assemble.sh [args]`(`--dry-run`、`--file <清單>`、`--home <路徑>`、`--help`) |
 | `just box bench [args]` | `./script/box/bench.sh [args]`（效能量測） |
@@ -538,7 +546,8 @@ exit 2 拒絕。設定 `WORKTOOL_TEST_REPORT_DIR`(checkout 內的相對路徑,�
 映像的 matrix)、unit tier 的分片 job(`test-unit I/N (<runner>)`)與其聯集 verdict
 `test-unit-verdict`,以及獨立的 `test-system-real` job(自建 DinD runner 映像、
 `docker run --rm --privileged`,上限 40 分鐘)。貼有 `milestone-gate` 標籤的 PR
-另跑 `verify-all` job(上限 180 分鐘),以 `just verify all` 執行非實機驗收,
+另跑 `verify-all` job(上限 180 分鐘),以 `just test verify-all` 在驗收容器內執行 `just verify all`
+(本機從一般 clone 或 linked worktree 都用同一入口,#1097),執行非實機驗收,
 不傳 `--allow-real-box`,第 5 節留給實機驗收。CI 的 2.1／2.3 等待並判讀同一次
 run、同一 PR head SHA 的必要 gate job；2.3 另檢查 integration 與 system-real 日誌。
 `test-system-real` 前置 job 以 `--privileged` 實跑；CI 模式的 `verify-all` 對 2.1／2.3 只判讀
@@ -608,7 +617,7 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   另核對 run headSha;dispatch 的 headSha 是 workflow ref,目標以 checkout 證據核對。
   最新 run 即使 workflow success,若測試 skipped、缺漏、重複或無 checkout 證據仍是非綠燈;
   不回退較舊綠燈,`--dispatch` 可重跑。run/job 查詢失敗不綠燈也不自動 dispatch。
-  修復前缺 checkout 證據的舊 run 需重跑。此 monitor 需要 `gh` 與 `jq`。
+  修復前缺 checkout 證據的舊 run 需重跑。此 monitor 在 host 只需 `gh` 與 `git`,判斷交給 gh 內建的 jq(#1104)。
 
 ### unit 分片與聯集 verdict(#831,ADR-0016)
 
@@ -669,9 +678,17 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   `@users.noreply.github.com` 結尾;committer email 也必須是 noreply,或正好是
   `noreply@github.com`(GitHub 自己的 committer:合併按鈕、網頁編輯)。這個
   committer 例外不洩漏個資,但本機一樣設得出來,所以絕不豁免 author。
+  `<id>+<帳號>@users.noreply.github.com` 形式的 author 與 committer email,`<id>` 必須是
+  `<帳號>` 這個 GitHub 帳號的數字 ID(以 GitHub API `users/<帳號>` 查詢,同一輪同一個帳號只查
+  一次,#515)。查詢失敗(gh 錯誤、帳號不存在、rate limit、回傳空值或非數字)一律判失敗
+  (fail closed);local part 含 `+` 卻不是「數字 `+` 帳號」(帳號只允許英數與 `-`)也判失敗,
+  且不查詢。舊式沒有 ID 的 `<帳號>@users.noreply.github.com` 依原規則處理、不查詢。
+  已知限制:只能證明 ID 與帳號一致,不能證明 commit 真的是那個人寫的;帳號改名後,舊 commit
+  的帳號可能對不上,舊歷史一樣靠檢查範圍排除。
   **不以任何日期豁免**:commit 日期由提交者自訂(`GIT_COMMITTER_DATE`),以日期
   放行等於留後門;規則之前的歷史靠檢查範圍排除(main 歷史不改寫、不 force push)。
-- **機制**:`ci.yml` 的 `commit-email` job(單一 `ubuntu-latest`,不需 token,
+- **機制**:`ci.yml` 的 `commit-email` job(單一 `ubuntu-latest`,`permissions` 只有
+  `contents: read`,檢查步驟以 `GH_TOKEN: ${{ github.token }}` 查 noreply ID,
   `fetch-depth: 0`、`persist-credentials: false`)以 `commit_email_range` 取範圍
   (PR:base..head;push:before..after;只有 `before` 為 40 個 0 才算新 ref,查 `after`
   可達、但不在預設分支上的每一個 commit,不只最頂端那個)。只驗證該事件用到的輸入:
@@ -680,10 +697,11 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   hex(GitHub repo 為 SHA-1);預設分支 ref 以 `git check-ref-format` 驗證。用到的輸入缺值、
   空值或格式不對一律失敗,不退回任何預設範圍;通過後
   再用 `git log` 取出 `<sha>\t<author>\t<email>\t<committer>\t<email>`
-  紀錄交給 `lib/commit_email.sh` 的 `commit_email_evaluate`,在 stderr 列出每個違規 commit 與
-  修正指令後失敗。`ci-passed` 要求它 `success`。`test/unit/commit_email_spec.bats`
+  紀錄交給 `lib/commit_email.sh` 的 `commit_email_evaluate`,在 stderr 列出每個違規 commit
+  (ID 不一致時寫出 email 的 ID、帳號真正的 ID 與該用的地址)與修正指令後失敗。`ci-passed` 要求它 `success`。`test/unit/commit_email_spec.bats`
   測判斷規則,`test/unit/ci_yml_spec.bats` 釘住 job 接線。
-- **修正**:`git config user.email "<id>+<帳號>@users.noreply.github.com"` 後,
+- **修正**:`git config user.email "<id>+<帳號>@users.noreply.github.com"`(`<id>` 用帳號真正的
+  GitHub ID)後,
   `git rebase -r --exec 'git commit --amend --no-edit --reset-author' origin/main`
   改寫 PR 分支,再 `git push --force-with-lease`。
 

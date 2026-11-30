@@ -79,8 +79,11 @@ const checkSources = (v) => {
 }
 const QUESTION = checkQuestion(A.question)
 const REPO = A.repo
-const REPO_DIR = A.repoDir
-const WORKTREE_ROOT = `${REPO_DIR}/../worktree`
+// Pure string normalization of an absolute path (a workflow has no fs/path):
+// drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
+const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
+const REPO_DIR = normPath(A.repoDir)
+const WORKTREE_ROOT = normPath(`${REPO_DIR}/../worktree`)
 const SOURCES = checkSources(A.sources)
 const CONTEXT = checkContext(A.context)
 const RUN_ID = `research #${A.issue}`
@@ -241,8 +244,8 @@ const SPLIT_JS = String.raw`const fs=require("fs"),[out,run,limit,...files]=proc
 
 const RECORD_SPLIT = (claudeText) => {
   const tick = String.fromCharCode(96)
-  const build = `${CD} && rm -f body.md body-*.md body-count existing.json conclusion.md claims.md codex-clean.md agy-clean.md conclusion-raw.md claims-raw.md && [ -s claude.md ] && [ -s agy.md ] && [ -s codex.md ] && awk 'BEGIN{s=0} /^===CLAIMS-${RUN}===$/{s=1;next} {print > (s ? "claims-raw.md" : "conclusion-raw.md")}' claude.md && [ -s conclusion-raw.md ] && [ -s claims-raw.md ] && [ -s agy-models.txt ] && printf '\\nagy 實際使用模型:\\n' >> conclusion-raw.md && cat agy-models.txt >> conclusion-raw.md && ${SCRUB} < conclusion-raw.md > conclusion.md && ${SCRUB} < claims-raw.md > claims.md && ${SCRUB} < codex.md > codex-clean.md && ${SCRUB} < agy.md > agy-clean.md && [ -s conclusion.md ] && [ -s claims.md ] && [ -s codex-clean.md ] && [ -s agy-clean.md ] && [ "$(wc -l < conclusion-raw.md)" -eq "$(wc -l < conclusion.md)" ] && [ "$(wc -l < claims-raw.md)" -eq "$(wc -l < claims.md)" ] && [ "$(wc -l < codex.md)" -eq "$(wc -l < codex-clean.md)" ] && [ "$(wc -l < agy.md)" -eq "$(wc -l < agy-clean.md)" ] && node -e ${sq(SPLIT_JS)} ${sq(SCRATCH)} ${sq(RUN)} ${COMMENT_LIMIT} conclusion.md claims.md codex-clean.md agy-clean.md && [ -s body-count ]`
-  const post = `${CD} && gh issue view ${A.issue} --repo ${sq(REPO)} --json comments > existing.json && count=$(cat body-count) && i=1 && url= && while [ "$i" -le "$count" ]; do body="body-$i.md"; marker=$(grep -m1 '<!-- research-verify:' "$body"); old=$(jq -r --arg marker "$marker" '.comments[] | select(.body | contains($marker)) | .url' existing.json | tail -n 1); if [ -n "$old" ]; then url=$old; else url=$(gh issue comment ${A.issue} --repo ${sq(REPO)} --body-file "$body") || exit $?; fi; i=$((i + 1)); done; printf '%s\\n' "$url"`
+  const build = `${CD} && rm -f body.md body-*.md body-count existing.tsv conclusion.md claims.md codex-clean.md agy-clean.md conclusion-raw.md claims-raw.md && [ -s claude.md ] && [ -s agy.md ] && [ -s codex.md ] && awk 'BEGIN{s=0} /^===CLAIMS-${RUN}===$/{s=1;next} {print > (s ? "claims-raw.md" : "conclusion-raw.md")}' claude.md && [ -s conclusion-raw.md ] && [ -s claims-raw.md ] && [ -s agy-models.txt ] && printf '\\nagy 實際使用模型:\\n' >> conclusion-raw.md && cat agy-models.txt >> conclusion-raw.md && ${SCRUB} < conclusion-raw.md > conclusion.md && ${SCRUB} < claims-raw.md > claims.md && ${SCRUB} < codex.md > codex-clean.md && ${SCRUB} < agy.md > agy-clean.md && [ -s conclusion.md ] && [ -s claims.md ] && [ -s codex-clean.md ] && [ -s agy-clean.md ] && [ "$(wc -l < conclusion-raw.md)" -eq "$(wc -l < conclusion.md)" ] && [ "$(wc -l < claims-raw.md)" -eq "$(wc -l < claims.md)" ] && [ "$(wc -l < codex.md)" -eq "$(wc -l < codex-clean.md)" ] && [ "$(wc -l < agy.md)" -eq "$(wc -l < agy-clean.md)" ] && node -e ${sq(SPLIT_JS)} ${sq(SCRATCH)} ${sq(RUN)} ${COMMENT_LIMIT} conclusion.md claims.md codex-clean.md agy-clean.md && [ -s body-count ]`
+  const post = `${CD} && gh issue view ${A.issue} --repo ${sq(REPO)} --json comments --jq '.comments[] | .url as $u | .body | split("\\n")[] | select(contains("<!-- research-verify:")) | $u + "\\t" + .' > existing.tsv && count=$(cat body-count) && i=1 && url= && while [ "$i" -le "$count" ]; do body="body-$i.md"; marker=$(grep -m1 '<!-- research-verify:' "$body"); old=$(grep -F -- "$marker" existing.tsv | tail -n 1 | cut -f1); if [ -n "$old" ]; then url=$old; else url=$(gh issue comment ${A.issue} --repo ${sq(REPO)} --body-file "$body") || exit $?; fi; i=$((i + 1)); done; printf '%s\\n' "$url"`
   return `Post the research result for issue #${A.issue} as bounded comments. Never write a "[codex]" line yourself: codex.md is copied by the shell, not retyped.
 1. Write the text between the markers, byte for byte, ${TO('claude.md')}.
 2. Build the bodies in the foreground: ${tick}${build}${tick}. The filters rewrite local absolute paths; a paragraph that cannot fit is truncated with a note.

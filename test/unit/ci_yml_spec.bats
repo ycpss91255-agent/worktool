@@ -37,6 +37,8 @@
 #     (event data plus the default branch ref; one revision per line, each
 #     a separate git log argument), feeds `git log` records to
 #     commit_email_evaluate, and ci-passed requires it like every other job.
+#     Its check step gets the job token (contents: read) for the noreply ID
+#     lookup (#515); the checkout persists no credentials.
 #   - commit-attribution uses the same event range, checks commit messages
 #     and pull request bodies through lib/commit_attribution.sh, and joins
 #     ci-passed.
@@ -795,6 +797,16 @@ _leg_names() {
     assert_line "          DEFAULT_REF: refs/remotes/origin/\${{ github.event.repository.default_branch }}"
 }
 
+@test "commit-email gives the check a read-only token for the noreply ID lookup (#515)" {
+    run _job_block commit-email
+    assert_success
+    assert_line '    permissions:'
+    assert_line '      contents: read'
+    assert_line "          GH_TOKEN: \${{ github.token }}"
+    assert_line '          persist-credentials: false'
+    refute_output --partial 'write'
+}
+
 # --- commit-attribution: commit messages and PR body (#271) -----------------
 
 @test "commit-attribution checks full history without persisted credentials" {
@@ -864,7 +876,10 @@ _leg_names() {
     assert_line "          WORKTOOL_VERIFY_GATE_RUN: \${{ github.run_id }}"
     assert_line "          WORKTOOL_VERIFY_GATE_SHA: \${{ github.event.pull_request.head.sha }}"
     assert_line "          WORKTOOL_VERIFY_GATE_REPO: \${{ github.repository }}"
-    assert_line --regexp '^          docker run --rm .*-e WORKTOOL_VERIFY_GATE_RUN -e WORKTOOL_VERIFY_GATE_SHA -e WORKTOOL_VERIFY_GATE_REPO '
+    # The container command is the repo entry local runs use too (#1097);
+    # verify_all_entry_spec.bats locks what it forwards.
+    assert_line '        run: just test verify-all'
+    refute_output --partial 'docker run'
 }
 
 # Execute the checked-in aggregator shell with resolved Actions inputs.

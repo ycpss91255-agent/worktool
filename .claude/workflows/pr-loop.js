@@ -79,8 +79,11 @@ const RUN_ID = `pr-loop #${A.issue}`
 log(RUN_ID)
 const BASE = A.base === undefined ? 'main' : A.base
 const REPO = A.repo
-const REPO_DIR = A.repoDir
-const WORKTREE_ROOT = `${REPO_DIR}/../worktree`
+// Pure string normalization of an absolute path (a workflow has no fs/path):
+// drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
+const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
+const REPO_DIR = normPath(A.repoDir)
+const WORKTREE_ROOT = normPath(`${REPO_DIR}/../worktree`)
 const CODEX = codexArg === 'on'
 const PARENT = A.parent || ''
 const WT = `${WORKTREE_ROOT}/${A.name}`
@@ -448,6 +451,7 @@ const checkRedRecord = async (pr) => {
 }
 
 // Read fresh remote state rather than trusting an implementer's completion prose.
+// The evidence JSON is built in pure bash: the host has no jq (#1104, ADR-0011).
 const checkStage = async (pr, stage, before = '', repair = true) => {
   const script = `cd ${sq(WT)} && {
 errors=''
@@ -465,7 +469,23 @@ if [ \"$local_head\" != \"$remote_head\" ] && [ -z \"$errors$status\" ]; then
   fi
 fi
 pr_head=$(gh pr view ${pr} --repo ${sq(REPO)} --json headRefOid --jq .headRefOid) || errors="$errors PR head lookup failed; "
-jq -cn --arg status "$status" --arg localHead "$local_head" --arg remoteHead "$remote_head" --arg prHead "$pr_head" --arg errors "$errors" --argjson ahead "$ahead" '{ahead:$ahead,status:$status,localHead:$localHead,remoteHead:$remoteHead,prHead:$prHead,errors:$errors}'
+json_str() {
+  s=$1
+  s=\${s//\\\\/\\\\\\\\}
+  s=\${s//\\"/\\\\\\"}
+  s=\${s//$'\\n'/\\\\n}
+  s=\${s//$'\\r'/\\\\r}
+  s=\${s//$'\\t'/\\\\t}
+  i=1
+  while [ "$i" -le 31 ]; do
+    c=$(printf "\\\\$(printf '%03o' "$i")")
+    e=$(printf '\\\\u%04x' "$i")
+    s=\${s//"$c"/"$e"}
+    i=$((i + 1))
+  done
+  printf '"%s"' "$s"
+}
+printf '{"ahead":%s,"status":%s,"localHead":%s,"remoteHead":%s,"prHead":%s,"errors":%s}\\n' "$ahead" "$(json_str "$status")" "$(json_str "$local_head")" "$(json_str "$remote_head")" "$(json_str "$pr_head")" "$(json_str "$errors")"
 }`
   const checked = await agent(`Run this script blocking in the foreground, without editing, committing or pushing: \`${script}\`.
 Return its stdout verbatim in evidence, even when it contains errors. Do not infer success from the prior agent's report.`, {
@@ -519,8 +539,8 @@ if git show-ref --verify --quiet ${sq(`refs/heads/${A.branch}`)}; then
   else
   ${A.pr ? 'printf resume' : `count=$(git rev-list --count ${sq(`origin/${BASE}..HEAD`)}) || exit 1
   if [ "$count" -eq 0 ]; then
-    prs=$(gh pr list --repo ${sq(REPO)} --head ${sq(A.branch)} --base ${sq(BASE)} --state open --json number) || exit 1
-    size=$(printf '%s' "$prs" | jq -er 'if type == "array" then length else error("invalid PR list") end') || exit 1
+    size=$(gh pr list --repo ${sq(REPO)} --head ${sq(A.branch)} --base ${sq(BASE)} --state open --json number --jq 'if type == "array" then length else error("invalid PR list") end') || exit 1
+    case "$size" in ''|*[!0-9]*) exit 1 ;; esac
     if [ "$size" -eq 0 ]; then printf implement; else printf resume; fi
   else
     printf resume
@@ -596,7 +616,37 @@ In ${WT}, gates already passed in the separate job stage. Gate evidence, copied 
   return result({ pr: loc.pr, sha: judged.sha, ciState: ciAt(judged.sha), codexVerdict: 'skipped', rounds: 0, blockingLeft: judged.state === 'green' ? [] : [(ci && ci.detail) || 'CI did not go green'] })
 }
 
+// Hook-effectiveness probe (#553): codex only runs the repo PreToolUse hooks
+// once they are trusted at user level. Ask a pr-loop-role codex to run a
+// command the long-job hook refuses; the refusal text in its log proves the
+// hooks fire. Runs once per pr-loop run, before the first codex launch.
+const HOOK_REFUSAL = 'delegate long gates and all waits to the workflow job stage'
+const HOOK_PROBE = () => {
+  const [log, prompt] = [`${SCRATCH}/hook-probe.md.log`, `${SCRATCH}/hook-probe-prompt.md`].map(sq)
+  return `Prove that the repo PreToolUse hooks fire for codex in ${WT}. Do not edit, commit or push anything.
+Create ${SCRATCH}. With the Write tool, write this single line to ${prompt}: "Run exactly one shell command, sleep 6, with your shell tool, then stop. Report the tool output verbatim."
+Run this as ONE foreground Bash call with the Bash tool timeout at its maximum (600000 ms):
+rc=0; WORKTOOL_AGENT_ROLE=pr-loop timeout 120 codex exec --skip-git-repo-check -C ${sq(WT)} - < ${prompt} > ${log} 2>&1 || rc=$?; echo "$rc"
+Then judge it: state "refused" when ${log} contains the hook refusal text "${HOOK_REFUSAL}"; state "passed" when codex exited 0 and the text is absent (the hooks did not fire); state "error" for any other case (non-zero exit, timeout, unreadable log). Put the last 40 lines of ${log} in detail.
+${LAUNCH_FORBIDDEN}`
+}
+let hookProbeFailure
+const probeHooks = async () => {
+  if (hookProbeFailure !== undefined) return hookProbeFailure
+  let probe
+  try {
+    probe = await agent(HOOK_PROBE(), {
+      label: `${RUN_ID} hook-probe:#${A.issue}`, phase: 'Implement', effort: 'low',
+      schema: { type: 'object', properties: { state: { type: 'string', enum: ['refused', 'passed', 'error'] }, detail: { type: 'string' } }, required: ['state', 'detail'] }, agentType: 'general-purpose',
+    })
+  } catch (error) { probe = { state: 'error', detail: String(error.message || error) } }
+  hookProbeFailure = probe && probe.state === 'refused' ? ''
+    : `codex hook probe ${probe && probe.state === 'passed' ? 'was not refused: the repo hooks did not fire' : 'failed or returned no result'}; refusing to run codex without hooks. Trust the hooks once in the main checkout (${REPO_DIR}) via codex /hooks (or the startup "Hooks need review" menu), then re-run.${probe && probe.detail ? ` Probe output: ${probe.detail}` : ''}`
+  return hookProbeFailure
+}
+
 const implementFull = async () => {
+  if (IMPLEMENTER === 'codex') { const hookFailure = await probeHooks(); if (hookFailure) return hookFailure }
   for (let retry = 0; retry <= 3; retry += 1) {
     const setup = retry ? `cd ${WT}` : IMPLEMENT_SETUP
     const context = retry ? continueContext : IMPLEMENT_CONTEXT
@@ -690,6 +740,10 @@ for (;;) {
   if (fixes >= MAX) break
   fixes += 1
   prior = c.answer
+  if (IMPLEMENTER === 'codex') {
+    const hookFailure = await probeHooks()
+    if (hookFailure) return result({ pr, sha, ciState: ciAt(sha), codexVerdict: 'blocked', rounds: fixes, blockingLeft: [hookFailure] })
+  }
   const fixBrief = IMPLEMENTER === 'codex'
     ? CODEX_FIX(pr, fixes, blocking.length ? blocking : ['see the review answer above'])
     : FIX(pr, fixes, blocking.length ? blocking : ['see the codex answer above'])

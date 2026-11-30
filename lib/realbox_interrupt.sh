@@ -5,6 +5,9 @@ _54_PID=""
 _54_REAP_RESULT=""
 _54_POLL_FD=""
 _54_KEEP_EVIDENCE=0
+_54_HEAD=""
+_54_RECORD_OK=1
+_54_PAYLOAD=""
 
 _54_cleanup() {
     local rc=0 failed=0
@@ -92,11 +95,6 @@ _54_stop_session() {
     return "${rc}"
 }
 
-_54_comments() {
-    guard_timed "${TIMEOUT_SHORT}" gh issue view "${ISSUE}" --repo "${REPO}" \
-        --json comments --jq '[.comments[].id] | sort' >"$1"
-}
-
 # A private FIFO provides a bounded observation wait without loading the CPU
 # (bench itself waits for a quiet host). Only observed events select a signal.
 _54_poll() {
@@ -137,7 +135,7 @@ _54_assert() {
         grep -qFx "${check}" "${capture}" || return 1
     done
     # Do not accept a success line followed by a failed cleanup report.
-    grep -qE '^cleanup-rc=[1-9]|^posted=' "${capture}" || negative_rc=$?
+    grep -qE '^cleanup-rc=[1-9]|^record=' "${capture}" || negative_rc=$?
     [[ "${negative_rc}" -eq 1 ]] || return 1
     guard_box_exists "${BOX}" "${TIMEOUT_SHORT}" || gone=$?
     [[ "${gone}" -eq 1 ]] || return 1
@@ -145,8 +143,12 @@ _54_assert() {
     for check in "${homes[@]}"; do
         [[ ! -e "${check}" && ! -L "${check}" ]] || return 1
     done
-    _54_comments "${dir}/comments-after" || return 1
-    cmp -s "${dir}/comments-before" "${dir}/comments-after"
+    # The interrupted 5.1 must not have written a complete record file: a
+    # record is only written after a finished, cleaned-up run, so a matrix
+    # cell that left one means 5.1 got past the point the signal should have
+    # stopped it (#1102; this replaces the old GitHub comment-set check).
+    local -a _records=("${dir}/records"/*.record)
+    [[ ! -e "${_records[0]}" && ! -L "${_records[0]}" ]]
 }
 
 _54_wait() {
@@ -161,18 +163,23 @@ _54_wait() {
     done
 }
 
+# Print one cell result line and keep it verbatim for the matrix record.
+_54_report() {
+    printf '%s\n' "$1"
+    printf '%s\n' "$1" >>"${_54_W}/record.txt" || _54_RECORD_OK=0
+}
+
 _54_failure_report() {
     local phase="$1" signal="$2" rc="$3" dir="$4" line cleanup=missing
     while IFS= read -r line; do
         case "${line}" in cleanup-rc=*) cleanup="${line#cleanup-rc=}" ;; esac
     done <"${dir}/capture"
     cat "${dir}/capture" >&2
-    printf 'interrupt %s %s: FAIL (rc=%s; cleanup-rc=%s; evidence=%s)\n' \
-        "${phase}" "${signal}" "${rc}" "${cleanup}" "${dir}"
+    _54_report "interrupt ${phase} ${signal}: FAIL (rc=${rc}; cleanup-rc=${cleanup}; evidence=${dir})"
 }
 
 _54_prestart_failure() {
-    printf 'interrupt %s %s: FAIL (%s)\n' "$1" "$2" "$3"
+    _54_report "interrupt $1 $2: FAIL ($3)"
     return 1
 }
 
@@ -184,10 +191,6 @@ _54_prepare() {
     }
     _refuse_preexisting_box 'Interrupt matrix will not touch an existing box.' || {
         _54_prestart_failure "${phase}" "${signal}" 'preexisting box refused or box query failed'
-        return 1
-    }
-    _54_comments "${dir}/comments-before" || {
-        _54_prestart_failure "${phase}" "${signal}" 'cannot snapshot issue comments'
         return 1
     }
     # Prepare evidence before forking so the observer always has a capture.
@@ -277,8 +280,7 @@ _54_signal() {
             guard_fail "interrupt ${phase} ${signal}: phase crossed or became unreadable at signal delivery; retry the cell"
         fi
     fi
-    printf 'interrupt %s %s: signal-phase=%s signal-after-ms=%s\n' \
-        "${phase}" "${signal}" "${observed}" "$((signalled - started))"
+    _54_report "interrupt ${phase} ${signal}: signal-phase=${observed} signal-after-ms=$((signalled - started))"
     [[ "${observed}" == "${phase}" ]]
 }
 
@@ -306,12 +308,10 @@ _54_finish_cell() {
     _54_PID=""
     if [[ "${inconclusive}" -eq 1 ]]; then
         cat "${dir}/capture" >&2
-        printf 'interrupt %s %s: INCONCLUSIVE (rc=3; cleanup-rc=0; host too busy, re-run when idle)\n' \
-            "${phase}" "${signal}"
+        _54_report "interrupt ${phase} ${signal}: INCONCLUSIVE (rc=3; cleanup-rc=0; host too busy, re-run when idle)"
         return 3
     fi
-    printf 'interrupt %s %s: rc=%s cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS\n' \
-        "${phase}" "${signal}" "${child_rc}"
+    _54_report "interrupt ${phase} ${signal}: rc=${child_rc} cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS"
 }
 
 _54_cell() {
@@ -319,14 +319,12 @@ _54_cell() {
     dir="${_54_W}/${phase}-${signal}"
     capture="${dir}/capture"
     _54_prepare "${phase}" "${signal}" "${dir}" || return 1
-    local -a comment_args=()
-    [[ -z "${COMMENT_TAG}" ]] || comment_args=(--comment-tag "${COMMENT_TAG}")
     local started
     started="$(_54_now_ms)"
     _54_REAP_RESULT=""
     TMPDIR="${dir}" setsid env --default-signal=INT,TERM,HUP \
-        bash "${SCRIPT_DIR}/realbox.sh" --allow-real-box --repo "${REPO}" \
-        --issue "${ISSUE}" --box "${BOX}" "${comment_args[@]}" 5.1 >>"${capture}" 2>&1 &
+        bash "${SCRIPT_DIR}/realbox.sh" --allow-real-box --box "${BOX}" \
+        --record-dir "${dir}/records" 5.1 >>"${capture}" 2>&1 &
     _54_PID=$!
     if _54_event "${phase}" "${capture}"; then
         _54_signal "${phase}" "${signal}" "${capture}" "${started}" || rc=1
@@ -346,14 +344,37 @@ _54_cell() {
 # failed cell (issue #782).
 _54_require_tools() {
     _51_require_tools || return $?
-    guard_require setsid env bash distrobox just gh grep cmp mktemp mkdir rm mkfifo
+    guard_require setsid env bash distrobox just git grep cmp mktemp mkdir rm mkfifo
+}
+
+# Persist this run's matrix as one record file (#1095, #1102), so the cells
+# outlive the deleted evidence directory. Nothing is posted from this machine:
+# the record is published from the development machine with
+# `just verify publish <record>`.
+# Read the cell lines before the cleanup removes the evidence directory.
+_54_keep_record() {
+    [[ "${_54_RECORD_OK}" -eq 1 ]] || return 0
+    _54_PAYLOAD="$(cat -- "${_54_W}/record.txt")" || _54_RECORD_OK=0
+}
+
+_54_record() {
+    local stamp out
+    [[ "${_54_RECORD_OK}" -eq 1 ]] || { guard_fail 'a cell line is missing from the matrix record'; return 1; }
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)" || { guard_fail 'date failed'; return 1; }
+    out="$(_record_emit 5.4 'M3 5.4 interrupt matrix' "m3-54-${stamp}-$$" "${_54_HEAD}" "${_54_PAYLOAD}")" || return 1
+    printf 'interrupt-matrix-record: %s\n' "${out}"
 }
 
 item_54() {
     _54_KEEP_EVIDENCE=0
+    _54_RECORD_OK=1
+    _54_PAYLOAD=""
     _54_require_tools || return $?
+    _54_HEAD="$(head_sha "${REPO_ROOT}")" \
+        || { guard_fail "cannot read the full HEAD SHA of ${REPO_ROOT}"; return 1; }
     _54_W="$(mktemp -d "${TMPDIR:-/tmp}/wt-m3-54.XXXXXXXX")" || return 1
     _cleanup_push 54
+    : >"${_54_W}/record.txt" || return 1
     mkfifo "${_54_W}/poll" || return 1
     exec {_54_POLL_FD}<>"${_54_W}/poll"
     local phase signal expected rc=0 cell_rc
@@ -369,14 +390,22 @@ item_54() {
             esac
         done
     done
+    _54_keep_record
+    # Every finished matrix is recorded; a failed record never passes. A
+    # run that is not failed is recorded after its cleanup succeeded, so the
+    # record never claims a clean run that was not.
     if [[ "${rc}" -ne 1 ]]; then
         _cleanup_pop_run || return 1
+        _54_record || rc=1
         if [[ "${rc}" -eq 0 ]]; then
             printf 'interrupt-matrix: PASS (6/6)\n'
-        else
+        elif [[ "${rc}" -eq 3 ]]; then
             printf 'interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)\n'
+        else
+            printf 'interrupt-matrix: FAIL\n'
         fi
     else
+        _54_record || rc=1
         # EXIT cleanup retries surviving sessions and records failed recovery.
         # Keep failed evidence even when the retry stops all owned processes.
         _54_KEEP_EVIDENCE=1

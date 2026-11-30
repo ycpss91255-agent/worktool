@@ -12,7 +12,7 @@ _prepare_realbox_doc_stubs() {
     local bin="${BATS_TEST_TMPDIR}/bin" tool
     mkdir -p "${FAKE_STATE_DIR}" "${HOME}" "${TMPDIR}" "${bin}"
     touch "${FAKE_STATE_DIR}/boxes" "${FAKE_STATE_DIR}/calls.log" "${FAKE_STATE_DIR}/list-calls"
-    for tool in distrobox gh jq; do
+    for tool in distrobox git; do
         install -m 0755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${bin}/${tool}"
     done
     export DOC_REAL_JUST
@@ -79,7 +79,8 @@ STUB
 
 _normalize_realbox_doc_output() {
     sed -E 's/m3-51-[0-9]{8}T[0-9]{6}Z-[0-9]+/<run>/g;
-        s/comment=[0-9]+/comment=<id>/g;
+        s/head=[0-9a-f]{40}$/head=<sha>/;
+        s/^record=[^ ]+ /record=<path> /;
         s/^(host-state baseline: present=)[0-9]+/\1<n>/;
         s/^(box-state before-cleanup: home=)[01]( tmux=)[01]$/\1<n>\2<n>/;
         s/(min=|median=|max=)[0-9]+([.][0-9]+)?/\1<n>/g;

@@ -82,6 +82,7 @@ justfile 只是薄轉發器,參數驗證與 `--help` 都在腳本(決策與完�
 | `just verify all` | 依序執行 ui、gate、setup、diagram、evidence；實機驗收須另行執行 |
 | `just verify <ui\|gate\|setup\|diagram\|evidence> [ITEM] [選項]` | 執行指定驗收群組；各群組的 `--list` 列出檢查，`--help` 說明選項 |
 | `just verify realbox [ITEM] [選項]` | 實機驗收；執行需明確指定 `--allow-real-box`，`--list` 列出檢查 |
+| `just verify publish [選項] <紀錄檔>` | 開發機把測試機 realbox 寫出的紀錄檔發到 #22 並依留言 id 讀回比對（需已登入的 gh） |
 | `just box` | 列出 box 的動詞(`assemble`、`bench`、`setup`、`status`、`enter`) |
 | `just box assemble [--dry-run] [--file <manifest>] [--home <路徑>]` | 從清單 assemble dev 盒;`--dry-run` 只印出 distrobox 指令、不執行;`--file` 預設 `box/dev.ini`(例:`just box assemble --dry-run --file box/other.ini`);`--home` 是盒子自己的 HOME,預設 `~/<盒名>-box`(dev 盒 = `~/dev-box`),distrobox 建立容器後不可改 |
 | `just box bench [--runs N] [--warmup N] [--max-ms N] [--max-wait N] [--json]` | 量測 enter、shell、inbox 的 min / median / max；完整選項見 `just box bench --help`；`--max-ms` 判定 shell median，主機忙碌時最多等待 `--max-wait` 秒（預設 60，`CI` 時 120），未判定回傳 3 |

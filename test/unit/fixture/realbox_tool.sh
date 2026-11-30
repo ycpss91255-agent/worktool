@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# test/unit/fixture/realbox_tool.sh - one fake for the four tools that
-# script/verify/realbox.sh drives: distrobox, just, gh and jq.
+# test/unit/fixture/realbox_tool.sh - one fake for the tools that
+# script/verify/realbox.sh drives: distrobox, just, gh, jq and git.
 #
-# test/unit/verify_realbox_spec.bats installs this file under all four names
+# test/unit/verify_realbox_spec.bats installs this file under these names
 # in a stub directory placed first on PATH; it dispatches on $0's basename.
 #
 # Dispatch and output mostly use bash builtins (no basename, grep, cp, ...)
@@ -29,6 +29,8 @@
 #   gh         FAKE_GH_COMMENT_RC / FAKE_GH_COMMENT_OUT / FAKE_GH_COMMENT_ID
 #              FAKE_GH_API_RC / FAKE_GH_API_OUT
 #   jq         FAKE_JQ_RC / FAKE_JQ_OUT
+#   git        FAKE_GIT_HEAD / FAKE_GIT_HEAD_RC for `rev-parse --verify HEAD`
+#              FAKE_GIT_STATUS_OUT / FAKE_GIT_STATUS_RC for `status --porcelain`
 #
 # Exit-code-contract fixture: `set -uo pipefail`, no `-e` (doc/adr/0007).
 
@@ -227,6 +229,10 @@ _fake_assemble_manifest() {
 # the box namespace).
 _fake_just() {
     local _verb="${2:-}" _rc _out
+    if [[ "${1:-}" == --version ]]; then
+        printf 'just fake\n'
+        return 0
+    fi
     case "${_verb}" in
         assemble)
             _fake_assemble_manifest || return 1
@@ -311,6 +317,33 @@ _fake_jq() {
     return "${FAKE_JQ_RC:-0}"
 }
 
+# --- git ---------------------------------------------------------------------
+# realbox.sh only asks for the checkout's HEAD, whether it is clean and its
+# version (for the record file); any
+# other call is refused so a new git use cannot pass by accident.
+_FAKE_GIT_SHA='0123456789abcdef0123456789abcdef01234567'
+
+_fake_git() {
+    case "$*" in
+        --version)
+            printf 'git version fake\n'
+            return 0
+            ;;
+        *' rev-parse --verify HEAD')
+            printf '%s\n' "${FAKE_GIT_HEAD-${_FAKE_GIT_SHA}}"
+            return "${FAKE_GIT_HEAD_RC:-0}"
+            ;;
+        *' status --porcelain')
+            [[ -z "${FAKE_GIT_STATUS_OUT:-}" ]] || printf '%s\n' "${FAKE_GIT_STATUS_OUT}"
+            return "${FAKE_GIT_STATUS_RC:-0}"
+            ;;
+        *)
+            printf 'realbox_tool.sh: unexpected git call: %s\n' "$*" >&2
+            return 2
+            ;;
+    esac
+}
+
 # --- dispatch ----------------------------------------------------------------
 case "${_ME}" in
     docker)
@@ -322,6 +355,10 @@ case "${_ME}" in
         case "$*" in
             'show-session graphical-test --property=LockedHint --value')
                 printf '%s\n' "${FAKE_LOCKED_HINT-no}"
+                exit "${FAKE_LOGINCTL_RC:-0}"
+                ;;
+            'show-session graphical-test --property=Active --property=State')
+                printf 'Active=%s\nState=%s\n' "${FAKE_SESSION_ACTIVE:-yes}" "${FAKE_SESSION_STATE:-active}"
                 exit "${FAKE_LOGINCTL_RC:-0}"
                 ;;
             'list-sessions --no-legend --no-pager')
@@ -341,6 +378,7 @@ case "${_ME}" in
     just) _fake_just "$@" ;;
     gh) _fake_gh "$@" ;;
     jq) _fake_jq "$@" ;;
+    git) _fake_git "$@" ;;
     *)
         printf 'realbox_tool.sh: installed under an unknown name: %s\n' "${_ME}" >&2
         exit 127
