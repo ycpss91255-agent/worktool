@@ -151,6 +151,41 @@ full 模式每輪獨立審查前，以 `gh pr view --json body,comments --jq ...
 理由必須非空，不能只在留言宣告豁免；審查方仍須核對理由是否符合 diff。
 此檢查確認紀錄存在，不驗證輸出真偽，也不取代審查方對 TDD 的判斷。
 
+## PR 說明的機械段落
+
+workflow 在推送後、等待 CI 前，以固定命令讀取
+`gh pr view --json body,headRefOid,baseRefOid`，fetch base 與 head 物件，
+用 `git log --reverse --format=%h %s <base>..<head>` 取得完整 commit 清單。
+固定 Node 程式產生 `<!-- pr-loop:auto:start -->` 與
+`<!-- pr-loop:auto:end -->` 之間的 head SHA、短 SHA 與 subject 清單，以及
+`CI: pending`／`green`／`red`。標記必須各自獨佔一行（接受 LF 或 CRLF）；人寫文字與 commit subject 內的行內範例不算標記。
+已有標記時只替換該段，標記外文字逐 byte 保留；
+沒有標記時在原文後加兩個換行與整段內容，不改動原文。
+只有單邊標記或順序錯誤時停止，避免覆蓋人寫文字。
+
+命令將結果寫入 worktree 的 `.agents/state/pr-loop-body.md`，
+先完成產檔，再用另一個 Bash 呼叫、以字面路徑的 `gh pr edit --body-file` 發布，
+讓 PreToolUse hook 檢查本次將發布的檔案；內容相同時不 edit。
+CI 內部修正並推送後也必須先執行同一固定命令，再等待 CI；
+機械段落不由 agent 撰寫。workflow 結束前再以最終 CI 結論更新；
+若成功結論造成 edit，會再等該版說明的 CI 並要求 head 相同。
+發布呼叫完成 hook 檢查後、edit 前記錄既有 CI run ID 與時間，
+排除產檔期間才出現的舊 run；最終等待只接受該時間起建立、
+不在既有清單、event 為 pull_request 且 head 相符的 `ci.yml` run，
+先以 `gh run watch --exit-status` 確認該 run 成功，再確認 PR checks。
+等待前後都用 `gh pr view --json headRefOid --jq .headRefOid` 讀取實際遠端 head；
+任一次讀取失敗或與預期 SHA 不同都阻擋，不採信 agent 自報的 SHA。
+最終 CI 固定命令仍透過既有 `just job start`／`wait` 收集結果，
+避免 CI 等待超過單次 Bash 呼叫時限。
+未觀察到新 run、查詢失敗或等待失敗都視為 red，不沿用同 SHA 的舊綠燈。
+最後一次 CI 失敗或 head 改變時回報阻擋，機械結論改為 red；
+機械更新失敗也阻擋，不宣告成功。
+
+實作、發布、CI 修正與 Fix prompt 禁止在人寫內容放 commit 清單、head SHA、
+推送狀態或「由 workflow 接手」等字句。PR 文字需要修正時使用
+`gh pr edit --body-file` 並保留機械段落，不得為此建立空的 metadata commit。
+審查仍把人寫內容與行為不符視為缺陷；機械段落由固定命令維護。
+
 ## 實作暫時性錯誤
 
 full 模式的 implement 階段會讀取實作方的結構化完成狀態與失敗原因；codex 非零退出時，原因包含退出碼、報告與 `implement.md.log` 的錯誤輸出。遇到 `at capacity`、rate limit 或 HTTP 5xx（含 HTTP 版本格式）時，初次執行後最多再重試三次，分別由低 effort agent 透過 job start／wait 等待 30、60、90 秒，不直接執行前景長 sleep。每次都使用同一個 worktree、保留既有工作，不再次建立分支或 worktree，並附上接續 brief 與前次輸出。成功後繼續 Locate／CI；耗盡重試、非暫時性錯誤或沒有失敗原因時，停止並在 `blockingLeft` 回報原因，不進入 CI／審查。light 模式維持原有失敗回報，不套用 codex 重試。
@@ -176,7 +211,7 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
 1. **Implement**:agent 在自己的 worktree(`git worktree add -b <branch> <worktree 根>/<name> origin/main`;`<worktree 根>` 是 repoDir 同層的 `worktree/`,由 workflow 先把路徑正規化成不含 `.`、`..`、重複或結尾斜線的絕對路徑,codex 的 `-C`、`-o` 才收得下,#1098)依 TDD 做:
    先寫測試看到 RED,再實作到 GREEN;每個 TDD 切片只在 Docker 內跑該 spec（`just test <tier> <spec...> [--filter REGEX]`）；
    push 前跑 `just test lint` 與改到的 spec（見 ADR-0014 決策 2）。本機不跑整個 tier；全部 tier 由 CI 執行；
-   開 PR(zh-TW 描述:`Closes #N`、`Part of`、「這個 PR 只做一件事」、commit 清單、「測試證據」)。
+   開 PR(zh-TW 描述:`Closes #N`、`Part of`、「這個 PR 只做一件事」、「測試證據」)。
    Locate 找到 PR 後，以腳本讀取 `git status --porcelain`、本地 HEAD、`git ls-remote` 的遠端分支 HEAD 與 PR head；工作區必須乾淨，三個 HEAD 必須相同。檢查失敗就以 `blockingLeft` 附上狀態與 HEAD 比較，不進入 CI。
 2. **Locate**:agent 以 `gh pr list --head <branch>` 結構化回傳 PR 編號與 head SHA(不從自由文字猜)。
 3. **CI**:agent 以 `gh pr checks --watch` 等到全綠;紅就讀 log 修正、再推(最多兩輪);仍紅就以 `ciState: red`、`codexVerdict: "skipped"` 結束,不進 codex;CI stage 沒有回傳結果時沒有任何 CI 判定,修復也可能已推送,以 `sha: ""`、`ciState: none`、`codexVerdict: "skipped"` 結束(#815)。
@@ -205,7 +240,7 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
    兩種審查者之外：準備、實作、resume gate 或 PR head 檢查失敗回 `blocked`，審查前 CI 紅回 `skipped`，full 模式實作後或接續後找不到 PR 回 `none`，`codex: "off"` 回 `off`。
    codex 審查時，`[codex] 第 N 輪複驗` 留言的第一行帶上審查的 head（`[codex] 第 N 輪複驗 head <sha>`），沒有缺陷時「## 缺陷」段只寫「無」、不用清單項目。每次 codex 審查前，workflow 先以 `gh pr view --json comments` 記下 PR 既有留言的 id，讀取失敗就回 `blocked`、不進入審查（#797）。回報 `codexVerdict: "mergeable"` 前，以 `gh pr view --json headRefOid,comments` 確認 PR head 仍是該 sha，且至少有一則 id 不在快照內、第一行（去掉結尾 `\r`）與上述格式完全相同的留言；每則這樣的留言都要恰有一個「## 缺陷」段，段內（在 workflow 自己附上、以 `[claude] ` 開頭的第一行之前）去掉空白與空行後只剩「無」一行（#807）。舊 run 留下的同 head 留言、只有前綴相同的 head、缺陷段有任何其他內容（清單項目或段落文字）或缺少「## 缺陷」段的留言都不算；讀取失敗或找不到就回 `blocked`。
    `limitations` 與 `suggestions` 累積各輪有效審查的內容並去重，包含 Fix 後或流程失敗的回傳；
-   `limitations` 提供呼叫者寫入 PR 說明的「已知限制」段落，workflow 不在此機械改寫 PR 說明。**不 merge PR**:PR 合併順序與衝突由主迴圈處理。
+   `limitations` 提供呼叫者寫入 PR 說明的「已知限制」段落，workflow 只機械更新下述標記段落，不改寫人寫內容。**不 merge PR**:PR 合併順序與衝突由主迴圈處理。
 
 ## milestone-fanout
 
