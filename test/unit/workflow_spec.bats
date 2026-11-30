@@ -2218,6 +2218,28 @@ _discuss_replies() {
         "record:":{url:"https://github.com/o/r/issues/309#issuecomment-1"}}'
 }
 
+# Each template carries pr-loop's normPath helper unchanged (#1098):
+# workflow scripts cannot import each other.
+_wf_same_norm_path() {
+    local want
+    want="$(grep -x 'const normPath = .*' "${PR_LOOP}")"
+    [[ -n "${want}" ]] && [[ "$(grep -x 'const normPath = .*' "$1")" == "${want}" ]]
+}
+
+@test "discuss (node): any repoDir spelling yields a normalized codex -C/-o and scratch (#1098)" {
+    local dir
+    while IFS= read -r dir; do
+        DISCUSS_ARGS="$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:309,question:"q"}')" \
+            _discuss_run "$(_discuss_replies)"
+        run jq -cr '.calls[] | select(.role | startswith("codex:")) | .prompt | [
+            contains("codex exec --skip-git-repo-check -C /a/b/src -o /a/b/worktree/.scratch/discuss-309-0123456789abcdef/codex-r1.md "),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]' <<<"${output}"
+        assert_output '[true,true]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${WF_DIR}/discuss.js"
+    assert_success
+}
+
 @test "discuss: first answers are independent and receive the approved context" {
     _discuss_run "$(_discuss_replies)"
     local json="${output}"
