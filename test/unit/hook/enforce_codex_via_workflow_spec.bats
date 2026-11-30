@@ -143,3 +143,41 @@ _check() {
     _check "setsid nohup bash -c 'bash \"quoted script.sh\"'"
     assert_success
 }
+
+@test "wrapper comments are not inspected as launches (#1052)" {
+    local cmd
+    mkdir -p "${BATS_TEST_TMPDIR}/doc"
+    printf '%s\n' 'Run it after codex review.' "(see \`.claude/\`). \`\${DIR}\` is unset." \
+        > "${BATS_TEST_TMPDIR}/doc/guide.md"
+    printf '%s\n' '#!/usr/bin/env bash' "# Poll loop (doc/guide.md)." \
+        "source \"\$(cd -- \"\$(dirname -- \"\${BASH_SOURCE[0]}\")\" && pwd)/lib.sh\"" 'echo ready' \
+        > "${BATS_TEST_TMPDIR}/watch.sh"
+    for cmd in './watch.sh --prs 1050' 'bash watch.sh --prs 1050' \
+        "cd ${REPO_ROOT} && .agents/script/monitor/wait-pr-ci.sh --repo ycpss91255/worktool --prs 1050"; do
+        _check "${cmd}"
+        if [[ "${status}" -ne 0 ]]; then
+            printf 'Unexpected refusal: %s\n%s\n' "${cmd}" "${output}" >&2
+        fi
+        assert_success
+    done
+}
+
+@test "wrapper comments cannot hide indirect Codex launches (#1052)" {
+    local body failures=0
+    printf '%s\n' 'codex exec "implement"' > "${BATS_TEST_TMPDIR}/run.sh"
+    for body in $'# don\'t poll\nbash run.sh' 'echo a#b; bash run.sh' \
+        'echo "#"; bash run.sh' "echo \${#x}; bash run.sh" "echo \`#x\`; bash run.sh" \
+        $'# note\ncodex exec "implement"' $'# note\neval codex exec q' \
+        $'# note\nxargs codex exec' $'# note\n$RUN exec q # codex' \
+        $'# note\npython3 -c "import os; os.system(\'codex exec q\')"' \
+        $'# note\nbash missing.sh # codex' $'# note\nbash "$S" # codex' \
+        $'# note\nsetsid bash run.sh' '# codex runs here' $'# x\n./missing.sh # codex'; do
+        printf '%s\n' '#!/usr/bin/env bash' "${body}" > "${BATS_TEST_TMPDIR}/w.sh"
+        _check 'bash w.sh'
+        if [[ "${status}" -ne 2 ]]; then
+            printf 'Unexpected allow: %s\n' "${body}" >&2
+            failures=$((failures + 1))
+        fi
+    done
+    assert_equal "${failures}" 0
+}
