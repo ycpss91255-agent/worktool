@@ -5686,12 +5686,12 @@ _output_record() {
 
 @test "#1102: 5.3 does not require gh or jq and writes no record when it fails" {
     local _p
-    for _p in gh jq; do
-        run env PATH="$(_path_without "${_p}")" "${REALBOX}" --allow-real-box 5.3
-        refute_output --partial "${_p} not found on PATH"
-    done
     FAKE_DBX_CREATE_RC=1 run "${REALBOX}" --allow-real-box 5.3
     assert_failure
     refute_output --partial 'record='
     [ ! -e "$(_record_dir)" ]
+    for _p in gh jq; do
+        run env PATH="$(_path_without "${_p}")" "${REALBOX}" --allow-real-box 5.3
+        refute_output --partial "${_p} not found on PATH"
+    done
 }
