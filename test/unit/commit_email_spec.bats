@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck source-path=SCRIPTDIR  # resolve `source=` relative to this file's dir
 # test/unit/commit_email_spec.bats - lib/commit_email.sh noreply email
-# predicate (issue #234)
+# check (issues #234, #515)
 #
 # Contract under test:
 #   - every commit in the checked range passes only when its author email
@@ -28,6 +28,12 @@
 #     branch. An input-state matrix pins the failures, and real git repos
 #     pin the exact set of checked commits (1, many, merge, force-push
 #     rewrite, new ref);
+#   - an `<id>+<login>` author or committer address passes only when <id>
+#     is the GitHub ID of <login> (#515): a mismatch fails naming both IDs,
+#     a failed lookup or an empty or non-numeric answer fails closed, a
+#     malformed `+` local part fails with no lookup, each login is looked up
+#     once per run, and noreply@github.com and legacy id-less addresses are
+#     never looked up;
 #   - the record format fed through a real `git log` round-trips, and a
 #     forged old committer date or a forged noreply@github.com committer
 #     does not let a plain author email through;

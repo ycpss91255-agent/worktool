@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lib/commit_email.sh - noreply commit email predicate (issue #234).
+# lib/commit_email.sh - noreply commit email check (issues #234, #515).
 #
 # The repo is public, so every commit the CI checks must carry a GitHub
 # noreply author email (`<id>+<login>@users.noreply.github.com`). Rules:
@@ -9,6 +9,17 @@
 #     `noreply@github.com` (what GitHub commits as for the merge button and
 #     web edits). That address leaks nothing, but it is set locally just as
 #     easily, so it never excuses the author email;
+#   - an `<id>+<login>` address (author or committer) must carry the
+#     GitHub ID of <login> (issue #515): commit_email_evaluate looks the
+#     login up once per run (`gh api users/<login>`) and fails the commit
+#     on a different ID, naming both IDs and the address to use. Any failed
+#     lookup (gh error, unknown login, rate limit, empty or non-numeric
+#     answer) fails closed; a local part with a `+` that is not
+#     `<digits>+<login>` (login: letters, digits, `-`) fails without a
+#     lookup. Legacy id-less `<login>@users.noreply.github.com` addresses
+#     and noreply@github.com are not looked up. Known limit: this proves
+#     the ID matches the login, not who wrote the commit; a renamed account
+#     may mismatch on old commits, which stay out through the range;
 #   - no date decides anything: a commit carries whatever date its maker
 #     set (GIT_COMMITTER_DATE), so a date exemption would be a bypass. The
 #     history made before the rule stays out of the check through the
@@ -16,10 +27,12 @@
 #     after ^default-branch). The range never guesses: a missing or
 #     malformed input fails the check instead of shrinking the range.
 #
-# The predicate is pure: it takes plain data and makes no GitHub API call
-# (the only command it runs is the local `git check-ref-format`);
-# the CI job (.github/workflows/ci.yml, job commit-email) collects the
-# records with `git log` and feeds them in.
+# The format predicates are pure: they take plain data and make no GitHub
+# API call (the only command they run is the local `git check-ref-format`).
+# Only commit_email_lookup_id calls the GitHub API (`gh`, which needs
+# GH_TOKEN in CI); commit_email_evaluate uses it for the ID check. The CI
+# job (.github/workflows/ci.yml, job commit-email) collects the records
+# with `git log` and feeds them in.
 #
 # Public API:
 #   commit_email_log_format        -> prints the `git log --format` that
@@ -48,11 +61,15 @@
 #       or a missing, empty or malformed used input fails closed: exit 1, a
 #       message on stderr, nothing on stdout; no value falls back to a
 #       default.
+#   commit_email_lookup_id <login> -> prints the numeric GitHub ID of
+#       <login>; exit 1 and nothing on stdout when the lookup fails or the
+#       answer is not a plain number.
 #   commit_email_evaluate          (records on stdin)
 #       stdin: one record per line, `<sha>\t<author name>\t<author email>
 #       \t<committer name>\t<committer email>` (the last newline may be
 #       missing).
-#       -> exit 0 = every commit passes, 1 = at least one fails. Every
+#       -> exit 0 = every commit passes (format and noreply ID), 1 = at
+#       least one fails. Every
 #       line it prints is a diagnostic (each offending commit, the counts,
 #       the fix command, the success summary), so it all goes to stderr
 #       through lib/log.sh; stdout stays empty.

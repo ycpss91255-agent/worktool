@@ -37,6 +37,8 @@
 #     (event data plus the default branch ref; one revision per line, each
 #     a separate git log argument), feeds `git log` records to
 #     commit_email_evaluate, and ci-passed requires it like every other job.
+#     Its check step gets the job token (contents: read) for the noreply ID
+#     lookup (#515); the checkout persists no credentials.
 #   - commit-attribution uses the same event range, checks commit messages
 #     and pull request bodies through lib/commit_attribution.sh, and joins
 #     ci-passed.
