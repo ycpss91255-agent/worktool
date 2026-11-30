@@ -104,6 +104,11 @@ _expected_body() {
     done <"${_record}"
 }
 
+# Equal apart from trailing newlines: GitHub stores a comment body without them.
+_same_text() {
+    [[ "$(<"$1")" == "$(<"$2")" ]]
+}
+
 _publish() {
     local _record="$1" _body="$1" _cid _on_issue _posted=0 _item _run _head
     realbox_record_check "${_record}" || return 1
@@ -121,7 +126,7 @@ _publish() {
         || { guard_fail "judging comment ${_cid} failed"; return 1; }
     jq -j '.body' "${_W}/posted.json" >"${_W}/read.md" \
         || { guard_fail "reading the body of comment ${_cid} failed"; return 1; }
-    if [[ "${_on_issue}" == true ]] && cmp -s -- "${_body}" "${_W}/read.md"; then
+    if [[ "${_on_issue}" == true ]] && _same_text "${_body}" "${_W}/read.md"; then
         _posted=1
     fi
     printf 'publish: posted=%s comment=%s item=%s run=%s head=%s\n' "${_posted}" "${_cid}" "${_item}" "${_run}" "${_head}"
