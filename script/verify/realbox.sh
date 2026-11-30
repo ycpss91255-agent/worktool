@@ -31,8 +31,7 @@
 #
 # GROUP realbox
 #   These items build a real distrobox, rewrite the real ghostty / worktool
-#   configs under $XDG_CONFIG_HOME and the real distrobox.conf, and comment on
-#   a GitHub issue, so:
+#   configs under $XDG_CONFIG_HOME and the real distrobox.conf, so:
 #     - the backup set is the WHOLE set of files `just box setup` can write,
 #       and 5.2 refuses to start when any of them cannot be backed up: the
 #       both Ghostty files and distrobox.conf may be changed by setup;
@@ -44,6 +43,14 @@
 #       confirms ownership after signal forwarding has stopped;
 #     - cleanup and restore run on EXIT INT TERM HUP, and a failed cleanup
 #       fails the whole run.
+#
+# NO GITHUB ON THE TEST MACHINE (#1102)
+#   The machine these items run on is throw-away and has no gh and no GitHub
+#   login. 5.1, 5.3 and 5.4 therefore never post anything: each writes one
+#   self-contained record file (lib/realbox_record.sh) and prints its path.
+#   Copy it to the development machine and run `just verify publish <record>`
+#   (script/verify/publish.sh), which posts it, reads it back by comment id
+#   and compares it byte for byte.
 #
 # USAGE
 #   script/verify/realbox.sh --allow-real-box            # 5.1-5.4
@@ -130,8 +137,8 @@ first failure.
 
 Items:
   5.1     Real-machine bench: build the box, measure the enter latency,
-          publish the three numbers to the issue and read that exact comment
-          back. Removes the box it created, on success and on interrupt.
+          write the three numbers into a record file and print its path.
+          Removes the box it created, on success and on interrupt.
   5.2     Ghostty window chain: back up every config `just box setup` can
           write (Ghostty legacy config, config.ghostty, the worktool state file
           and distrobox.conf) plus the Ghostty init log under $XDG_CACHE_HOME,
@@ -149,7 +156,9 @@ Items:
 
   5.4     Automatic interrupt matrix: assemble/bench x INT/TERM/HUP.
           Observes box creation or a bench diagnostic; checks signal status,
-          cleanup, private HOME/tmux, host state and unchanged issue comments.
+          cleanup, private HOME/tmux, host state and that no cell left a
+          record file (no GitHub access is used or needed). Writes one record
+          file of every cell it ran.
           No keyboard input; refuses existing boxes; preserves failed evidence.
           Busy-host bench cells are inconclusive (exit 3); re-run when idle.
           Any failed cell or cleanup takes precedence (exit 1).
@@ -159,7 +168,7 @@ Options:
                      No --allow-real-box is needed; no box or config is touched.
   --allow-real-box   Required to run checks. Says you accept that this run creates and
                      removes a distrobox, rewrites the ghostty and worktool
-                     configs under $XDG_CONFIG_HOME, and comments on an issue.
+                     configs under $XDG_CONFIG_HOME, and writes record files.
   --record-dir DIR   Directory the 5.1, 5.3 and 5.4 record files are written to
                      (default: $XDG_STATE_HOME/worktool/realbox-records, or
                      $HOME/.local/state/worktool/realbox-records). Copy the
@@ -704,7 +713,7 @@ _51_require_tools() {
 }
 
 # The commit this checkout measures, resolved before anything is created:
-# a #22 record without it cannot be tied to the acceptance head (#1096).
+# a record without it cannot be tied to the acceptance head (#1096).
 # Uncommitted changes would make the named head a lie, so they are refused.
 _51_resolve_head() {
     _51_HEAD="$(head_sha "${REPO_ROOT}")" \
@@ -1837,7 +1846,7 @@ realbox_run() {
 
     # Group realbox: nothing happens without the explicit opt-in.
     if [[ "${OPT_IN}" -ne 1 ]]; then
-        guard_fail "realbox.sh works on THIS machine: it creates and removes a distrobox named '${BOX}', rewrites the ghostty and worktool configs under \$XDG_CONFIG_HOME, and comments on ${REPO}#${ISSUE}. Pass --allow-real-box to say you want that. Refusing to run." || return 2
+        guard_fail "realbox.sh works on THIS machine: it creates and removes a distrobox named '${BOX}', rewrites the ghostty and worktool configs under \$XDG_CONFIG_HOME, and writes record files. Pass --allow-real-box to say you want that. Refusing to run." || return 2
         return 2
     fi
 

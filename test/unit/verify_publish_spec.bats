@@ -89,14 +89,14 @@ STUB
     sed -i 's|median=2.0 max=3.0 ms|median=1.5 max=3.0 ms|' "${REC}"
     run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
-    [[ "${stderr}" == *'checksum mismatch'* ]]
+    [[ "${stderr:?}" == *'checksum mismatch'* ]]
     [ ! -e "${FAKE_GH_STATE}/calls" ]
 }
 
 @test "#1102: a read-back that differs from the record fails (SHA, run id, measured line, extra text)" {
     local tamper
     for tamper in "s|${SHA}|fedcba9876543210fedcba9876543210fedcba98|" \
-        "s|${RID}|m3-51-20261201T010203Z-1|" 's|median=2.0 max=3.0|median=9.0 max=3.0|' '$a\extra'; do
+        "s|${RID}|m3-51-20261201T010203Z-1|" 's|median=2.0 max=3.0|median=9.0 max=3.0|' "\$a\\extra"; do
         rm -f "${FAKE_GH_STATE}/calls"
         FAKE_GH_TAMPER="${tamper}" run --separate-stderr "${PUBLISH}" "${REC}"
         assert_failure 1
@@ -115,15 +115,15 @@ STUB
 @test "#1102: gh failing to post or to read back fails closed" {
     FAKE_GH_COMMENT_RC=1 run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
-    [[ "${stderr}" == *'gh issue comment failed'* ]]
+    [[ "${stderr:?}" == *'gh issue comment failed'* ]]
     refute_output --partial 'posted=1'
     FAKE_GH_API_RC=1 run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
-    [[ "${stderr}" == *'re-reading comment 9001 failed'* ]]
+    [[ "${stderr:?}" == *'re-reading comment 9001 failed'* ]]
     refute_output --partial 'posted=1'
     FAKE_GH_URL=https://github.com/ycpss91255/worktool/issues/22 run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
-    [[ "${stderr}" == *'cannot parse a comment id'* ]]
+    [[ "${stderr:?}" == *'cannot parse a comment id'* ]]
 }
 
 @test "#1102: usage errors exit 2 without calling gh; --help exits 0" {
@@ -131,7 +131,7 @@ STUB
     assert_failure 2
     run --separate-stderr "${PUBLISH}" --bogus "${REC}"
     assert_failure 2
-    [[ "${stderr}" == "publish.sh: unknown option '--bogus' (see --help)" ]]
+    [[ "${stderr:?}" == "publish.sh: unknown option '--bogus' (see --help)" ]]
     run --separate-stderr "${PUBLISH}" --comment-tag claude "${REC}"
     assert_failure 2
     run --separate-stderr "${PUBLISH}" "${REC}" "${REC}"
@@ -151,5 +151,5 @@ STUB
     done
     run --separate-stderr env PATH="${p}" "${PUBLISH}" "${REC}"
     assert_failure 3
-    [[ "${stderr}" == *'gh not found on PATH'* ]]
+    [[ "${stderr:?}" == *'gh not found on PATH'* ]]
 }

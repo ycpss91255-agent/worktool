@@ -1076,7 +1076,7 @@ FRAG
     run "${REALBOX}" --allow-real-box --comment-tag '[claude]' 5.1
     assert_success
     local _first
-    IFS= read -r _first <"$(_output_record)"
+    IFS= read -r _first <"$(_output_record "${lines[@]}")"
     [[ "${_first}" == '[claude] M3 5.1 real-machine bench ('* ]]
 }
 
@@ -1100,7 +1100,7 @@ FRAG
     run "${REALBOX}" --allow-real-box 5.1
     assert_success
     local _first _rid _expected="${STATE}/expected-body" _rec
-    _rec="$(_output_record)"
+    _rec="$(_output_record "${lines[@]}")"
     IFS= read -r _first <"${_rec}"
     _rid="${_first##*, run }"
     _rid="${_rid%%,*}"
@@ -1121,7 +1121,7 @@ FRAG
         run "${REALBOX}" --allow-real-box 5.1
     assert_success
     local _first
-    IFS= read -r _first <"$(_output_record)"
+    IFS= read -r _first <"$(_output_record "${lines[@]}")"
     [[ "${_first}" == 'M3 5.1 real-machine bench ('*', run m3-51-'*', head fedcba9876543210fedcba9876543210fedcba98)' ]]
     run grep -c '^git -C .* rev-parse --verify HEAD$' "${STATE}/calls.log"
     assert_output '1'
@@ -5599,10 +5599,10 @@ _path_no_github() {
 
 _record_dir() { printf '%s\n' "${HOME}/.local/state/worktool/realbox-records"; }
 
-# Path of the record the last `run` printed (`record=<path> run=... head=...`).
+# Path of the record in the output lines given as arguments (`record=<path> run=... head=...`).
 _output_record() {
     local _line
-    for _line in "${lines[@]}"; do
+    for _line in "$@"; do
         [[ "${_line}" == record=* ]] || continue
         _line="${_line#record=}"
         printf '%s\n' "${_line%% run=*}"
@@ -5671,7 +5671,7 @@ _output_record() {
     assert_success
     assert_line --regexp "^record=$(_record_dir)/m3-53-[0-9]{8}T[0-9]{6}Z-[0-9]+\.record run=m3-53-[0-9]{8}T[0-9]{6}Z-[0-9]+ head=0123456789abcdef0123456789abcdef01234567\$"
     assert_equal "$(_count_calls gh)" '0'
-    _file="$(_output_record)"
+    _file="$(_output_record "${lines[@]}")"
     run head -n 1 "${_file}"
     assert_output --regexp '^M3 5\.3 negative refusal \(.+, run m3-53-[^ ]+, head 0123456789abcdef0123456789abcdef01234567\)$'
     grep -qFx 'item: 5.3' "${_file}"

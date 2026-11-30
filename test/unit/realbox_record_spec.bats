@@ -97,7 +97,7 @@ _write() {
         ! cmp -s "${f}" "${t}" || { echo "case did not change the record: ${from}" >&3; false; }
         run --separate-stderr realbox_record_check "${t}"
         assert_failure 1
-        [[ "${stderr}" == *'[FAIL]'* ]]
+        [[ "${stderr:?}" == *'[FAIL]'* ]]
     done
 }
 
@@ -108,7 +108,7 @@ _write() {
     sed -e "1s|head ${SHA}|head fedcba9876543210fedcba9876543210fedcba98|" "${f}" >"${t}"
     run --separate-stderr realbox_record_check "${t}"
     assert_failure 1
-    [[ "${stderr}" == *'first line'* ]]
+    [[ "${stderr:?}" == *'first line'* ]]
 }
 
 @test "#1102: a head that is not a full SHA, or an empty payload, is never written" {

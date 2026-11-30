@@ -190,7 +190,7 @@ STUB
     chmod +x "${MATRIX_STATE}/bin/setsid"
     run "${REALBOX}" --allow-real-box --comment-tag '[codex]' 5.4
     assert_success
-    run head -n 1 "$(_matrix_record_path)"
+    run head -n 1 "$(_matrix_record_path "${lines[@]}")"
     assert_output --regexp '^\[codex\] M3 5\.4 interrupt matrix \('
     run cat "${MATRIX_STATE}/child-argv"
     assert_success
@@ -505,7 +505,7 @@ STUB
 
 @test "#782: a tool only the inner 5.1 needs is unavailable before any cell starts" {
     local tool absent
-    for tool in jq find; do
+    for tool in sha256sum find; do
         _copy_matrix_repo
         absent="${tool}_absent_782"
         # Only the copy's 5.1 tool check names the missing tool, as if it
@@ -741,8 +741,10 @@ STUB
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${2:-}" == assemble ]]; then
-    mkdir -p "${TMPDIR}/records"
-    : >"${TMPDIR}/records/m3-51-20261201T000000Z-1.record"
+    # TMPDIR here may sit inside the child's scratch; the cell directory is above it.
+    cell="${TMPDIR%%/wt-m3-51.*}"
+    mkdir -p "${cell}/records"
+    : >"${cell}/records/m3-51-20261201T000000Z-1.record"
 fi
 exec "${MATRIX_STATE}/original/just" "$@"
 STUB
@@ -1060,7 +1062,7 @@ STUB
 # `interrupt-matrix-record:` line.
 _matrix_record_path() {
     local line
-    for line in "${lines[@]}"; do
+    for line in "$@"; do
         [[ "${line}" =~ ^interrupt-matrix-record:\ record=([^\ ]+)\ run= ]] || continue
         printf '%s\n' "${BASH_REMATCH[1]}"
         return 0
@@ -1111,11 +1113,11 @@ _matrix_record_path() {
 _matrix_assert_recorded_cells() {
     local line printed='' expected="$1" body
     shift
+    body="$(_matrix_record_path "$@")" || return 1
     for line in "$@"; do
         [[ "${line}" == 'interrupt '[ab]*': '* ]] && printed+="${line}"$'\n'
     done
     [[ "${printed}" == *"${expected}"* ]]
-    body="$(_matrix_record_path)"
     run grep '^interrupt [ab]' "${body}"
     assert_output "${printed%$'\n'}"
 }
