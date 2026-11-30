@@ -10,6 +10,8 @@ setup() {
     : >"${MATRIX_STATE}/boxes"
     export FAKE_STATE_DIR="${MATRIX_STATE}"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/distrobox"
+    # The copied checkout is not a git work tree; the inner 5.1 asks for HEAD.
+    install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/git"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/bin/just"
     _matrix_record_gh
     _matrix_head_git
@@ -1094,8 +1096,11 @@ _matrix_head_git() {
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${MATRIX_STATE}/git-calls"
-[[ "$1 $3" == '-C rev-parse' ]] || exit 1
-printf '%s\n' "${MATRIX_HEAD_SHA}"
+case "$1 $3" in
+    '-C rev-parse') printf '%s\n' "${MATRIX_HEAD_SHA}" ;;
+    '-C status') ;;
+    *) exit 1 ;;
+esac
 STUB
     chmod +x "${MATRIX_STATE}/bin/git"
 }
@@ -1117,9 +1122,12 @@ STUB
     assert_output --regexp "^M3 5\.4 interrupt matrix \(.+, run ${run_id}, head ${MATRIX_HEAD_SHA}\)$"
     grep -qFx "run=${run_id}" "${body}"
     grep -qFx "head=${MATRIX_HEAD_SHA}" "${body}"
-    run grep -c '' "${MATRIX_STATE}/git-calls"
-    assert_output 1
-    grep -q ' rev-parse ' "${MATRIX_STATE}/git-calls"
+    # One HEAD lookup for the matrix record, plus one per inner 5.1 (rev-parse
+    # and the clean-tree status check).
+    run grep -c ' rev-parse ' "${MATRIX_STATE}/git-calls"
+    assert_output 7
+    run grep -c ' status ' "${MATRIX_STATE}/git-calls"
+    assert_output 6
     for line in "${out[@]}"; do
         [[ "${line}" == 'interrupt '[ab]*': '* ]] || continue
         grep -qFx -- "${line}" "${body}"
