@@ -30,6 +30,11 @@ if [[ "$1 $2" == 'issue comment' ]]; then
 elif [[ "$1" == api ]]; then
     [[ "${FAKE_GH_API_RC:-0}" -eq 0 ]] || exit "${FAKE_GH_API_RC}"
     sed -e "${FAKE_GH_TAMPER:-}" "${FAKE_GH_STATE}/posted" >"${FAKE_GH_STATE}/read"
+    # GitHub stores a comment body without its trailing newlines.
+    if [[ "${FAKE_GH_TRIM:-0}" -eq 1 ]]; then
+        printf '%s' "$(<"${FAKE_GH_STATE}/read")" >"${FAKE_GH_STATE}/read.trim"
+        mv -- "${FAKE_GH_STATE}/read.trim" "${FAKE_GH_STATE}/read"
+    fi
     jq -n --rawfile body "${FAKE_GH_STATE}/read" --arg url "${FAKE_GH_ISSUE_URL:-https://api.github.com/repos/ycpss91255/worktool/issues/22}" \
         '{issue_url: $url, body: $body}'
 else
@@ -57,6 +62,12 @@ STUB
     run cat "${FAKE_GH_STATE}/calls"
     assert_line --index 0 "issue comment 22 --repo ycpss91255/worktool --body-file ${REC}"
     assert_line --index 1 'api repos/ycpss91255/worktool/issues/comments/9001'
+}
+
+@test "#1102: publish succeeds when GitHub trims the trailing newline of the stored body" {
+    FAKE_GH_TRIM=1 run --separate-stderr "${PUBLISH}" "${REC}"
+    assert_success
+    assert_line "publish: posted=1 comment=9001 item=5.1 run=${RID} head=${SHA}"
 }
 
 @test "#1102: --repo and --issue choose the target" {
