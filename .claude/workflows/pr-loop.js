@@ -79,8 +79,11 @@ const RUN_ID = `pr-loop #${A.issue}`
 log(RUN_ID)
 const BASE = A.base === undefined ? 'main' : A.base
 const REPO = A.repo
-const REPO_DIR = A.repoDir
-const WORKTREE_ROOT = `${REPO_DIR}/../worktree`
+// Pure string normalization of an absolute path (a workflow has no fs/path):
+// drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
+const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
+const REPO_DIR = normPath(A.repoDir)
+const WORKTREE_ROOT = normPath(`${REPO_DIR}/../worktree`)
 const CODEX = codexArg === 'on'
 const PARENT = A.parent || ''
 const WT = `${WORKTREE_ROOT}/${A.name}`
