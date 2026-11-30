@@ -363,6 +363,17 @@ _evaluate_stderr_only() {
     assert_output '0'
 }
 
+@test "evaluate: a malformed <id>+<login> address fails closed without an API call" {
+    local _e
+    for _e in 'abc+someone' '+someone' '12345+' '12345+some.one' '12345+some/../one' '1+2+someone'; do
+        run _evaluate_stderr_only < <(_rec aaa1 "${_e}@users.noreply.github.com" "${WEB}")
+        assert_failure 1
+        assert_output --partial 'malformed <id>+<login> noreply address'
+    done
+    run _gh_calls
+    assert_output '0'
+}
+
 # --- commit_email_range: input-state matrix --------------------------------
 #
 # The inputs the event uses are validated: pull_request -> base, head and
