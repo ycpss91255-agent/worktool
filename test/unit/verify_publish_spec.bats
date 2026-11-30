@@ -68,7 +68,7 @@ STUB
     assert_success
     run cat "${FAKE_GH_STATE}/calls"
     assert_line --index 0 "issue comment 22 --repo ycpss91255/worktool --body-file ${REC}"
-    assert_line --index 1 'api repos/ycpss91255/worktool/issues/comments/9001'
+    assert_line --index 1 'api repos/ycpss91255/worktool/issues/comments/9001 --jq .issue_url, .body'
 }
 
 @test "#1102: publish succeeds when GitHub trims the trailing newline of the stored body" {
@@ -177,7 +177,7 @@ STUB
 _path_without_jq() {
     local p="${BATS_TEST_TMPDIR}/nojq" t
     mkdir -p "${p}"
-    for t in bash dirname sha256sum cmp mktemp timeout rm cat mkdir mv sed head tr date; do
+    for t in bash dirname sha256sum cmp mktemp timeout rm cat mkdir mv sed cp head tr date; do
         ln -sf "$(command -v "${t}")" "${p}/${t}"
     done
     ln -sf "${BIN}/gh" "${p}/gh"

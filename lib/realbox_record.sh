@@ -160,7 +160,8 @@ realbox_record_field() {
 }
 
 # Post body file $1 to #ISSUE of REPO, then re-read THAT comment by id into
-# $2 and print the id. The caller judges the re-read JSON itself. Needs gh,
+# $2 and print the id. $2 receives gh's own `--jq` output: the comment's
+# issue_url on the first line, then its body. Needs gh,
 # guard_timed / guard_fail, and the globals ISSUE, REPO and TIMEOUT_SHORT.
 # gh runs only on the development machine (script/verify/publish.sh).
 _comment_post_readback() {
@@ -175,6 +176,6 @@ _comment_post_readback() {
             ;;
     esac
     guard_timed "${TIMEOUT_SHORT}" gh api "repos/${REPO}/issues/comments/${_cid}" \
-        >"${_json}" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
+        --jq '.issue_url, .body' >"${_json}" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
     printf '%s\n' "${_cid}"
 }
