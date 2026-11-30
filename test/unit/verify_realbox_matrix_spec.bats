@@ -1141,3 +1141,34 @@ STUB
         refute_output --partial 'interrupt-matrix: PASS'
     done
 }
+
+# The posted record holds exactly the cell lines the run printed, in order.
+_matrix_assert_recorded_cells() {
+    local line printed=''
+    for line in "${lines[@]}"; do
+        [[ "${line}" == 'interrupt '[ab]*': '* ]] && printed+="${line}"$'\n'
+    done
+    [[ "${printed}" == *"$1"* ]]
+    run grep '^interrupt [ab]' "${MATRIX_STATE}/record-body"
+    assert_output "${printed%$'\n'}"
+}
+
+@test "#1095: a matrix that does not pass still records the cells it ran" {
+    _matrix_response_clock
+    MATRIX_BENCH_EXIT_CELL=bench-INT MATRIX_BENCH_RC=3 \
+        run "${REALBOX}" --allow-real-box 5.4
+    assert_failure 3
+    assert_line --regexp "^interrupt-matrix-record: posted=1 comment=9054 run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
+    assert_line 'interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)'
+    _matrix_assert_recorded_cells 'interrupt bench INT: INCONCLUSIVE (rc=3;'
+    rm -f -- "${MATRIX_STATE}/record-body"
+    sed -i "/elif \[\[ \"\${phase}\" == bench \]\]; then/a\\
+    if [[ \"\${TMPDIR}/\" == */bench-TERM/* ]]; then exit 1; fi" "${MATRIX_STATE}/bin/just"
+    MATRIX_BENCH_EXIT_CELL=bench-INT MATRIX_BENCH_RC=3 \
+        run "${REALBOX}" --allow-real-box 5.4
+    assert_failure 1
+    assert_line --regexp "^interrupt-matrix-record: posted=1 comment=9054 run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
+    assert_line 'interrupt-matrix: FAIL'
+    refute_output --partial 'interrupt-matrix: PASS'
+    _matrix_assert_recorded_cells 'interrupt bench TERM: FAIL (rc=1; cleanup-rc=0; evidence='
+}
