@@ -355,9 +355,12 @@ const section = start + '\\nhead: ' + head + '\\n\\n## commits\\n' +
   commits.split('\\n').filter(Boolean).map(line => '- ' + line).join('\\n') +
   '\\n\\nCI: ' + ${JSON.stringify(conclusion)} + '\\n' + end;
 const locate = marker => {
-  let offset = 0;
+  let offset = 0, fence = '';
   for (const line of data.body.split('\\n')) {
-    if (line.replace(/\\r$/, '') === marker) return offset;
+    const open = /^ {0,3}(\\x60{3,}|~{3,})/.exec(line);
+    if (fence) { if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = ''; }
+    else if (open) fence = open[1];
+    else if (line.replace(/\\r$/, '') === marker) return offset;
     offset += line.length + 1;
   }
   return -1;
