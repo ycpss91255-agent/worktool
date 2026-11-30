@@ -1678,6 +1678,7 @@ _rv_stub() {
     mkdir -p "${BATS_TEST_TMPDIR}/bin"
     printf '#!/bin/sh\n%s\n' "$2" > "${BATS_TEST_TMPDIR}/bin/$1"
     chmod +x "${BATS_TEST_TMPDIR}/bin/$1"
+    [[ "$1" != gh ]] || _gh_builtin_jq "${BATS_TEST_TMPDIR}/bin"
 }
 
 # Stand-in agy / codex / gh that succeed; gh logs its args to gh.args and
@@ -1808,6 +1809,36 @@ _rv_assert_fails_closed() {
         '<!-- research-verify:0123456789abcdef:comment:4/4 -->')"
     run bash -c 'find "$1" -type f | wc -l' _ "${posted}"
     assert_output "2"
+}
+
+@test "research-verify (node, exec): the Record retry finds existing parts without host jq (#1104)" {
+    local dir="${BATS_TEST_TMPDIR}/no-jq-retry" replies existing posted args nojq
+    existing="${BATS_TEST_TMPDIR}/existing.json"
+    posted="${BATS_TEST_TMPDIR}/posted"
+    _rv_stubs
+    _rv_stub agy 'awk '\''BEGIN { printf "1. "; for (i = 0; i < 70000; i++) printf "a"; print " [official https://x]" }'\'''
+    _rv_stub codex 'cat >/dev/null; awk '\''BEGIN { print "codex"; for (i = 0; i < 70000; i++) printf "c"; print ""; print "tokens used"; print "5" }'\'''
+    jq -cn '{comments:[
+        {body:"part one\n<!-- research-verify:0123456789abcdef:comment:1/4 -->\n",url:"https://github.com/o/r/issues/7#issuecomment-1"},
+        {body:"unrelated",url:"https://github.com/o/r/issues/7#issuecomment-9"},
+        {body:"<!-- research-verify:0123456789abcdef:comment:2/4 -->",url:"https://github.com/o/r/issues/7#issuecomment-2"}
+    ]}' > "${existing}"
+    _rv_stub gh "if [ \"\$1 \$2\" = 'issue view' ]; then cat '${existing}'; exit; fi; mkdir -p '${posted}'; n=\$(find '${posted}' -type f | wc -l); cp \"\$7\" '${posted}/'\$((n + 1)); echo 'https://github.com/o/r/issues/7#issuecomment-'\$((n + 3))"
+    git init -q "${dir}"
+    replies="$(_rv_with "$(_rv_ok_replies)" 'record:' '{"url":"<stdout>"}')"
+    replies="$(_rv_with "${replies}" 'claude-verify:' "$(jq -cn --arg basis "$(printf '%070000d' 0)" '{claims:[{claim:"c1",verdict:"supported",basis:$basis}]}')")"
+    args="$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:7,question:"q"}')"
+    _rv_model_fixture "${args}"
+    nojq="$(_path_without_jq)"
+
+    PATH="${BATS_TEST_TMPDIR}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${RESEARCH}" "${args}" "${replies}" exec
+    assert_success
+    run jq -r '.error, .result.status, .result.comment' <<<"${output}"
+    assert_output "$(printf '%s\n' null recorded 'https://github.com/o/r/issues/7#issuecomment-4')"
+    run bash -c 'for f in "$1"/*; do grep -m1 "<!-- research-verify:" "$f"; done' _ "${posted}"
+    assert_output "$(printf '%s\n' \
+        '<!-- research-verify:0123456789abcdef:comment:3/4 -->' \
+        '<!-- research-verify:0123456789abcdef:comment:4/4 -->')"
 }
 
 @test "research-verify (node, exec): recorded comments contain no attribution lines" {
