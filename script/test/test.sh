@@ -968,6 +968,7 @@ lib/log.sh|test/unit/verify_run_signal_spec.bats
 lib/log.sh|test/unit/verify_evidence_spec.bats
 lib/log.sh|test/unit/verify_ui_spec.bats
 lib/guard.sh|test/unit/guard_spec.bats
+lib/head_sha.sh|test/unit/head_sha_spec.bats
 lib/guard.sh|test/unit/verify_gate_spec.bats
 lib/guard.sh|test/unit/verify_diagram_spec.bats
 lib/guard.sh|test/unit/verify_ui_spec.bats
