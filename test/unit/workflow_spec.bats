@@ -136,20 +136,39 @@ JS
     run _pl_run
     assert_success
     run jq -cr '[
-        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/work/../worktree/n")),
-        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/work/../worktree/.scratch/n"))
+        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/worktree/n")),
+        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/worktree/.scratch/n"))
     ]' <<<"${output}"
     assert_output '[true,true]'
 
     run _rv_run '{"repo":"o/r","repoDir":"/w","issue":7,"question":"q"}' "$(_rv_ok_replies)"
     assert_success
     run jq -cr '[
-        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/w/../worktree/.scratch/research-7-0123456789abcdef")),
+        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/worktree/.scratch/research-7-0123456789abcdef")),
         (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("[ -z \"$before\" ] && mkdir -p")),
         (.calls[-1].prompt | contains("git -C '\''/w'\'' status --porcelain --untracked-files=all -- .")),
         (.calls[-1].prompt | contains(":(exclude)") | not)
     ]' <<<"${output}"
     assert_output '[true,true,true,true]'
+}
+
+# Issue #1098: codex-cli rejects a non-normalized -C/-o path, so every path
+# derived from repoDir is normalized whatever spelling repoDir arrives in.
+_wf_repo_dir_spellings() { printf '%s\n' /a/b/src /a/b/src/ /a/./b/src /a//b/src /a/b/x/../src; }
+
+@test "pr-loop (node): any repoDir spelling yields normalized worktree, scratch and codex paths (#1098)" {
+    local dir json
+    while IFS= read -r dir; do
+        run _pl_run "$(jq -cn --arg d "${dir}" '{repoDir:$d}')"
+        assert_success
+        json="${output}"
+        run jq -cr '.calls[] | select(.role | startswith("implement:")) | .prompt | [
+            contains("cd /a/b/src && if [ ! -e '\''/a/b/worktree/n'\'' ]; then git fetch origin && git worktree add -b b /a/b/worktree/n origin/main"),
+            contains("codex exec --skip-git-repo-check -C '\''/a/b/worktree/n'\'' -o '\''/a/b/worktree/.scratch/n/implement.md'\''"),
+            contains("codex exec resume --skip-git-repo-check -o '\''/a/b/worktree/.scratch/n/implement.md'\''"),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]' <<<"${json}"
+        assert_output '[true,true,true,true]'
+    done < <(_wf_repo_dir_spellings)
 }
 
 # The meta block of $1: from the first line to its closing "}" line.
@@ -237,27 +256,20 @@ _meta_skeleton() {
     done
 }
 
-@test "pr-loop treats CI as a gate before review and after a fix" {
-    local round replies json
-    for round in 0 1; do
-        replies="$(jq -cn --argjson round "$round" '{
-            "implement:":{status:"ready",reason:""},
-            "locate:":{pr:7,sha:"abc"},
-            "stage-check:Implement":{evidence:({status:"",localHead:"abc",remoteHead:"abc",prHead:"abc",errors:""} | tojson)},
-            "stage-check:Fix":{evidence:({status:"",localHead:"def",remoteHead:"def",prHead:"def",errors:""} | tojson)},
-            "ci:":((if $round == 1 then [{state:"green",sha:"abc",detail:"success"}] else [] end) +
-                [{state:"red",sha:"def",detail:"checks failed"}]),
-            "review:":{defects:["regression"],limitations:[],suggestions:[],answer:"fix required"}
-        }')"
-        run node "$REPO_ROOT/test/unit/fixture/workflow_run.mjs" "$PR_LOOP"             '{"runTag":"test-run","repo":"o/r","repoDir":"/work","issue":681,"branch":"b","name":"n","task":"t","implementer":"claude"}' "$replies"
-        assert_success
-        json="$output"
-        run jq -e --argjson round "$round" '.error == null and .result.ciState == "red" and
-            (.result.blockingLeft | index("checks failed") != null) and
-            ([.calls[] | select(.role | startswith("review:"))] | length == $round) and
-            ([.calls[] | select(.role | startswith("ci:"))] | length == ($round + 1))' <<<"$json"
-        assert_success
-    done
+# Run through the workflow, not its wording: ciState comes from ciAt, so a
+# red CI reports red for the head CI judged (#815).
+@test "pr-loop treats CI as a gate: a red result returns ciState red before codex and after every fix" {
+    run grep -c "ci.state !== 'green'" "${PR_LOOP}"
+    assert_output "2"
+    run _pl_804_run '{}' '{"ci:":{"state":"red","sha":"abc","detail":"red"}}'
+    assert_success
+    run jq -e '.error == null and .result.sha == "abc" and .result.ciState == "red" and .result.codexVerdict == "skipped"' <<<"${output}"
+    assert_success
+    run _pl_769_defect_run '{"implementer":"claude","maxRounds":1}' \
+        '{"ci:":[{"state":"green","sha":"abc","detail":""},{"state":"red","sha":"def","detail":"red"}]}'
+    assert_success
+    run jq -e '.error == null and .result.sha == "def" and .result.ciState == "red" and .result.codexVerdict == "blocked"' <<<"${output}"
+    assert_success
 }
 
 @test "pr-loop (node): explicit full preserves the default structured review contract (#310)" {
@@ -269,7 +281,7 @@ _meta_skeleton() {
     assert_success
     assert_output "${default}"
     output="${full}"
-    run jq -cr '[.error, .result.codexVerdict, (.calls[] | select(.role | startswith("review:")) | .schema.properties.verdict.enum)]' <<<"${output}"
+    run jq -cr '[.error, .result.reviewVerdict, (.calls[] | select(.role | startswith("review:")) | .schema.properties.verdict.enum)]' <<<"${output}"
     assert_output '[null,"mergeable",["mergeable","blocked","no-output"]]'
 }
 
@@ -394,8 +406,14 @@ SH
     printf '#!/bin/sh\nprintf "failed run log\\n"\n' > "${root}/bin/gh"
     chmod +x "${root}/bin/just" "${root}/bin/gh"
     args="$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:566,branch:"b",name:"n",task:"t",pr:7,codex:"off",implementer:"claude"}')"
+    # The post-CI resume check reads the head CI judged: repaired after a repair, else abc.
+    local head="${PL_RESUME_HEAD:-repaired}" replies
+    replies="$(jq -cn --arg head "${head}" '{"prepare:":{state:"resume"},
+        "stage-check:Resume":[{evidence:({status:"",localHead:"abc",remoteHead:"abc",prHead:"abc",errors:""} | tojson)},
+            {evidence:({status:"",localHead:$head,remoteHead:$head,prHead:$head,errors:""} | tojson)}],
+        "ci:#7repair":{state:"green",sha:"repaired",detail:"repair completed"},"ci:":{state:"green",sha:"abc",detail:"checks passed"}}')"
     PATH="${root}/bin:${PATH}" node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" "${args}" \
-        '{"prepare:":{"state":"resume"},"stage-check:Resume":[{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},{"evidence":"{\"status\":\"\",\"localHead\":\"repaired\",\"remoteHead\":\"repaired\",\"prHead\":\"repaired\",\"errors\":\"\"}"}],"ci:#7repair":{"state":"green","sha":"repaired","detail":"repair completed"},"ci:":{"state":"green","sha":"abc","detail":"checks passed"}}' exec-job-results
+        "${replies}" exec-job-results
 }
 
 @test "pr-loop CI check job rc 1 reads the failed log and enters repair (#566)" {
@@ -425,13 +443,13 @@ SH
     run jq -e '.result.ciState == "red" and (.ran | length == 1)' <<<"${output}"
     assert_success
 
-    export PL_JOB_START_RC=0
+    export PL_JOB_START_RC=0 PL_RESUME_HEAD=abc
     run _pl_job_results
     assert_success
-    run jq -e '.result.ciState == "green" and (.ran | length == 2)' <<<"${output}"
+    run jq -e '.result.ciState == "green" and .result.sha == "abc" and (.ran | length == 2)' <<<"${output}"
     assert_success
 
-    export PL_JOB_KIND=local PL_JOB_WAIT_RC=1
+    export PL_JOB_KIND=local PL_JOB_WAIT_RC=1 PL_RESUME_HEAD=repaired
     run _pl_job_results
     assert_success
     run jq -e '.result.ciState == "red" and (.ran | length == 2) and .ran[1].rc == 1' <<<"${output}"
@@ -460,14 +478,14 @@ _pl_blocked_run() {
 @test "pr-loop (node): codex is the default implementer and Claude reviews with shared guardrails" {
     run _pl_run
     assert_success
-    run jq -cr '[.error, (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/work/../worktree/n\u0027 -o \u0027/work/../worktree/.scratch/n/implement.md\u0027 - < \u0027/work/../worktree/.scratch/n/implement-prompt.md\u0027")), (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("Work ONLY inside /work/../worktree/n")), (.calls[] | select(.role | startswith("review:")) | .prompt | contains("Run ONE codex re-verification") | not)]' <<<"${output}"
+    run jq -cr '[.error, (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/worktree/n\u0027 -o \u0027/worktree/.scratch/n/implement.md\u0027 - < \u0027/worktree/.scratch/n/implement-prompt.md\u0027")), (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("Work ONLY inside /worktree/n")), (.calls[] | select(.role | startswith("review:")) | .prompt | contains("Run ONE codex re-verification") | not)]' <<<"${output}"
     assert_output '[null,true,true,true]'
 }
 
 @test "pr-loop (node): codex wrapper creates the worktree before exec and omits setup from the brief" {
     run _pl_run
     assert_success
-    run jq -cr '(.calls[] | select(.role | startswith("implement:")) | .prompt) as $p | (($p | index("git worktree add -b b /work/../worktree/n origin/main")) < ($p | index("codex exec --skip-git-repo-check -C \u0027/work/../worktree/n\u0027"))) and (($p | split("brief:\n")[1]) | contains("git worktree add") | not)' <<<"${output}"
+    run jq -cr '(.calls[] | select(.role | startswith("implement:")) | .prompt) as $p | (($p | index("git worktree add -b b /worktree/n origin/main")) < ($p | index("codex exec --skip-git-repo-check -C \u0027/worktree/n\u0027"))) and (($p | split("brief:\n")[1]) | contains("git worktree add") | not)' <<<"${output}"
     assert_output 'true'
 }
 
@@ -481,7 +499,7 @@ _pl_blocked_run() {
 @test "pr-loop (node): Fix rounds return to the selected implementer" {
     run _pl_blocked_run codex
     assert_success
-    run jq -r '.calls[] | select(.role | startswith("fix:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/work/../worktree/n\u0027")' <<<"${output}"
+    run jq -r '.calls[] | select(.role | startswith("fix:")) | .prompt | contains("codex exec --skip-git-repo-check -C \u0027/worktree/n\u0027")' <<<"${output}"
     assert_output 'true'
 
     run _pl_blocked_run claude
@@ -512,15 +530,15 @@ _pl_blocked_run() {
     assert_output '[true,true,true,true,true]'
 }
 
-@test "pr-loop (node): Implement and Fix run only slice specs locally, then lint and changed before push" {
+@test "pr-loop (node): Implement and Fix run only slice specs locally, then lint and touched specs before push (#756)" {
     local implementer
     for implementer in codex claude; do
         run _pl_run "{\"implementer\":\"${implementer}\"}"
         assert_success
         run jq -e '[.calls[] | select(.role | startswith("implement:")) | .prompt |
             contains("just test <tier> <spec> [--filter]"),
-            (if contains("WORKTOOL_AGENT_ROLE=pr-loop") then contains("Run only slice specs and just test lint") else contains("before pushing run just test lint and just test changed") end),
-            contains("Never run a whole tier locally; CI runs every tier"),
+            (if contains("WORKTOOL_AGENT_ROLE=pr-loop") then contains("Run only slice specs and just test lint") else contains("before pushing run lint and only the touched specs") end),
+            contains("a whole tier locally; CI runs every tier"),
             (contains("just test unit, just test integration") | not)] | all' <<<"${output}"
         assert_success
         assert_output "true"
@@ -529,8 +547,8 @@ _pl_blocked_run() {
         assert_success
         run jq -e '[.calls[] | select(.role | startswith("fix:")) | .prompt |
             contains("just test <tier> <spec> [--filter]"),
-            (if contains("WORKTOOL_AGENT_ROLE=pr-loop") then contains("Run only slice specs and just test lint") else contains("before pushing run just test lint and just test changed") end),
-            contains("Never run a whole tier locally; CI runs every tier"),
+            (if contains("WORKTOOL_AGENT_ROLE=pr-loop") then contains("Run only slice specs and just test lint") else contains("before pushing run lint and only the touched specs") end),
+            contains("a whole tier locally; CI runs every tier"),
             (contains("just test unit, just test integration") | not)] | all' <<<"${output}"
         assert_success
         assert_output "true"
@@ -543,7 +561,7 @@ _pl_blocked_run() {
     assert_output --partial '完整取代預設推送前 gate'
     assert_output --partial "呼叫者須自行包含 \`just test lint\`"
     assert_output --partial '僅省略時採用預設'
-    assert_output --partial "\`just test lint\` 與 \`just test changed\`"
+    assert_output --partial "full 與 light 都是 \`just test lint\` 與改到的 spec"
     refute_output --partial '額外 gate'
 }
 
@@ -639,7 +657,7 @@ _pl_blocked_run() {
 # the pinned first launch and same-session continuation (#453), both one
 # bounded foreground call with literal quoted paths, and no detaching.
 _pl_launch_checks() {
-    local s="/work/../worktree/.scratch/n/$1" wt="/work/../worktree/n"
+    local s="/worktree/.scratch/n/$1" wt="/worktree/n"
     local first="rc=0; WORKTOOL_AGENT_ROLE=pr-loop timeout 570 codex exec --skip-git-repo-check -C '${wt}' -o '${s}.md' - < '${s}-prompt.md' > '${s}.md.log' 2>&1 || rc=\$?; echo \"\$rc\" > '${s}.rc'"
     local again="rc=0; cd '${wt}' && WORKTOOL_AGENT_ROLE=pr-loop timeout 570 codex exec resume --skip-git-repo-check -o '${s}.md' <session-id> - < '${s}-continue.md' >> '${s}.md.log' 2>&1 || rc=\$?; echo \"\$rc\" > '${s}.rc'"
     local role="$2" json="$3"
@@ -736,7 +754,7 @@ _pl_launch_checks() {
 }
 
 @test "pr-loop returns the issue #158 result contract: pr, sha, ciState, codexVerdict, rounds" {
-    run grep -c "ciState: 'green', codexVerdict: verdict, rounds: fixes" "${PR_LOOP}"
+    run grep -c "ciState: ciAt(sha), codexVerdict: verdict, rounds: fixes" "${PR_LOOP}"
     assert_output "1"
     run grep -cE "return result\(\{ pr, sha" "${PR_LOOP}"
     assert [ "${output}" -ge 2 ]
@@ -752,9 +770,9 @@ _pl_launch_checks() {
 @test "no template hardcodes a machine path, a session scratchpad or a session URL; repoDir is required" {
     run grep -nE '/tmp/claude-|/home/[a-z]+/|claude.ai/code/session_' "${PR_LOOP}" "${FANOUT}" "${REPO_ROOT}/doc/workflow.md"
     assert_failure
-    run grep -cF "const WORKTREE_ROOT = \`\${REPO_DIR}/../worktree\`" "${PR_LOOP}"
+    run grep -cF "const WORKTREE_ROOT = normPath(\`\${REPO_DIR}/../worktree\`)" "${PR_LOOP}"
     assert_output "1"
-    run grep -c "const REPO_DIR = A.repoDir$" "${PR_LOOP}" "${FANOUT}"
+    run grep -c "const REPO_DIR = \(normPath(A.repoDir)\|A.repoDir\)$" "${PR_LOOP}" "${FANOUT}"
     assert_output --partial "pr-loop.js:1"
     assert_output --partial "milestone-fanout.js:1"
     run grep -n 'sessionUrl' "${PR_LOOP}" "${FANOUT}" "${REPO_ROOT}/doc/workflow.md"
@@ -803,7 +821,7 @@ const parallel = async fns => {
 const workflow = async (options, args) => {
   children.push({ options, args })
   await Promise.resolve()
-  return { issue: args.issue, pr: args.issue, ciState: 'green', codexVerdict: 'mergeable', rounds: 0 }
+  return { issue: args.issue, pr: args.issue, ciState: 'green', codexVerdict: 'not-run', reviewer: 'claude', reviewVerdict: 'mergeable', reviews: 1, rounds: 0 }
 }
 const body = readFileSync(path, 'utf8').replace(/^export const meta/m, 'const meta')
 const run = new (async () => {}).constructor('args', 'parallel', 'workflow', 'phase', 'log', body)
@@ -895,6 +913,20 @@ fi
 exec "$(dirname "$0")/agy-research" "$@"
 SH
     chmod +x "${stub}/agy"
+}
+
+@test "research-verify (node): any repoDir spelling yields a normalized scratch for agy and codex (#1098)" {
+    local dir
+    while IFS= read -r dir; do
+        run _rv_run "$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:7,question:"q"}')" "$(_rv_ok_replies)"
+        assert_success
+        run jq -cr '[(.calls[] | select(.role | test("^(agy|codex-verify):")) | .prompt | [
+            contains("cd '\''/a/b/worktree/.scratch/research-7-0123456789abcdef'\''"),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)])]' <<<"${output}"
+        assert_output '[[true,true],[true,true]]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${RESEARCH}"
+    assert_success
 }
 
 @test "research-verify resolves a fresh model before each agy research call" {
@@ -1245,9 +1277,9 @@ _rv_src_check() {
 @test "research-verify keeps its files outside repoDir, hardcodes no machine path, and never merges or pushes" {
     run grep -nE '/tmp/claude-|/home/[a-z]+/|claude.ai/code/session_' "${RESEARCH}"
     assert_failure
-    run grep -c "const REPO_DIR = A.repoDir$" "${RESEARCH}"
+    run grep -c "const REPO_DIR = normPath(A.repoDir)$" "${RESEARCH}"
     assert_output "1"
-    run grep -cF "const WORKTREE_ROOT = \`\${REPO_DIR}/../worktree\`" "${RESEARCH}"
+    run grep -cF "const WORKTREE_ROOT = normPath(\`\${REPO_DIR}/../worktree\`)" "${RESEARCH}"
     assert_output "1"
     run grep -nE 'gh pr merge|/merge|mergePullRequest|HEAD:main|git push|--auto' "${RESEARCH}"
     assert_failure
@@ -1600,7 +1632,7 @@ _codex_rel_answer() {
 
 @test "pr-loop (node): the codex answer is extracted with local paths rewritten repo-relative, and that file is posted" {
     local dir="${BATS_TEST_TMPDIR}/repo dir/\$(touch ${BATS_TEST_TMPDIR}/pwned);x'q" span
-    local scratch="${dir}/../worktree/.scratch/n1" wt="${dir}/../worktree/n1"
+    local scratch="${dir%/*}/worktree/.scratch/n1" wt="${dir%/*}/worktree/n1"
     local replies='{"implement:": {"status":"ready","reason":""}, "stage-check:Implement": {"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"}, "locate:": {"pr": 9, "sha": "abc"}, "ci:": {"state": "green", "sha": "abc", "detail": ""},
         "review:": {"verdict":"mergeable","defects":[],"limitations":[],"answer":"","suggestions":[]}}'
     run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
@@ -1626,7 +1658,7 @@ _codex_rel_answer() {
     local stub="${BATS_TEST_TMPDIR}/bin" dir scratch
     mkdir -p "${stub}"
     dir="${BATS_TEST_TMPDIR}/dir with space/\$(touch ${BATS_TEST_TMPDIR}/pwned);x'q"
-    scratch="${dir}/../worktree/.scratch/research-7-0123456789abcdef"
+    scratch="${dir%/*}/worktree/.scratch/research-7-0123456789abcdef"
     git init -q "${dir}"
     mkdir -p "${BATS_TEST_TMPDIR}/raw"
     _codex_raw_with_paths "${dir}" "${scratch}" '' > "${BATS_TEST_TMPDIR}/raw/codex.txt"
@@ -1648,6 +1680,7 @@ _rv_stub() {
     mkdir -p "${BATS_TEST_TMPDIR}/bin"
     printf '#!/bin/sh\n%s\n' "$2" > "${BATS_TEST_TMPDIR}/bin/$1"
     chmod +x "${BATS_TEST_TMPDIR}/bin/$1"
+    [[ "$1" != gh ]] || _gh_builtin_jq "${BATS_TEST_TMPDIR}/bin"
 }
 
 # Stand-in agy / codex / gh that succeed; gh logs its args to gh.args and
@@ -1780,6 +1813,36 @@ _rv_assert_fails_closed() {
     assert_output "2"
 }
 
+@test "research-verify (node, exec): the Record retry finds existing parts without host jq (#1104)" {
+    local dir="${BATS_TEST_TMPDIR}/no-jq-retry" replies existing posted args nojq
+    existing="${BATS_TEST_TMPDIR}/existing.json"
+    posted="${BATS_TEST_TMPDIR}/posted"
+    _rv_stubs
+    _rv_stub agy 'awk '\''BEGIN { printf "1. "; for (i = 0; i < 70000; i++) printf "a"; print " [official https://x]" }'\'''
+    _rv_stub codex 'cat >/dev/null; awk '\''BEGIN { print "codex"; for (i = 0; i < 70000; i++) printf "c"; print ""; print "tokens used"; print "5" }'\'''
+    jq -cn '{comments:[
+        {body:"part one\n<!-- research-verify:0123456789abcdef:comment:1/4 -->\n",url:"https://github.com/o/r/issues/7#issuecomment-1"},
+        {body:"unrelated",url:"https://github.com/o/r/issues/7#issuecomment-9"},
+        {body:"<!-- research-verify:0123456789abcdef:comment:2/4 -->",url:"https://github.com/o/r/issues/7#issuecomment-2"}
+    ]}' > "${existing}"
+    _rv_stub gh "if [ \"\$1 \$2\" = 'issue view' ]; then cat '${existing}'; exit; fi; mkdir -p '${posted}'; n=\$(find '${posted}' -type f | wc -l); cp \"\$7\" '${posted}/'\$((n + 1)); echo 'https://github.com/o/r/issues/7#issuecomment-'\$((n + 3))"
+    git init -q "${dir}"
+    replies="$(_rv_with "$(_rv_ok_replies)" 'record:' '{"url":"<stdout>"}')"
+    replies="$(_rv_with "${replies}" 'claude-verify:' "$(jq -cn --arg basis "$(printf '%070000d' 0)" '{claims:[{claim:"c1",verdict:"supported",basis:$basis}]}')")"
+    args="$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:7,question:"q"}')"
+    _rv_model_fixture "${args}"
+    nojq="$(_path_without_jq)"
+
+    PATH="${BATS_TEST_TMPDIR}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${RESEARCH}" "${args}" "${replies}" exec
+    assert_success
+    run jq -r '.error, .result.status, .result.comment' <<<"${output}"
+    assert_output "$(printf '%s\n' null recorded 'https://github.com/o/r/issues/7#issuecomment-4')"
+    run bash -c 'for f in "$1"/*; do grep -m1 "<!-- research-verify:" "$f"; done' _ "${posted}"
+    assert_output "$(printf '%s\n' \
+        '<!-- research-verify:0123456789abcdef:comment:3/4 -->' \
+        '<!-- research-verify:0123456789abcdef:comment:4/4 -->')"
+}
+
 @test "research-verify (node, exec): recorded comments contain no attribution lines" {
     local dir="${BATS_TEST_TMPDIR}/no-attribution" replies posted="${BATS_TEST_TMPDIR}/posted"
     _rv_stubs
@@ -1901,7 +1964,7 @@ _rv_assert_fails_closed() {
     local json="${output}"
     run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | .role | sub(":.*"; ":")] | join(" ")' <<<"${json}"
     assert_output "agy: codex-verify: claude-verify: synthesize: record: repo-check:"
-    run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("Intermediate files (notes, drafts, logs) go ONLY under \"/w/../worktree/.scratch/research-7-0123456789abcdef/\"") | not) | .role] | length' <<<"${json}"
+    run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("Intermediate files (notes, drafts, logs) go ONLY under \"/worktree/.scratch/research-7-0123456789abcdef/\"") | not) | .role] | length' <<<"${json}"
     assert_output "0"
     run jq -r '[.calls[] | select(.role | startswith("nonce:") | not) | select(.prompt | contains("never create, edit or delete any other path under \"/w\"") | not) | .role] | length' <<<"${json}"
     assert_output "0"
@@ -2011,7 +2074,7 @@ _rv_assert_fails_closed() {
     run _pl_run '{"mode":"light","codex":"off"}'
     assert_success
     run jq -cr '[.error, [.calls[].role], ([.calls[].prompt | contains("codex exec")] | any)]' <<<"${output}"
-    assert_output '[null,["prepare:b","implement:#283","review:#283:light","publish:#283","locate:b","stage-check:Implement:#7","auto-body:#7:pending","ci:#7","auto-body:#7:green"],false]'
+    assert_output '[null,["prepare:b","implement:#283","review:#283:light","gates:Light","publish:#283","locate:b","stage-check:Implement:#7","auto-body:#7:pending","ci:#7","auto-body:#7:green"],false]'
 }
 
 @test "milestone-fanout (node): forwards light mode to each child (#310)" {
@@ -2092,10 +2155,11 @@ _pl_stage_run() {
         run git -C "${BATS_TEST_TMPDIR}/worktree/n" rev-parse HEAD
         assert_output "${remote}"
         refute_output "${PL_BEFORE}"
-        run cat "${BATS_TEST_TMPDIR}/gates"
-        assert_output $'test lint\ntest changed'
+        # Gates run in their own job stage; the push script runs none (#755).
+        run jq -e '[.calls[].role] | index("gates:Fix-push") < index("push-check:Fix:#7")' <<<"${json}"
+        assert_success
+        assert [ ! -e "${BATS_TEST_TMPDIR}/gates" ]
         rm -rf "${BATS_TEST_TMPDIR}/worktree/n" "${BATS_TEST_TMPDIR}/remote"
-        rm "${BATS_TEST_TMPDIR}/gates"
     done
 }
 
@@ -2159,6 +2223,56 @@ _pl_stage_run() {
     done
 }
 
+# Mirror every PATH command except jq into one directory: a run under it
+# proves agent tooling needs no host jq (#1104, ADR-0011).
+_path_without_jq() {
+    local dir="${BATS_TEST_TMPDIR}/no-jq" entry tool
+    local -a entries
+    mkdir -p "${dir}"
+    IFS=: read -ra entries <<<"${PATH}"
+    for entry in "${entries[@]}"; do
+        for tool in "${entry}"/*; do
+            [[ -f "${tool}" && -x "${tool}" && "${tool##*/}" != jq ]] || continue
+            [[ -e "${dir}/${tool##*/}" ]] || ln -s "${tool}" "${dir}/${tool##*/}"
+        done
+    done
+    printf '%s\n' "${dir}"
+}
+
+@test "pr-loop (node): stage-check evidence needs no host jq and escapes git status (#1104)" {
+    _pl_stage_setup
+    local root="${BATS_TEST_TMPDIR}" replies args nojq
+    printf 'x\n' > "${root}/worktree/n/a\"b\\c"
+    replies="$(jq -cn --arg sha "${PL_BEFORE}" '{"implement:":{status:"ready",reason:""},"locate:":{pr:7,sha:$sha},
+        "review:":{verdict:"mergeable",defects:[],limitations:[],suggestions:[],answer:"ok"},
+        "ci:":{state:"green",sha:$sha,detail:""},"stage-check:":{evidence:"<stdout>"},"push-check:":{status:"pushed"}}')"
+    args="$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:1104,branch:"b",name:"n",task:"t",implementer:"claude"}')"
+    nojq="$(_path_without_jq)"
+    PL_STAGE=Implement PL_ACTION=dirty PATH="${root}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "${args}" "${replies}" exec-stage-checks
+    assert_success
+    run jq -r '.result.blockingLeft | join("\n")' <<<"${output}"
+    assert_output --partial 'Implement check failed: git status: ?? "a\"b\\c"'
+    assert_output --partial '?? pending.txt'
+    assert_output --partial "local HEAD: ${PL_BEFORE}; remote HEAD: ${PL_BEFORE}; PR head: ${PL_BEFORE}"
+}
+
+@test "pr-loop (node): stage-check evidence keeps control characters as JSON escapes (#1104)" {
+    _pl_stage_setup
+    local root="${BATS_TEST_TMPDIR}" replies args nojq
+    printf '#!/bin/sh\nprintf "bad\\001head\\n"\n' > "${root}/bin/gh"
+    replies="$(jq -cn --arg sha "${PL_BEFORE}" '{"implement:":{status:"ready",reason:""},"locate:":{pr:7,sha:$sha},
+        "review:":{verdict:"mergeable",defects:[],limitations:[],suggestions:[],answer:"ok"},
+        "ci:":{state:"green",sha:$sha,detail:""},"stage-check:":{evidence:"<stdout>"},"push-check:":{status:"pushed"}}')"
+    args="$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:1104,branch:"b",name:"n",task:"t",implementer:"claude"}')"
+    nojq="$(_path_without_jq)"
+    PL_STAGE=Implement PL_ACTION=pushed PATH="${root}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "${args}" "${replies}" exec-stage-checks
+    assert_success
+    run jq -e '.result.blockingLeft | join("\n") | contains("PR head: bad\u0001head")' <<<"${output}"
+    assert_success
+}
+
 @test "pr-loop (node): a missing worktree stops the stage script (#331)" {
     run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
         "$(jq -cn --arg d "${BATS_TEST_TMPDIR}/missing" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:331,branch:"b",name:"n",task:"t"}')" \
@@ -2199,6 +2313,28 @@ _discuss_replies() {
         "codex:":{answer:"Codex private answer",reasons:["https://github.com/o/r/issues/1"],notes:[],risks:[]},
         "compare:":{status:"agreed",conclusion:"Use A",basis:["doc/contract.md:1"],disagreements:[],question:""},
         "record:":{url:"https://github.com/o/r/issues/309#issuecomment-1"}}'
+}
+
+# Each template carries pr-loop's normPath helper unchanged (#1098):
+# workflow scripts cannot import each other.
+_wf_same_norm_path() {
+    local want
+    want="$(grep -x 'const normPath = .*' "${PR_LOOP}")"
+    [[ -n "${want}" ]] && [[ "$(grep -x 'const normPath = .*' "$1")" == "${want}" ]]
+}
+
+@test "discuss (node): any repoDir spelling yields a normalized codex -C/-o and scratch (#1098)" {
+    local dir
+    while IFS= read -r dir; do
+        DISCUSS_ARGS="$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,issue:309,question:"q"}')" \
+            _discuss_run "$(_discuss_replies)"
+        run jq -cr '.calls[] | select(.role | startswith("codex:")) | .prompt | [
+            contains("codex exec --skip-git-repo-check -C /a/b/src -o /a/b/worktree/.scratch/discuss-309-0123456789abcdef/codex-r1.md "),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]' <<<"${output}"
+        assert_output '[true,true]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${WF_DIR}/discuss.js"
+    assert_success
 }
 
 @test "discuss: first answers are independent and receive the approved context" {
@@ -2420,7 +2556,7 @@ _discuss_replies() {
 
 @test "discuss: Record builds before a separate hook checked publication and removes stale bodies" {
     local dir="${BATS_TEST_TMPDIR}/record/repo" scratch posted="${BATS_TEST_TMPDIR}/posted" json replies
-    scratch="${dir}/../worktree/.scratch/discuss-309-0123456789abcdef"
+    scratch="${BATS_TEST_TMPDIR}/record/worktree/.scratch/discuss-309-0123456789abcdef"
     mkdir -p "${scratch}" "${BATS_TEST_TMPDIR}/bin" "${dir}"
     printf 'Unique codex text\ndoc/contract.md:9\n' > "${scratch}/codex-r1.md"
     printf "#!/bin/sh\ncp \"\$7\" \"%s\"\necho https://github.com/o/r/issues/309#issuecomment-1\n" "${posted}" > "${BATS_TEST_TMPDIR}/bin/gh"
@@ -2459,12 +2595,12 @@ _discuss_replies() {
     assert_output '["compare-failed",0]'
 }
 
-@test "pr-loop CI fixes explicitly run only changed unit specs locally (#326)" {
+@test "pr-loop CI fixes explicitly run only lint and touched specs locally (#326, #756)" {
     run _pl_run
     assert_success
     run jq -r '.calls[] | select(.role == "ci:#7") | .prompt' <<<"${output}"
-    assert_output --partial 'Locally run only just test lint and changed unit specs'
-    assert_output --partial 'Never run matrix, integration, system, system-real, acceptance or a whole unit tier locally'
+    assert_output --partial 'Locally run only just test lint and touched specs'
+    assert_output --partial 'Never run just test changed or a whole tier locally; CI runs every tier'
 }
 
 
@@ -2501,7 +2637,7 @@ _scratch_assert_isolated() {
     for nonce in 0123456789abcdef fedcba9876543210; do
         other=0123456789abcdef
         if [ "${nonce}" = "${other}" ]; then other=fedcba9876543210; fi
-        scratch="${BATS_TEST_TMPDIR}/repo/../worktree/.scratch/${template%%-verify}-${issue}-${nonce}"
+        scratch="${BATS_TEST_TMPDIR}/worktree/.scratch/${template%%-verify}-${issue}-${nonce}"
         run jq -cr --arg s "${scratch}" --arg other "${other}" '[.error,.result.status,
             ([.calls[] | select(.role | startswith("nonce:") | not) |
                 (.prompt | contains($s)) and (.prompt | contains($other) | not)] | all)]'             "${BATS_TEST_TMPDIR}/${nonce}.json"
@@ -2612,16 +2748,18 @@ _scratch_assert_isolated() {
     assert_output --partial '維護者'
 }
 
-@test "CI acceptance tracking keeps issue 363 open until runner RED and GREEN evidence exists" {
+@test "CI acceptance tracking keeps issue 363 open until fixed-head evidence exists" {
     run sed -n '/^### CI job 驗收追蹤(#363)$/,/^## /p' "${REPO_ROOT}/doc/workflow.md"
     assert_success
     assert_output --partial 'Refs #363'
     assert_output --partial '#363 保持開啟'
     assert_output --partial '#157'
     assert_output --partial 'F1'
-    assert_output --partial 'GitHub runner'
+    assert_output --partial "固定 head 實跑，附上同一次 CI run 中兩種架構的 \`verify-all\` 成功證據及必要驗收結果"
+    assert_output --partial '沒有取得 F1 的 CI RED'
+    assert_output --partial '歷史上實際取得的是缺少 Ghostty 與舊版'
     assert_output --partial 'RED'
-    assert_output --partial 'GREEN'
+    assert_output --partial '成功證據'
     assert_output --partial 'skipped'
 }
 
@@ -2638,7 +2776,7 @@ _scratch_assert_isolated() {
                 run jq -e --arg b "${base}" '
                     .error == null and .result.ciState == "green" and
                     (.calls[] | select(.role | startswith("implement:")) | .prompt |
-                        contains("git worktree add -b b /work/../worktree/n origin/" + $b)) and
+                        contains("git worktree add -b b /worktree/n origin/" + $b)) and
                     (.calls[] | select(.role | test("^(implement|publish):")) | .prompt |
                         select(contains("gh pr create")) | contains("--base " + $b + " --head b")) and
                     ([.calls[].prompt | test("gh pr merge|mergePullRequest|HEAD:main")] | any | not)
@@ -2667,10 +2805,8 @@ _scratch_assert_isolated() {
                 (.calls[] | select(.role | startswith("review:")) | .prompt |
                     contains("origin/m3/5-acceptance...HEAD")) and
                 ([.calls[].prompt | contains("origin/main") or contains("sync with main by merging")] | any | not) and
-                (.calls[] | select(.role | startswith("implement:")) | .prompt |
-                    if contains("before pushing run just test lint and just test changed") then
-                        contains("just test changed --base origin/m3/5-acceptance")
-                    else true end)
+                ([.calls[].prompt | select(contains("--diff-filter=ACMR"))] | length > 0 and
+                    all(test("git diff --name-only --diff-filter=ACMR [^ ]*origin/m3/5-acceptance[^ ]*[.][.][.]HEAD")))
             ' <<<"${json}"
             assert_success
         done
@@ -2730,9 +2866,30 @@ _pl_resume_run() {
     if [[ $# -ge 3 ]]; then
         replies="$(jq -c --argjson review "$3" '.["review:"] = $review' <<<"${replies}")"
     fi
-    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${template}" \
-        "$(jq -cn --arg d "${root}/src" --argjson a "${extra}" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:386,branch:"b",name:"n",task:"t"} + $a')" \
-        "${replies}" exec-resume
+    local args
+    args="$(jq -cn --arg d "${root}/src" --argjson a "${extra}" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:386,branch:"b",name:"n",task:"t"} + $a')"
+    PATH="${PL_NODE_PATH:-${PATH}}" node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${template}" \
+        "${args}" "${replies}" exec-resume
+}
+
+# Wrap the gh stub in bin dir $1 so --jq filters its output, as gh's
+# built-in jq does; jq stays out of the PATH the tooling runs with (#1104).
+_gh_builtin_jq() {
+    local bin="$1" jq_bin
+    jq_bin="$(command -v jq)"
+    mv "${bin}/gh" "${bin}/gh-raw"
+    cat > "${bin}/gh" <<SH
+#!/usr/bin/env bash
+args=() expr=''
+while [[ \$# -gt 0 ]]; do
+    if [[ "\$1" == --jq ]]; then expr="\$2"; shift 2; continue; fi
+    args+=("\$1"); shift
+done
+[[ -n "\${expr}" ]] || exec '${bin}/gh-raw' "\${args[@]}"
+out="\$('${bin}/gh-raw' "\${args[@]}")" || exit
+printf '%s\\n' "\${out}" | '${jq_bin}' -r "\${expr}" || exit 1
+SH
+    chmod +x "${bin}/gh"
 }
 
 @test "pr-loop resume: an empty branch without a PR enters implementation in its worktree (#403)" {
@@ -2742,6 +2899,7 @@ _pl_resume_run() {
     mkdir -p "${root}/bin"
     printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
     chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
     for extra in '{"implementer":"codex"}' '{"implementer":"claude"}' '{"mode":"light"}'; do
         PATH="${root}/bin:${PATH}" run _pl_resume_run "${extra}"
         assert_success
@@ -2760,18 +2918,39 @@ _pl_resume_run() {
     done
 }
 
+@test "pr-loop resume: the open-PR count needs no host jq (#1104)" {
+    _pl_resume_setup
+    local root="${BATS_TEST_TMPDIR}" nojq
+    nojq="$(_path_without_jq)"
+    mkdir -p "${root}/bin"
+    printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
+    chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
+    PL_NODE_PATH="${root}/bin:${nojq}" run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    run jq -e '.error == null and .result.pr == 7 and .result.ciState == "green" and
+        ([.calls[].role] | index("implement:#386") < index("ci:#7"))' <<<"${output}"
+    assert_success
+    printf '#!/bin/sh\nprintf "[{\\"number\\":7}]\\n"\n' > "${root}/bin/gh-raw"
+    PL_NODE_PATH="${root}/bin:${nojq}" run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    run jq -e '.error == null and ([.calls[].role | startswith("implement:")] | any | not)' <<<"${output}"
+    assert_success
+}
+
 @test "pr-loop resume: implementation retains diagnosis and points its brief at state (#403)" {
     _pl_resume_setup
     local root="${BATS_TEST_TMPDIR}" extra json
     mkdir -p "${root}/bin" "${root}/worktree/n/.agents/state"
     printf '#!/bin/sh\nprintf "[]\\n"\n' > "${root}/bin/gh"
     chmod +x "${root}/bin/gh"
+    _gh_builtin_jq "${root}/bin"
     printf 'existing diagnosis\n' > "${root}/worktree/n/.agents/state/diagnosis.md"
     for extra in '{"implementer":"codex"}' '{"implementer":"claude"}' '{"mode":"light"}'; do
         PATH="${root}/bin:${PATH}" run _pl_resume_run "${extra}"
         assert_success
         json="${output}"
-        run jq -e --arg state "${root}/src/../worktree/n/.agents/state/" '
+        run jq -e --arg state "${root}/worktree/n/.agents/state/" '
             .error == null and .result.pr == 7 and
             (.calls[] | select(.role | startswith("implement:")) | .prompt |
                 (if contains("brief:\n") then split("brief:\n")[1] else . end) |
@@ -2788,7 +2967,7 @@ _pl_resume_run() {
     run _pl_resume_run '{"pr":7,"base":"acceptance","gates":["just test lint","just test unit test/unit/workflow_spec.bats"]}'
     assert_success
     local json="${output}"
-    run jq -e '.error == null and .result.pr == 7 and .result.codexVerdict == "mergeable" and
+    run jq -e '.error == null and .result.pr == 7 and .result.reviewVerdict == "mergeable" and
         ([.calls[].role | test("^(implement|publish|locate):")] | any | not) and
         (.calls[] | select(.role == "ci:#7") | .prompt | contains("base acceptance")) and
         (.calls[] | select(.role | startswith("review:")) | .prompt | contains("origin/acceptance...HEAD"))' <<<"${json}"
@@ -2806,10 +2985,11 @@ _pl_resume_run() {
     run _pl_resume_run '{"base":"acceptance","gates":["just test lint","just test unit test/unit/workflow_spec.bats"]}'
     assert_success
     json="${output}"
-    run jq -e '.error == null and .result.pr == 7 and .result.codexVerdict == "mergeable" and
+    run jq -e '.error == null and .result.pr == 7 and .result.reviewVerdict == "mergeable" and
         ([.calls[].role | startswith("implement:")] | any | not) and
+        (.calls[] | select(.role == "gates:Resume-publish") | .prompt |
+            contains("-- just test lint`") and contains("-- just test unit test/unit/workflow_spec.bats`")) and
         (.calls[] | select(.role | startswith("publish:")) | .prompt |
-            contains("run just test lint && just test unit test/unit/workflow_spec.bats") and
             contains("git push -u origin b") and contains("--base acceptance --head b") and
             contains("Refs: #386") and contains("noreply") and contains("Body starts with [claude]"))' <<<"${json}"
     assert_success
@@ -2866,7 +3046,7 @@ _pl_resume_run() {
     git -C "${root}/src" worktree remove "${root}/worktree/n"
     run _pl_resume_run '{"pr":7}'
     assert_success
-    run jq -e '.error == null and .result.pr == 7 and .result.codexVerdict == "mergeable" and
+    run jq -e '.error == null and .result.pr == 7 and .result.reviewVerdict == "mergeable" and
         ([.calls[].role | startswith("implement:")] | any | not)' <<<"${output}"
     assert_success
     run git -C "${root}/worktree/n" rev-parse HEAD
@@ -2880,7 +3060,7 @@ _pl_resume_run() {
     _pl_resume_codex_complete
     run _pl_resume_run '{"base":"acceptance","items":[{"issue":386,"branch":"b","name":"n","task":"t","pr":7,"gates":["just test lint","just test unit test/unit/workflow_spec.bats"]}]}' "${FANOUT}"
     assert_success
-    run jq -e '.error == null and .result[0].pr == 7 and .result[0].codexVerdict == "mergeable" and
+    run jq -e '.error == null and .result[0].pr == 7 and .result[0].reviewVerdict == "mergeable" and
         .workflowCalls[0].args.pr == 7 and .workflowCalls[0].args.base == "acceptance" and
         (.calls[] | select(.role == "ci:#7") | .prompt | contains("before pushing run just test lint && just test unit test/unit/workflow_spec.bats")) and
         ([.calls[].role | startswith("implement:")] | any | not)' <<<"${output}"
@@ -2910,7 +3090,7 @@ _pl_resume_run() {
     rm -rf "${root}/worktree/n"
     run _pl_resume_run '{"pr":7}'
     assert_success
-    run jq -e '.error == null and .result.codexVerdict == "mergeable"' <<<"${output}"
+    run jq -e '.error == null and .result.reviewVerdict == "mergeable"' <<<"${output}"
     assert_success
     run git -C "${root}/worktree/n" rev-parse HEAD
     assert_output "${before}"
@@ -2926,15 +3106,15 @@ _pl_resume_run() {
         "${replies}" exec-resume-push
     assert_success
     json="${output}"
-    run jq -e '.error == null and .result.codexVerdict == "mergeable" and
-        ([.calls[].role] | index("push-check:Resume:#7") < index("ci:#7"))' <<<"${json}"
+    run jq -e '.error == null and .result.reviewVerdict == "mergeable" and
+        ([.calls[].role] | index("gates:Resume-push") < index("push-check:Resume:#7") and
+            index("push-check:Resume:#7") < index("ci:#7"))' <<<"${json}"
     assert_success
     run git --git-dir="${root}/remote" rev-parse refs/heads/b
     local remote="${output}"
     run git -C "${root}/worktree/n" rev-parse HEAD
     assert_output "${remote}"
-    run cat "${root}/gates"
-    assert_output $'test lint\ntest changed'
+    assert [ ! -e "${root}/gates" ]
 }
 
 @test "pr-loop resume: unpushed CI repair blocks without publication or review (#396)" {
@@ -3021,6 +3201,7 @@ _handover_replies() {
     jq -n '{"sync:":{state:"synced",repoDir:"/tmp/acceptance",sha:("a" * 40)},"head:":{sha:("a" * 40),labels:["milestone-gate"],milestoneIssue:5,
         checks:(["verify-all (ubuntu-latest)","verify-all (ubuntu-24.04-arm)","ci-passed"] |
             map({name:.,status:"COMPLETED",conclusion:"SUCCESS",url:"https://github.com/o/r/actions/runs/1"}))},
+        "full-run:":{state:"green",line:("full-run: " + ("a" * 40) + " completed success run=9")},
         "artifact-check:":{ok:true},"scratch:":{ok:true},"findings:":{content:"findings: output\n"},"artifact-write:":{ok:true},
         "review:":{line:("交出判定：可交出 head=" + ("a" * 40))},
         "snapshot:":{equal:true,digests:{before:("a" * 64),after:("a" * 64)},diff:[]},
@@ -3028,7 +3209,24 @@ _handover_replies() {
         "independent-codex:":"No defects; config restored.","independent-claude:":"No defects; config restored.",
         "independent-assess:":{codex:{defects:[],insufficientEvidence:[],pendingHuman:[],passingEvidence:[]},claude:{defects:[],insufficientEvidence:[],pendingHuman:[],passingEvidence:[]}},
         "independent-publish:":{sha:("a" * 40),line:("交出判定：可交出 head=" + ("a" * 40)),reports:["https://github.com/o/r/pull/7#issuecomment-2","https://github.com/o/r/pull/7#issuecomment-3"],reviewUrl:"https://github.com/o/r/pull/7#issuecomment-1",url:"https://github.com/o/r/pull/7#issuecomment-4"},
-        "machine:":{content:"machine: output\n"},"evidence:":{evidenceContent:"evidence: output\n",readyContent:"ready: output\n"}} | ."sync:".checks=."head:".checks'
+        "machine:":{content:"machine: output\n"},"evidence:":{evidenceContent:"evidence: output\n",readyContent:"ready: output\n"}} | ."sync:".checks=."head:".checks | ."evidence:" += {sha:."head:".sha,checks:."head:".checks}'
+}
+
+@test "milestone-handover (node): any repoDir spelling yields normalized codex -C/-o paths (#1098)" {
+    local dir sha
+    sha="$(printf 'a%.0s' {1..40})"
+    while IFS= read -r dir; do
+        _handover_run "$(jq -cn --arg d "${dir}" '{repo:"o/r",repoDir:$d,base:"m3/5-acceptance",pr:7}')" \
+            "$(_handover_replies | jq -c --arg d "${dir}" '."sync:".repoDir = $d')"
+        run jq -cr --arg sha "${sha}" '[(.calls[] | select(.role | test("^(sync|review):")) | .prompt | [
+            (contains("work ONLY inside \"/a/b/src\"")),
+            (contains("/../") or contains("/./") or contains("/a//") or contains("src//") | not)]),
+            (.calls[] | select(.role == "review:") | .prompt |
+                contains("codex exec --skip-git-repo-check -C '\''/a/b/src'\'' -o '\''/a/b/src/.agents/state/milestone-handover-7-" + $sha + "/codex-result.json'\''"))]' <<<"${output}"
+        assert_output '[[true,true],[true,true],true]'
+    done < <(_wf_repo_dir_spellings)
+    run _wf_same_norm_path "${WF_DIR}/milestone-handover.js"
+    assert_success
 }
 
 @test "milestone-handover defers every PR comment until both independent reports are ready (#603)" {
@@ -3052,9 +3250,9 @@ _handover_replies() {
 @test "milestone-handover prepares evidence in ordered unstructured stages without publishing readiness (#412)" {
     _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "$(_handover_replies)"
     jq -e '.result.status == "prepared" and
-        [.calls[].role] == ["sync:","head:","scratch:","findings:","artifact-write:Findings","artifact-check:Review","review:","artifact-check:Machine","machine:","artifact-write:Machine","snapshot:codex-before","independent-codex:","independent-cleanup:","snapshot:codex-after","snapshot:claude-before","independent-claude:","independent-claude-cleanup:","snapshot:claude-after","independent-assess:","artifact-write:Independent reports","independent-publish:","artifact-check:Evidence","evidence:","artifact-write:Evidence","artifact-check:Prepared"] and
+        [.calls[].role] == ["sync:","head:","full-run:","scratch:","findings:","artifact-write:Findings","artifact-check:Review","review:","artifact-check:Machine","machine:","artifact-write:Machine","snapshot:codex-before","independent-codex:","independent-cleanup:","snapshot:codex-after","snapshot:claude-before","independent-claude:","independent-claude-cleanup:","snapshot:claude-after","independent-assess:","artifact-write:Independent reports","independent-publish:","artifact-check:Evidence","evidence:","artifact-write:Evidence","artifact-check:Prepared"] and
         ([.calls[] | select(.role | test("^(findings|machine|evidence):") | not) | .schema] | all(. == null))' <<<"${output}"
-    jq -e '.calls[3].prompt | contains("OWNER") and contains("F1..Fn") and contains("user entry point")' <<<"${output}"
+    jq -e '.calls[4].prompt | contains("OWNER") and contains("F1..Fn") and contains("user entry point")' <<<"${output}"
     jq -e '.calls[] | select(.role == "review:") | .prompt | contains("codex exec") and contains("doc/acceptance.md") and contains("actually prints") and contains("local scratch only")' <<<"${output}"
     jq -e '.calls[] | select(.role == "machine:") | .prompt | contains("safeRun=true") and contains("backup+restore") and contains("max 2 worktool-test")' <<<"${output}"
     jq -e '.calls[] | select(.role == "evidence:") | .prompt | contains("| 目標 | 使用者實際入口 | 測試或驗收項目 | 證據 |") and contains("Do not post")' <<<"${output}"
@@ -3064,6 +3262,29 @@ _handover_replies() {
     refute_output --partial '允許合併'
     run jq -e '[.calls[].prompt | test("gh pr merge|/merge")] | any | not' <<<"${output}"
     assert_success
+}
+
+# #837: hand-over requires a green full serial run of the exact head.
+@test "milestone-handover requires a green full serial run of the exact head before Scratch (#837)" {
+    _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "$(_handover_replies)"
+    jq -e '.result.status == "prepared"' <<<"${output}"
+    jq -e '.calls[] | select(.role == "full-run:") | .prompt |
+        contains("./.agents/script/monitor/full-run.sh --repo o/r --sha " + ("a" * 40) + " --dispatch") and
+        contains("--wait 540") and contains("10800") and
+        contains("both architectures") and contains("actual-checkout SHA verification")' <<<"${output}"
+    jq -e '[.calls[].phase] | index("Full run") == 2' <<<"${output}"
+}
+
+@test "milestone-handover refuses hand-over when the head has no green full serial run (#837)" {
+    local reply
+    for reply in '{"state":"pending","line":"full-run: x running"}' \
+        '{"state":"failed","line":"full-run: x completed failure run=9"}' \
+        '{"state":"green","line":"full-run: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb completed success run=9"}' \
+        '"prose instead of JSON"'; do
+        _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' \
+            "$(_handover_replies | jq --argjson r "${reply}" '."full-run:" = $r')"
+        jq -e '.result.status == "full-run-not-green" and ([.calls[].role] | index("scratch:") == null)' <<<"${output}"
+    done
 }
 
 @test "milestone-handover pins one bounded foreground codex launch with literal paths and forbids detaching (#453)" {
@@ -3184,7 +3405,7 @@ _pl_retry_run() {
     run jq -e '.error == null and .result.ciState == "green" and
         ([.calls[].role | select(startswith("implement:"))] | length) == 2 and
         (.calls[] | select(.role == "implement:#417:retry1") | .prompt |
-            contains("Continue implementation") and contains("/work/../worktree/n") and
+            contains("Continue implementation") and contains("/worktree/n") and
             (contains("git worktree add") | not)) and
         ([.calls[].role] | index("implement-wait:#417:retry1") < index("implement:#417:retry1"))' <<<"${output}"
     assert_success
@@ -3384,8 +3605,9 @@ _pl_retry_run() {
     run jq -e '.result.status == "sync-blocked" and [.calls[].phase] == ["Sync"] and
         (.result.report.error | contains("verify-all (ubuntu-latest)") and contains("test failed")) and
         (.calls[0].prompt | contains("Check for failures before sleeping or starting another round") and
-            contains("FAILURE, ERROR, CANCELLED, TIMED_OUT, ACTION_REQUIRED, STARTUP_FAILURE, STALE, NEUTRAL or SKIPPED") and
-            contains("Exclude only milestone-gate-approval") and
+            contains("FAILURE, ERROR, CANCELLED, TIMED_OUT, ACTION_REQUIRED, STARTUP_FAILURE, STALE or NEUTRAL") and
+            contains("SKIPPED is a failure unless the routing predicate above proves an inactive CI placeholder") and
+            contains("Exclude milestone-gate-approval as before") and
             contains("return its name, URL and concrete failure reason"))' <<<"${output}"
     assert_success
 }
@@ -3422,15 +3644,15 @@ _pl_retry_run() {
 @test "milestone-handover initializes scratch exactly once after Head and stops on failure (#423)" {
     _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "$(_handover_replies)"
     local json="${output}"
-    run jq -e '.result.status == "prepared" and [.calls[].role][0:4] ==
-        ["sync:","head:","scratch:","findings:"] and
+    run jq -e '.result.status == "prepared" and [.calls[].role][0:5] ==
+        ["sync:","head:","full-run:","scratch:","findings:"] and
         ([.calls[] | select(.role == "scratch:")] | length) == 1 and
         (.calls[] | select(.role == "scratch:") | .prompt | contains("rm -rf --") and contains("mkdir -p --")) and
         ([.calls[] | select(.role != "scratch:") | .prompt | contains("rm -rf")] | any | not)' <<<"${json}"
     assert_success
     _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' \
         "$(_handover_replies | jq '."scratch:"={error:"mkdir failed"}')"
-    jq -e '.result.status == "scratch-failed" and [.calls[].role] == ["sync:","head:","scratch:"]' <<<"${output}"
+    jq -e '.result.status == "scratch-failed" and [.calls[].role] == ["sync:","head:","full-run:","scratch:"]' <<<"${output}"
 }
 
 @test "milestone-handover checks real nonempty artifacts before stages and preserves successful output (#423)" {
@@ -3445,7 +3667,7 @@ _pl_retry_run() {
     assert_success
     json="${output}"
     run jq -e '.result.status == "prepared" and
-        [.calls[].role] == ["sync:","head:","scratch:","findings:","artifact-write:Findings","artifact-check:Review",
+        [.calls[].role] == ["sync:","head:","full-run:","scratch:","findings:","artifact-write:Findings","artifact-check:Review",
             "review:","artifact-check:Machine","machine:","artifact-write:Machine","snapshot:codex-before","independent-codex:","independent-cleanup:","snapshot:codex-after","snapshot:claude-before","independent-claude:","independent-claude-cleanup:","snapshot:claude-after","independent-assess:","artifact-write:Independent reports","independent-publish:","artifact-check:Evidence","evidence:","artifact-write:Evidence","artifact-check:Prepared"] and
         ([.ran[] | select(.cmd | contains("test -s"))] | length) == 4' <<<"${json}"
     assert_success
@@ -3622,7 +3844,8 @@ _pl_retry_run() {
     assert_success
     run jq -e '.error == null and .result.ciState == "green" and
         (.calls[] | select(.role | startswith("gates:")) | .effort == "low" and
-          (.prompt | contains("just job start") and contains("just job wait") and contains("just test changed"))) and
+          (.prompt | contains("just job start") and contains("just job wait") and contains("-- just test lint`") and
+            contains("--diff-filter=ACMR") and (contains("test changed") | not))) and
         ([.calls[].role] | index("gates:Implement") < index("publish:Implement"))' <<<"${output}"
     assert_success
 }
@@ -3771,11 +3994,11 @@ JS
     assert_success
 }
 
-@test "pr-loop publishes a verified adoption comment without replacing the PR body (#552)" {
+@test "pr-loop publishes a verified adoption comment and updates only stale PR sections (#552)" {
     run _pl_blocked_run codex
     assert_success
     run jq -e '.calls[] | select(.role == "adoption:#7:r1") | .prompt |
-        contains("Do not edit the existing PR description") and
+        contains("update the affected human-written sections") and
         contains("[claude] 採納第 1 輪:") and contains("gh pr comment 7 --repo o/r --body-file") and
         contains("read the posted comment back")' <<<"${output}"
     assert_success
@@ -3815,11 +4038,11 @@ SH
     chmod +x "${root}/bin/just"
 }
 
-@test "pr-loop Codex fix summary can be published by the workflow identity (#561)" {
+@test "pr-loop adoption comment of a codex fix round can be published by the workflow identity (#561, #804)" {
     run _pl_blocked_run codex
     assert_success
     local body="${BATS_TEST_TMPDIR}/adoption.md" input
-    jq -er '.calls[] | select(.role == "fix:#7:r1") | .prompt |
+    jq -er '.calls[] | select(.role == "adoption:#7:r1") | .prompt |
         [scan("\\[[a-z]+\\] 採納第 [0-9]+ 輪:")] | last' <<<"$output" > "$body"
     printf 'Resolved finding in commit abc.\n' >> "$body"
     input="$(jq -cn --arg cwd "$REPO_ROOT" --arg cmd "gh pr comment 7 --repo ycpss91255/worktool --body-file $body" \
@@ -3834,8 +4057,8 @@ SH
     run _pl_run '{"mode":"light","codex":"off","base":"acceptance"}'
     assert_success
     json="$output"
-    jq -er '.calls[] | select(.role | startswith("review:")) | .prompt |
-        capture("Run (?<commands>just test lint.*?) blocking in the foreground after fixes"; "m").commands' \
+    jq -er '.calls[] | select(.role == "gates:Light") | .prompt |
+        [match("just job start \u0027[^\u0027]*\u0027 -- (.*?)` then"; "gm").captures[0].string] | join(" && ")' \
         <<<"$json" > "${root}/gates.sh"
     run bash -c 'cd "$1" && PATH="$1/bin:$PATH" GATE_LOG="$1/calls" bash gates.sh' _ "${root}"
     assert_success
@@ -4143,7 +4366,7 @@ SH
         run _pl_run '{}' '{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"}' '{"evidence":"<stdout>"}' exec-red-record
     assert_success
     json="$output"
-    run jq -e '.result.codexVerdict == "mergeable" and
+    run jq -e '.result.reviewVerdict == "mergeable" and
         ([.ran[] | select(.cmd | startswith("gh pr view"))] | length == 1) and
         .result.blockingLeft == [] and
         (.ran[] | select(.cmd | startswith("gh pr view")) | .stdout | utf8bytelength < 16384)' <<<"$json"
@@ -4164,7 +4387,7 @@ SH
         run _pl_run '{}' '{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"}' '{"evidence":"<stdout>"}' exec-red-record
     assert_success
     json="$output"
-    run jq -e '.result.codexVerdict == "mergeable" and
+    run jq -e '.result.reviewVerdict == "mergeable" and
         ([.ran[] | select(.cmd | startswith("gh pr view"))] | length == 1) and
         (.ran[] | select(.cmd | startswith("gh pr view")) | .stdout |
             utf8bytelength < 16384) and .result.blockingLeft == []' <<<"$json"
@@ -4186,7 +4409,7 @@ SH
         json="$output"
         expected=mergeable
         if [ "$scenario" = absent ]; then expected=blocked; fi
-        run jq -e --arg expected "$expected" '.result.codexVerdict == $expected and
+        run jq -e --arg expected "$expected" '(if $expected == "blocked" then .result.codexVerdict == "blocked" else .result.reviewVerdict == $expected end) and
             ([.ran[] | select(.cmd | startswith("gh pr view"))] | length == 1) and
             (.ran[] | select(.cmd | startswith("gh pr view")) | .stdout | utf8bytelength < 16384) and
             .result.blockingLeft == (if $expected == "blocked" then
@@ -4220,7 +4443,7 @@ SH
         run _pl_run '{}' '{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"}' '{"evidence":"<stdout>"}' exec-red-record
     assert_success
     json="$output"
-    run jq -e '.result.codexVerdict == "mergeable" and
+    run jq -e '.result.reviewVerdict == "mergeable" and
         .result.blockingLeft == [] and
         ([.ran[] | select(.cmd | startswith("gh pr view"))] | length == 1) and
         (.ran[] | select(.cmd | startswith("gh pr view")) | .stdout | utf8bytelength < 16384)' <<<"$json"
@@ -4265,7 +4488,7 @@ SH
             run _pl_run '{}' '{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"}' '{"evidence":"<stdout>"}' exec-red-record
         assert_success
         json="$output"
-        run jq -e --arg expected "$expected" '.result.codexVerdict == $expected and
+        run jq -e --arg expected "$expected" '(if $expected == "blocked" then .result.codexVerdict == "blocked" else .result.reviewVerdict == $expected end) and
             .result.blockingLeft == (if $expected == "blocked" then
                 ["PR 缺少 RED 紀錄；請補上實際指令與失敗 TAP 輸出後重跑"] else [] end) and
             ([.ran[] | select(.cmd | startswith("gh pr view"))] | length == 1) and
@@ -4304,7 +4527,7 @@ Reason: 僅修正文句，沒有行為變更。'; do
             json="$output"
             expected=blocked
             if [[ "$body" == *'Reason: 僅'* ]]; then expected=mergeable; fi
-            run jq -e --arg expected "$expected" '.result.codexVerdict == $expected and
+            run jq -e --arg expected "$expected" '(if $expected == "blocked" then .result.codexVerdict == "blocked" else .result.reviewVerdict == $expected end) and
                 .result.blockingLeft == (if $expected == "blocked" then
                     ["PR 缺少 RED 紀錄；請補上實際指令與失敗 TAP 輸出後重跑"] else [] end) and
                 ([.ran[] | select(.cmd | startswith("gh pr view"))] | length == 1) and
@@ -4339,7 +4562,7 @@ Reason: 僅修正文句，沒有行為變更。'; do
     args="$(jq -cn --arg d "$root" '{repo:"o/r",repoDir:$d,base:"m3/5-acceptance",pr:7}')"
     replies="$(_handover_replies | jq --arg d "$root" '
         ."sync:".repoDir=$d | ."machine:"={content:"機器證據\n\n"} |
-        ."evidence:"={evidenceContent:"[claude] 證據\n",readyContent:"[claude] 待驗收\n\n"}')"
+        ."evidence:" += {evidenceContent:"[claude] 證據\n",readyContent:"[claude] 待驗收\n\n"}')"
     run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" \
         "${WF_DIR}/milestone-handover.js" "$args" "$replies" exec-handover-files
     assert_success
@@ -4389,7 +4612,7 @@ Reason: 僅修正文句，沒有行為變更。'; do
         ."sync:".repoDir=$d | ."findings:".content="ORIGINAL ledger\n" |
         ."machine:".content="ORIGINAL ledger\n" | ."independent-codex:"="ORIGINAL ledger\n" |
         ."independent-claude:"="ORIGINAL ledger\n" |
-        ."evidence:"={evidenceContent:"ORIGINAL ledger\n",readyContent:"ORIGINAL ledger\n"}')"
+        ."evidence:" += {evidenceContent:"ORIGINAL ledger\n",readyContent:"ORIGINAL ledger\n"}')"
     for row in 'Findings:findings.md:findings-failed' 'Machine:machine.md:machine-failed' \
         'Independent reports:independent-codex-report.md:independent-publish-failed' \
         'Independent reports:independent-claude-report.md:independent-publish-failed' \
@@ -4422,7 +4645,7 @@ Reason: 僅修正文句，沒有行為變更。'; do
          ("允許" + "合併") + "\ncodex node -e\n中文𠮷 ` $HOME '\''\n\n") as $data |
         ."findings:".content=$data | ."machine:".content=$data |
         ."independent-codex:"=$data | ."independent-claude:"=$data |
-        ."evidence:"={evidenceContent:$data,readyContent:$data}' > "$replies"
+        ."evidence:" += {evidenceContent:$data,readyContent:$data}' > "$replies"
     run env HANDOVER_REAL_HOOKS=1 node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" \
         "${WF_DIR}/milestone-handover.js" "$args" "@$replies" exec-handover-files
     assert_success
@@ -4670,7 +4893,7 @@ Reason: 僅修正文句，沒有行為變更。'; do
             "{\"verdict\":\"${verdict}\",\"defects\":[],\"limitations\":[\"environment risk\"],\"suggestions\":[\"optional cleanup\"],\"answer\":\"review complete\"}"
         assert_success
         json="${output}"
-        run jq -e '.error == null and .result.codexVerdict == "mergeable" and
+        run jq -e '.error == null and .result.reviewVerdict == "mergeable" and
             .result.blockingLeft == [] and .result.limitations == ["environment risk"] and
             .result.suggestions == ["optional cleanup"] and
             ([.calls[] | select(.role | startswith("fix:"))] | length) == 0' <<<"${json}"
@@ -4815,6 +5038,510 @@ _pl_auto_body() {
     done
 }
 
+@test "milestone-handover ignores superseded cancelled checks in Sync and Head (#690)" {
+    local replies
+    replies="$(_handover_replies | jq '
+        ."head:".checks |= map(. + {completedAt:"2026-10-30T02:00:00Z"}) |
+        ."head:".checks += (."head:".checks | map(. + {conclusion:"CANCELLED",completedAt:"2026-10-30T01:00:00Z"})) |
+        ."sync:".checks=."head:".checks')"
+    _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "${replies}"
+    run jq -e '.result.status == "prepared"' <<<"${output}"
+    assert_success
+}
+
+@test "milestone-handover ignores superseded cancelled checks when Evidence re-queries (#690)" {
+    local replies
+    replies="$(_handover_replies | jq '
+        ."evidence:".checks |= map(. + {completedAt:"2026-10-30T02:00:00Z"}) |
+        ."evidence:".checks += (."evidence:".checks |
+            map(. + {conclusion:"CANCELLED",completedAt:"2026-10-30T01:00:00Z"}))')"
+    _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "${replies}"
+    run jq -e '.result.status == "prepared"' <<<"${output}"
+    assert_success
+}
+
+@test "milestone-handover blocks a failing latest check in every check stage (#690)" {
+    local stage replies
+    for stage in sync head evidence; do
+        replies="$(_handover_replies | jq --arg stage "${stage}:" '
+            .[$stage].checks = ."head:".checks |
+            .[$stage].checks |= map(. + {completedAt:"2026-10-30T01:00:00Z"}) |
+            .[$stage].checks += [{name:"ci-passed",status:"COMPLETED",conclusion:"FAILURE",
+                completedAt:"2026-10-30T02:00:00Z",url:"https://example.test/latest"}]')"
+        _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "${replies}"
+        run jq -e --arg stage "${stage}" '.result.status == ($stage + (if $stage == "evidence" then "-failed" else "-blocked" end))' <<<"${output}"
+        assert_success
+    done
+}
+
+@test "milestone-handover waits for a latest in-progress run instead of accepting older success (#690)" {
+    local stage replies
+    for stage in sync head evidence; do
+        replies="$(_handover_replies | jq --arg stage "${stage}:" '
+            .[$stage].checks = ."head:".checks |
+            .[$stage].checks |= map(. + {completedAt:"2026-10-30T01:00:00Z"}) |
+            .[$stage].checks += [{name:"ci-passed",status:"IN_PROGRESS",conclusion:null,
+                completedAt:null,runCreatedAt:"2026-10-30T02:00:00Z",url:"https://example.test/running"}]')"
+        _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "${replies}"
+        run jq -e --arg role "${stage}:" '
+            .result.status != "prepared" and
+            (.calls[] | select(.role == $role) | .prompt |
+                contains("A latest IN_PROGRESS or QUEUED entry means wait, never green") and
+                contains("total elapsed wall-clock cap of 7200 seconds"))' <<<"${output}"
+        assert_success
+    done
+}
+
+@test "milestone-handover waits for newer running workflow even when older run completes later (#690)" {
+    local stage replies
+    for stage in sync head evidence; do
+        replies="$(_handover_replies | jq --arg stage "${stage}:" '
+            .[$stage].checks = ."head:".checks |
+            .[$stage].checks |= map(. + {runCreatedAt:"2026-10-30T01:00:00Z",completedAt:"2026-10-30T03:00:00Z"}) |
+            .[$stage].checks += [{name:"ci-passed",status:"IN_PROGRESS",conclusion:null,
+                completedAt:null,runCreatedAt:"2026-10-30T02:00:00Z",url:"https://example.test/newer"}]')"
+        _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "${replies}"
+        run jq -e '.result.status != "prepared"' <<<"${output}"
+        assert_success
+    done
+}
+
+@test "milestone-handover fails closed for mixed check timestamp kinds in every stage (#690)" {
+    local stage replies
+    for stage in sync head evidence; do
+        replies="$(_handover_replies | jq --arg stage "${stage}:" '
+            .[$stage].checks = ."head:".checks |
+            .[$stage].checks |= map(. + {completedAt:"2026-10-30T03:00:00Z"}) |
+            .[$stage].checks += [{name:"ci-passed",status:"IN_PROGRESS",conclusion:null,
+                completedAt:null,runCreatedAt:"2026-10-30T02:00:00Z",url:"https://example.test/newer"}]')"
+        _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "${replies}"
+        run jq -e --arg stage "${stage}" '
+            .result.status == ($stage + (if $stage == "evidence" then "-failed" else "-blocked" end)) and
+            (.result.report.checks | map(select(.name == "ci-passed")) | length == 2)' <<<"${output}"
+        assert_success
+    done
+}
+
+# The shared PR text rule names the update command and keeps the machine section.
+_pl_pr_text_rule() {
+    jq -e --arg role "$1" '[.calls[] | select(.role | startswith($role)) | .prompt] | length > 0 and all(
+        (contains("Do not edit the existing PR description") | not) and
+        contains("update the affected human-written sections") and contains("gh pr edit") and
+        contains("--body-file") and contains("<!-- pr-loop:auto:start -->") and
+        contains("<!-- pr-loop:auto:end -->"))' <<<"$2"
+}
+
+@test "pr-loop publish lets a reused PR update stale human-written sections (#755)" {
+    run _pl_run
+    assert_success
+    run _pl_pr_text_rule "publish:" "${output}"
+    assert_success
+}
+
+@test "pr-loop Claude fix round updates stale human-written PR sections (#755)" {
+    run _pl_blocked_run claude
+    assert_success
+    run _pl_pr_text_rule "fix:" "${output}"
+    assert_success
+}
+
+@test "pr-loop codex fix brief leaves stale PR sections to the workflow's diff comparison (#755, #804)" {
+    run _pl_blocked_run codex
+    assert_success
+    local json="${output}"
+    run jq -e '.calls[] | select(.role == "fix:#7:r1") | .prompt | split("brief:\n")[1] |
+        (contains("Do not edit the existing PR description") | not) and
+        (contains("name every human-written PR description section") | not) and
+        contains("compares the PR description with the pushed diff, updates stale human-written sections")' <<<"${json}"
+    assert_success
+    # The stage that does update stale sections is the one after publication.
+    run jq -e '.calls[] | select(.role == "adoption:#7:r1") | .prompt |
+        contains("Compare the PR description with that diff first")' <<<"${json}"
+    assert_success
+}
+
+@test "pr-loop adoption stage updates stale PR sections and lists them in the comment (#755)" {
+    run _pl_blocked_run codex
+    assert_success
+    local json="${output}"
+    run _pl_pr_text_rule "adoption:" "${json}"
+    assert_success
+    run jq -e '.calls[] | select(.role == "adoption:#7:r1") | .prompt |
+        contains("PR 說明更新:") and contains("[claude] 採納第 1 輪:")' <<<"${json}"
+    assert_success
+}
+
+# Custom gates make every rendered gate list recognisable in prompts.
+PL_755_GATES='["just test lint","just test unit test/unit/x_spec.bats"]'
+
+# No prompt asks for the gate list as one foreground call.
+_pl_no_foreground_gates() {
+    jq -e '.error == null and ([.calls[].prompt |
+        test("x_spec\\.bats\\)? blocking in the foreground|Gates run BLOCKING in the foreground")] | any | not)' <<<"$1"
+}
+
+# A Claude fix round whose commit is still local when the Fix check runs.
+_pl_755_fix_run() {
+    local replies
+    replies='{"implement:":{"status":"ready","reason":""},
+        "stage-check:Implement":{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},
+        "stage-check:Fix":[{"evidence":"{\"ahead\":true,\"status\":\"\",\"localHead\":\"def\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},
+            {"evidence":"{\"status\":\"\",\"localHead\":\"def\",\"remoteHead\":\"def\",\"prHead\":\"def\",\"errors\":\"\"}"}],
+        "push-check:":{"status":"pushed"},"locate:":{"pr":7,"sha":"abc"},"ci:":{"state":"green","sha":"abc","detail":""},
+        "review:":{"verdict":"blocked","defects":["broken"],"limitations":[],"answer":"x","suggestions":[]}}'
+    local extra="${1:-}"
+    [[ -n "${extra}" ]] || extra='{}'
+    replies="$(jq -c --argjson extra "${extra}" '. + $extra' <<<"${replies}")"
+    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "$(jq -cn --argjson gates "${PL_755_GATES}" '{runTag:"test-run",repo:"o/r",repoDir:"/work",issue:283,branch:"b",name:"n",task:"t",implementer:"claude",maxRounds:1,gates:$gates}')" \
+        "${replies}"
+}
+
+@test "pr-loop guardrails point long gates at the job interface (#755)" {
+    local extra
+    for extra in '{}' '{"implementer":"claude"}' '{"mode":"light","codex":"off"}'; do
+        run _pl_run "${extra}"
+        assert_success
+        run jq -e '[.calls[] | select(.role | startswith("implement:")) | .prompt] | length > 0 and all(
+            (contains("Gates run BLOCKING in the foreground") | not) and contains("just job start") and
+            contains("just job wait"))' <<<"${output}"
+        assert_success
+    done
+}
+
+@test "pr-loop Claude fix round runs its gates through jobs (#755)" {
+    run _pl_755_fix_run
+    assert_success
+    local json="${output}"
+    run _pl_no_foreground_gates "${json}"
+    assert_success
+    run jq -e '.calls[] | select(.role == "fix:#7:r1") | .prompt |
+        contains("just job start") and contains("just job wait") and contains("--max-seconds 540") and
+        contains("-- just test unit test/unit/x_spec.bats`")' <<<"${json}"
+    assert_success
+}
+
+@test "pr-loop push-check pushes only after a separate gate job stage (#755)" {
+    run _pl_755_fix_run
+    assert_success
+    local json="${output}"
+    run jq -e '([.calls[].role] | index("gates:Fix-push") < index("push-check:Fix:#7")) and
+        (.calls[] | select(.role == "push-check:Fix:#7") | .prompt |
+            ([match("`(cd [^`]*git push origin[^`]*)`").captures[0].string] | length == 1 and
+             all(contains("just test") | not)))' <<<"${json}"
+    assert_success
+    run _pl_755_fix_run '{"gates:":{"state":"red","detail":"not ok 1 lint"}}'
+    assert_success
+    run jq -e '.result.codexVerdict != "mergeable" and (.result.blockingLeft | length > 0) and
+        ([.calls[].role | startswith("push-check:")] | any | not)' <<<"${output}"
+    assert_success
+}
+
+@test "pr-loop light review and publish leave gates to a job stage (#755)" {
+    run _pl_run "$(jq -cn --argjson gates "${PL_755_GATES}" '{mode:"light",codex:"off",gates:$gates}')"
+    assert_success
+    local json="${output}"
+    run _pl_no_foreground_gates "${json}"
+    assert_success
+    run jq -e '[.calls[].role] | index("review:#283:light") < index("gates:Light") and
+        index("gates:Light") < index("publish:#283")' <<<"${json}"
+    assert_success
+}
+
+@test "pr-loop light gate failure stops before publishing (#755)" {
+    run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        '{"runTag":"test-run","repo":"o/r","repoDir":"/work","issue":283,"branch":"b","name":"n","task":"t","mode":"light"}' \
+        '{"implement:":{"status":"ready","reason":""},"review:":{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"},"gates:":{"state":"red","detail":"not ok 1 lint"}}'
+    assert_success
+    run jq -e '.result.ciState == "none" and (.result.blockingLeft | index("not ok 1 lint") != null) and
+        ([.calls[].role | test("^(publish|ci):")] | any | not)' <<<"${output}"
+    assert_success
+}
+
+@test "pr-loop resume publish runs gates in a job stage before pushing (#755)" {
+    _pl_resume_setup
+    _pl_resume_codex_complete
+    git -C "${BATS_TEST_TMPDIR}/worktree/n" commit -qm 'feat: pending' -m 'Refs: #386' --allow-empty
+    run _pl_resume_run "$(jq -cn --argjson gates "${PL_755_GATES}" '{gates:$gates}')"
+    assert_success
+    local json="${output}"
+    run _pl_no_foreground_gates "${json}"
+    assert_success
+    run jq -e '.result.pr == 7 and ([.calls[].role] | index("gates:Resume-publish") < index("publish:#386:resume"))' <<<"${json}"
+    assert_success
+}
+
+@test "pr-loop resume publish stops on a red gate job without publishing (#755)" {
+    _pl_resume_setup
+    _pl_resume_codex_complete
+    git -C "${BATS_TEST_TMPDIR}/worktree/n" commit -qm 'feat: pending' -m 'Refs: #386' --allow-empty
+    local root="${BATS_TEST_TMPDIR}"
+    run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:386,branch:"b",name:"n",task:"t"}')" \
+        '{"prepare:":{"state":"<stdout>"},"gates:":{"state":"red","detail":"not ok 3 changed spec"},"publish:":{"pr":7,"sha":"abc"}}' exec-resume
+    assert_success
+    run jq -e '.error == null and .result.pr == 0 and
+        (.result.blockingLeft | map(contains("not ok 3 changed spec")) | any) and
+        ([.calls[].role | test("^(publish|ci):")] | any | not)' <<<"${output}"
+    assert_success
+}
+
+@test "pr-loop CI local test rules with custom gates use the job interface (#755)" {
+    run _pl_run "$(jq -cn --argjson gates "${PL_755_GATES}" '{gates:$gates}')"
+    assert_success
+    run _pl_no_foreground_gates "${output}"
+    assert_success
+}
+
+# Evidence the codex-comment stage returns: the PR head and, when found, one clean round comment.
+_pl_755_comment() { jq -cn --arg head "$1" --argjson found "$2" '{evidence: ({head:$head, verdicts:(if $found then [{sections:1, clean:true}] else [] end)} | tojson)}'; }
+
+# Full run with one review reply and a codex-comment reply.
+_pl_755_review_run() {
+    local replies
+    replies='{"implement:":{"status":"ready","reason":""},
+        "stage-check:":{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},
+        "locate:":{"pr":7,"sha":"abc"},"ci:":{"state":"green","sha":"abc","detail":""},
+        "review:":{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"},
+        "comment-snapshot:":{"evidence":"[]"}}'
+    replies="$(jq -c --argjson comment "$2" '. + {"codex-comment:": $comment}' <<<"${replies}")"
+    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "$(jq -cn --argjson extra "$1" '{runTag:"test-run",repo:"o/r",repoDir:"/work",issue:283,branch:"b",name:"n",task:"t"} + $extra')" \
+        "${replies}"
+}
+
+@test "pr-loop reports a Claude review as reviewer claude, never as codex mergeable (#755)" {
+    run _pl_755_review_run '{}' "$(_pl_755_comment abc true)"
+    assert_success
+    run jq -e '.error == null and .result.reviewer == "claude" and .result.reviewVerdict == "mergeable" and
+        .result.codexVerdict == "not-run" and .result.reviews == 1 and .result.rounds == 0 and
+        .result.blockingLeft == [] and ([.calls[].role | startswith("codex-comment:")] | any | not)' <<<"${output}"
+    assert_success
+}
+
+@test "pr-loop codex mergeable requires the round comment at the current head (#755)" {
+    run _pl_755_review_run '{"implementer":"claude"}' "$(_pl_755_comment abc true)"
+    assert_success
+    local json="${output}"
+    run jq -e '.error == null and .result.reviewer == "codex" and .result.reviewVerdict == "mergeable" and
+        .result.codexVerdict == "mergeable" and .result.reviews == 1 and .result.blockingLeft == [] and
+        (.calls[] | select(.role == "review:#7:r1") | .prompt | contains("[codex] 第 1 輪複驗 head abc")) and
+        (.calls[] | select(.role == "codex-comment:#7:r1") | .prompt |
+            contains("gh pr view 7 --repo o/r --json headRefOid,comments"))' <<<"${json}"
+    assert_success
+}
+
+@test "pr-loop codex verdict is not mergeable without a confirmed round comment (#755)" {
+    local comment
+    for comment in null "$(_pl_755_comment abc false)" "$(_pl_755_comment other true)" '{"evidence":"not json"}'; do
+        run _pl_755_review_run '{"implementer":"claude"}' "${comment}"
+        assert_success
+        run jq -e '.error == null and .result.reviewer == "codex" and .result.reviewVerdict == "mergeable" and
+            .result.codexVerdict != "mergeable" and (.result.blockingLeft | length > 0)' <<<"${output}"
+        assert_success
+    done
+}
+
+# Fake gh for the codex comment filters: the snapshot (--json comments) reads
+# PL_COMMENTS_BEFORE, the confirmation (--json headRefOid,comments) reads
+# PL_COMMENTS_AFTER; PL_SNAPSHOT_FAIL=1 fails the snapshot.
+_pl_797_gh() {
+    mkdir -p "${BATS_TEST_TMPDIR}/bin"
+    cat > "${BATS_TEST_TMPDIR}/bin/gh" <<'SH'
+#!/bin/sh
+src="$PL_COMMENTS_BEFORE"
+case " $* " in *" headRefOid,comments "*) src="$PL_COMMENTS_AFTER" ;; *) [ -z "$PL_SNAPSHOT_FAIL" ] || exit 1 ;; esac
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = --jq ]; then
+        jq "$2" "$src"
+        exit "$?"
+    fi
+    shift
+done
+exit 1
+SH
+    chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
+}
+
+# Run a codex-reviewed pr-loop whose review reports no defects; $1 = comments
+# before the review, $2 = comments after it (JSON arrays of {id, body}).
+_pl_797_run() {
+    local root="${BATS_TEST_TMPDIR}" replies
+    jq -n --argjson c "$1" '{headRefOid:"abc", comments:$c}' > "${root}/before.json"
+    jq -n --argjson c "$2" '{headRefOid:"abc", comments:$c}' > "${root}/after.json"
+    _pl_797_gh
+    replies='{"implement:":{"status":"ready","reason":""},
+        "stage-check:":{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},
+        "locate:":{"pr":7,"sha":"abc"},"ci:":{"state":"green","sha":"abc","detail":""},
+        "review:":{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"},
+        "comment-snapshot:":{"evidence":"<stdout>"},"codex-comment:":{"evidence":"<stdout>"}}'
+    PL_COMMENTS_BEFORE="${root}/before.json" PL_COMMENTS_AFTER="${root}/after.json" PATH="${root}/bin:${PATH}" \
+        node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        '{"runTag":"test-run","repo":"o/r","repoDir":"/work","issue":283,"branch":"b","name":"n","task":"t","implementer":"claude"}' \
+        "${replies}" exec-codex-comment
+}
+
+@test "#797: codex mergeable needs a round comment posted after this review began with an empty defect section" {
+    local clean=$'[codex] 第 1 輪複驗 head abc\r\n\n## 缺陷\n\n無\n\n## 已知限制\n\n- slow runner'
+    run _pl_797_run '[{"id":"C1","body":"note"}]' "$(jq -cn --arg b "${clean}" '[{id:"C1",body:"note"},{id:"C2",body:$b}]')"
+    assert_success
+    run jq -e '.error == null and .result.codexVerdict == "mergeable" and .result.blockingLeft == [] and
+        ([.calls[].role] | index("comment-snapshot:#7:r1") as $s | $s != null and $s < index("review:#7:r1"))' <<<"${output}"
+    assert_success
+}
+
+@test "#797: a stale, prefix-only, defect-listing or sectionless round comment never yields codex mergeable" {
+    local stale=$'[codex] 第 1 輪複驗 head abc\n\n## 缺陷\n\n- broken' before after
+    local listed=$'[codex] 第 1 輪複驗 head abc\n\n## 缺陷\n\n1. broken\n\n## 改善建議\n\n無'
+    local prefix=$'[codex] 第 1 輪複驗 head abcdef\n\n## 缺陷\n\n無'
+    local bare=$'[codex] 第 1 輪複驗 head abc\n\n全部通過'
+    local cases=(
+        "$(jq -cn --arg b "${stale}" '[{id:"C1",body:$b}]')|$(jq -cn --arg b "${stale}" '[{id:"C1",body:$b}]')"
+        "[]|$(jq -cn --arg b "${listed}" '[{id:"C2",body:$b}]')"
+        "[]|$(jq -cn --arg b "${prefix}" '[{id:"C2",body:$b}]')"
+        "[]|$(jq -cn --arg b "${bare}" '[{id:"C2",body:$b}]')"
+    )
+    local c
+    for c in "${cases[@]}"; do
+        before="${c%%|*}" after="${c#*|}"
+        run _pl_797_run "${before}" "${after}"
+        assert_success
+        run jq -e '.error == null and .result.reviewVerdict == "mergeable" and
+            .result.codexVerdict == "blocked" and (.result.blockingLeft | length > 0)' <<<"${output}"
+        assert_success
+    done
+}
+
+@test "#807: a defect section holding anything but 無 never yields codex mergeable" {
+    local paragraph=$'[codex] 第 1 輪複驗 head abc\n\n## 缺陷\n\n`lib/x.sh:12` 在空輸入時回 0，屬 fail-open。\n\n## 已知限制\n\n無'
+    local trailing=$'[codex] 第 1 輪複驗 head abc\n\n## 缺陷\n\n無\n另外 `lib/y.sh` 少了錯誤處理。'
+    local body
+    for body in "${paragraph}" "${trailing}"; do
+        run _pl_797_run '[]' "$(jq -cn --arg b "${body}" '[{id:"C2",body:$b}]')"
+        assert_success
+        run jq -e '.error == null and .result.reviewVerdict == "mergeable" and
+            .result.codexVerdict == "blocked" and (.result.blockingLeft | length > 0)' <<<"${output}"
+        assert_success
+    done
+}
+
+@test "#807: the workflow's own [claude] lines after a last 無 defect section still yield codex mergeable" {
+    local last=$'[codex] 第 1 輪複驗 head abc\n\n## 已知限制\n\n- slow runner\n\n## 缺陷\n\n  無  \r\n\n[claude] double-check: full context; every item cites a diff location\n可重現:`gh pr diff 7 --repo o/r | codex exec`'
+    run _pl_797_run '[]' "$(jq -cn --arg b "${last}" '[{id:"C2",body:$b}]')"
+    assert_success
+    run jq -e '.error == null and .result.codexVerdict == "mergeable" and .result.blockingLeft == []' <<<"${output}"
+    assert_success
+}
+
+@test "#797: an unreadable comment snapshot blocks before the codex review" {
+    local clean=$'[codex] 第 1 輪複驗 head abc\n\n## 缺陷\n\n無'
+    PL_SNAPSHOT_FAIL=1 run _pl_797_run '[]' "$(jq -cn --arg b "${clean}" '[{id:"C2",body:$b}]')"
+    assert_success
+    run jq -e '.error == null and .result.codexVerdict == "blocked" and (.result.blockingLeft | length > 0) and
+        ([.calls[].role | startswith("review:")] | any | not)' <<<"${output}"
+    assert_success
+}
+
+@test "pr-loop counts reviews separately from fix rounds (#755)" {
+    local replies
+    replies='{"implement:":{"status":"ready","reason":""},
+        "stage-check:Implement":{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},
+        "stage-check:Fix":{"evidence":"{\"status\":\"\",\"localHead\":\"def\",\"remoteHead\":\"def\",\"prHead\":\"def\",\"errors\":\"\"}"},
+        "locate:":{"pr":7,"sha":"abc"},"ci:":{"state":"green","sha":"abc","detail":""},
+        "review:":[{"verdict":"blocked","defects":["broken"],"limitations":[],"suggestions":[],"answer":"x"},
+            {"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"}]}'
+    run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        '{"runTag":"test-run","repo":"o/r","repoDir":"/work","issue":283,"branch":"b","name":"n","task":"t"}' "${replies}"
+    assert_success
+    run jq -e '.error == null and .result.reviews == 2 and .result.rounds == 1 and
+        .result.reviewer == "claude" and .result.codexVerdict == "not-run"' <<<"${output}"
+    assert_success
+}
+
+# Full run where the Claude review finds a defect; $1 = extra args, $2 = extra replies.
+_pl_769_defect_run() {
+    local replies
+    replies='{"implement:":{"status":"ready","reason":""},
+        "stage-check:Implement":{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},
+        "stage-check:Fix":{"evidence":"{\"status\":\"\",\"localHead\":\"def\",\"remoteHead\":\"def\",\"prHead\":\"def\",\"errors\":\"\"}"},
+        "locate:":{"pr":7,"sha":"abc"},"ci:":{"state":"green","sha":"abc","detail":""},
+        "review:":{"verdict":"blocked","defects":["broken"],"limitations":[],"suggestions":[],"answer":"x"}}'
+    replies="$(jq -c --argjson extra "$2" '. + $extra' <<<"${replies}")"
+    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "$(jq -cn --argjson extra "$1" '{runTag:"test-run",repo:"o/r",repoDir:"/work",issue:283,branch:"b",name:"n",task:"t"} + $extra')" \
+        "${replies}"
+}
+
+@test "pr-loop reports not-run when a Claude review ends the loop with defects left (#769)" {
+    run _pl_769_defect_run '{"maxRounds":0}' '{}'
+    assert_success
+    run jq -e '.error == null and .result.reviewer == "claude" and .result.reviewVerdict == "blocked" and
+        .result.codexVerdict == "not-run" and .result.blockingLeft == ["broken"]' <<<"${output}"
+    assert_success
+}
+
+@test "pr-loop reports blocked on a flow abort after a Claude review (#769)" {
+    local extra
+    for extra in \
+        '{"stage-check:Fix":{"evidence":"{\"status\":\"\",\"localHead\":\"def\",\"remoteHead\":\"def\",\"prHead\":\"def\",\"errors\":\"boom\"}"}}' \
+        '{"ci:":[{"state":"green","sha":"abc","detail":""},{"state":"red","sha":"def","detail":"red after fix"}]}'; do
+        run _pl_769_defect_run '{"maxRounds":1}' "${extra}"
+        assert_success
+        run jq -e '.error == null and .result.reviewer == "claude" and .result.reviews == 1 and
+            .result.codexVerdict == "blocked" and (.result.blockingLeft | length > 0)' <<<"${output}"
+        assert_success
+    done
+}
+
+# Run pr-loop with canned replies; $1 = extra args, $2 = reply overrides.
+_pl_804_run() {
+    local replies='{"implement:":{"status":"ready","reason":""},
+        "stage-check:":{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"},
+        "locate:":{"pr":7,"sha":"abc"},"ci:":{"state":"green","sha":"abc","detail":""},
+        "review:":{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"}}'
+    replies="$(jq -c --argjson o "$2" '. + $o' <<<"${replies}")"
+    node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "$(jq -cn --argjson extra "$1" '{runTag:"test-run",repo:"o/r",repoDir:"/work",issue:283,branch:"b",name:"n",task:"t"} + $extra')" \
+        "${replies}"
+}
+
+# Each condition the pr-loop header and doc/workflow.md name for a codexVerdict,
+# run through the workflow instead of matching their wording (#804).
+@test "#804: every documented codexVerdict condition yields that verdict" {
+    local defect='{"verdict":"blocked","defects":["broken"],"limitations":[],"suggestions":[],"answer":"x"}'
+    local head_fail='{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"boom\"}"}'
+    local -a cases=(
+        'round-1 RED record missing, Claude review|{}|{"red-record:":{"evidence":"[]"}}|.codexVerdict == "blocked" and .reviewer == "none" and .reviews == 0'
+        'round-1 RED record missing, codex review|{"implementer":"claude"}|{"red-record:":{"evidence":"[]"}}|.codexVerdict == "blocked" and .reviewer == "none" and .reviews == 0'
+        'comment snapshot unreadable|{"implementer":"claude"}|{"comment-snapshot:":null}|.codexVerdict == "blocked" and .reviewer == "none" and .reviews == 0'
+        "codex defects left after maxRounds|{\"implementer\":\"claude\",\"maxRounds\":0}|{\"review:\":${defect}}|.codexVerdict == \"blocked\" and .reviewer == \"codex\" and .reviewVerdict == \"blocked\" and .blockingLeft == [\"broken\"]"
+        'codex malformed findings|{"implementer":"claude"}|{"review:":{"verdict":"mergeable"}}|.codexVerdict == "no-output" and .reviewer == "codex" and .reviewVerdict == "no-output" and .blockingLeft == ["review returned missing or malformed findings"]'
+        "Claude defects left after maxRounds|{\"maxRounds\":0}|{\"review:\":${defect}}|.codexVerdict == \"not-run\" and .reviewer == \"claude\" and .reviewVerdict == \"blocked\" and .blockingLeft == [\"broken\"]"
+        'red CI before review|{}|{"ci:":{"state":"red","sha":"abc","detail":"red"}}|.codexVerdict == "skipped" and .sha == "abc" and .ciState == "red" and .reviewer == "none"'
+        'no PR after implementation|{}|{"locate:":null}|.codexVerdict == "none" and .pr == 0'
+        'codex off|{"implementer":"claude","codex":"off"}|{}|.codexVerdict == "off" and .reviewer == "none"'
+        'preparation failure|{"mode":"light"}|{"prepare:":{"state":"missing-job"}}|.codexVerdict == "blocked"'
+        'fresh light red CI|{"mode":"light"}|{"ci:":{"state":"red","sha":"abc","detail":"red"}}|.codexVerdict == "skipped" and .sha == "abc" and .ciState == "red"'
+        'fresh light end|{"mode":"light"}|{}|.codexVerdict == "skipped" and .sha == "abc" and .ciState == "green" and .reviewer == "claude"'
+        'light resume failed review|{"mode":"light","pr":7}|{"prepare:":{"state":"resume"},"review:":{"verdict":"mergeable"}}|.codexVerdict == "skipped" and .reviewVerdict == "no-output"'
+        "light resume PR head check failure|{\"mode\":\"light\",\"pr\":7}|{\"prepare:\":{\"state\":\"resume\"},\"stage-check:\":${head_fail}}|.codexVerdict == \"blocked\" and .reviewer == \"claude\""
+        'light resume gate failure|{"mode":"light"}|{"prepare:":{"state":"resume"},"gates:":{"state":"red","detail":"red"}}|.codexVerdict == "blocked" and .pr == 0'
+        'light resume without a PR|{"mode":"light"}|{"prepare:":{"state":"resume"}}|.codexVerdict == "none" and .pr == 0'
+        'light resume end|{"mode":"light","pr":7}|{"prepare:":{"state":"resume"}}|.codexVerdict == "skipped" and .sha == "abc" and .ciState == "green"'
+    )
+    local c name args over expr
+    for c in "${cases[@]}"; do
+        IFS='|' read -r name args over expr <<<"${c}"
+        run _pl_804_run "${args}" "${over}"
+        assert_success
+        run jq -e ".error == null and (.result | ${expr})" <<<"${output}"
+        if [[ "${status}" -ne 0 ]]; then
+            printf 'case failed: %s\n' "${name}" >&2
+        fi
+        assert_success
+    done
+}
+
 @test "pr-loop appends a missing machine section without changing existing bytes (#681)" {
     local root="$BATS_TEST_TMPDIR/auto"
     mkdir -p "$root"
@@ -4930,13 +5657,128 @@ _pl_auto_body() {
     done
 }
 
+# ciState describes CI on the reported head only: a head no CI stage judged is
+# never green (#810). Every case pins the (sha, ciState) pair: the judged head
+# keeps its verdict, and a head a pushing stage may have moved without a
+# successful re-read is reported unknown as "" with none (#815).
+@test "#810: ciState reports CI of the returned head, never green for an unchecked head" {
+    local ok='{"verdict":"mergeable","defects":[],"limitations":[],"suggestions":[],"answer":"ok"}'
+    local defect='{"verdict":"blocked","defects":["broken"],"limitations":[],"suggestions":[],"answer":"x"}'
+    local abc='{"evidence":"{\"status\":\"\",\"localHead\":\"abc\",\"remoteHead\":\"abc\",\"prHead\":\"abc\",\"errors\":\"\"}"}'
+    local def='{"evidence":"{\"status\":\"\",\"localHead\":\"def\",\"remoteHead\":\"def\",\"prHead\":\"def\",\"errors\":\"\"}"}'
+    local dirty_def='{"evidence":"{\"status\":\"?? x\",\"localHead\":\"def\",\"remoteHead\":\"def\",\"prHead\":\"def\",\"errors\":\"\"}"}'
+    local fix='{"implementer":"claude","maxRounds":1}'
+    # runner|name|args|reply overrides|expected result. _pl_769_defect_run reviews with
+    # a defect and checks Implement head abc and Fix head def.
+    local -a cases=(
+        "_pl_769_defect_run|Fix check fails on a pushed head|${fix}|{\"stage-check:Fix\":${dirty_def}}|.sha == \"def\" and .ciState == \"none\""
+        "_pl_769_defect_run|Fix check fails on the CI head|${fix}|{\"stage-check:Fix\":${abc}}|.sha == \"abc\" and .ciState == \"green\""
+        "_pl_769_defect_run|Fix check without evidence, codex review|${fix}|{\"stage-check:Fix\":{\"evidence\":\"null\"}}|.sha == \"\" and .ciState == \"none\""
+        "_pl_769_defect_run|Fix check without evidence, Claude review|{\"maxRounds\":1}|{\"stage-check:Fix\":{\"evidence\":\"null\"}}|.sha == \"\" and .ciState == \"none\""
+        "_pl_769_defect_run|adoption comment fails|${fix}|{\"adoption:\":{\"posted\":false}}|.sha == \"def\" and .ciState == \"none\""
+        "_pl_769_defect_run|codex Fix gates fail on the CI head|{\"maxRounds\":1}|{\"gates:\":[{\"state\":\"green\",\"detail\":\"ok\"},{\"state\":\"red\",\"detail\":\"red\"}]}|.codexVerdict == \"blocked\" and .sha == \"abc\" and .ciState == \"green\""
+        "_pl_769_defect_run|codex Fix publication fails|{\"maxRounds\":1}|{\"publish:Fix\":null}|.codexVerdict == \"blocked\" and .sha == \"\" and .ciState == \"none\" and .blockingLeft == [\"publication failed\"]"
+        "_pl_769_defect_run|post-Fix CI returns nothing|${fix}|{\"ci:\":[{\"state\":\"green\",\"sha\":\"abc\",\"detail\":\"\"},null]}|.codexVerdict == \"blocked\" and .sha == \"\" and .ciState == \"none\""
+        "_pl_804_run|CI returns nothing before review|{}|{\"ci:\":null}|.codexVerdict == \"skipped\" and .sha == \"\" and .ciState == \"none\""
+        "_pl_804_run|light CI returns nothing|{\"mode\":\"light\"}|{\"ci:\":null}|.codexVerdict == \"skipped\" and .sha == \"\" and .ciState == \"none\""
+        "_pl_804_run|full resume check without evidence after CI|{\"pr\":7,\"codex\":\"off\",\"implementer\":\"claude\"}|{\"prepare:\":{\"state\":\"resume\"},\"stage-check:\":[${abc},{\"evidence\":\"null\"}]}|.codexVerdict == \"blocked\" and .sha == \"abc\" and .ciState == \"green\""
+        "_pl_769_defect_run|post-Fix CI green without a sha|${fix}|{\"review:\":[${defect},${ok}],\"ci:\":[{\"state\":\"green\",\"sha\":\"abc\",\"detail\":\"\"},{\"state\":\"green\",\"sha\":\"\",\"detail\":\"\"}]}|.sha == \"def\" and .ciState == \"green\""
+        "_pl_769_defect_run|post-Fix CI red without a sha|${fix}|{\"ci:\":[{\"state\":\"green\",\"sha\":\"abc\",\"detail\":\"\"},{\"state\":\"red\",\"sha\":\"\",\"detail\":\"red\"}]}|.sha == \"def\" and .ciState == \"red\""
+        "_pl_804_run|light resume head moved after CI|{\"mode\":\"light\",\"pr\":7}|{\"prepare:\":{\"state\":\"resume\"},\"stage-check:\":[${abc},${def}]}|.sha == \"def\" and .ciState == \"none\""
+        "_pl_804_run|full resume head moved after CI|{\"pr\":7,\"codex\":\"off\",\"implementer\":\"claude\"}|{\"prepare:\":{\"state\":\"resume\"},\"stage-check:\":[${abc},${def}]}|.sha == \"def\" and .ciState == \"none\""
+        "_pl_804_run|light CI without a sha reports the checked head|{\"mode\":\"light\"}|{\"locate:\":{\"pr\":7,\"sha\":\"old\"},\"ci:\":{\"state\":\"green\",\"sha\":\"\",\"detail\":\"\"}}|.sha == \"abc\" and .ciState == \"green\""
+    )
+    local c runner name args over expr got failed=0
+    for c in "${cases[@]}"; do
+        IFS='|' read -r runner name args over expr <<<"${c}"
+        run "${runner}" "${args}" "${over}"
+        assert_success
+        got="${output}"
+        run jq -e ".error == null and (.result | ${expr})" <<<"${got}"
+        if [[ "${status}" -ne 0 ]]; then
+            printf 'case failed: %s: %s\n' "${name}" "$(jq -c '[.error, (.result | {sha, ciState, codexVerdict})]' <<<"${got}")" >&2
+            failed=1
+        fi
+    done
+    assert_equal "${failed}" 0
+}
+
+@test "pr-loop reports not-run when a Claude review returns malformed findings (#784)" {
+    run _pl_769_defect_run '{"maxRounds":1}' '{"review:":{"verdict":"mergeable"}}'
+    assert_success
+    run jq -e '.error == null and .result.reviewer == "claude" and .result.reviews == 1 and
+        .result.reviewVerdict == "no-output" and .result.codexVerdict == "not-run" and
+        .result.rounds == 0 and .result.blockingLeft == ["review returned missing or malformed findings"]' <<<"${output}"
+    assert_success
+}
+
+@test "doc/workflow.md lists a malformed Claude review among the not-run ends (#784)" {
+    run grep -F '審查迴圈正常結束時' "${REPO_ROOT}/doc/workflow.md"
+    assert_success
+    assert_output --partial '審查回傳缺漏或格式錯誤的結果'
+    assert_output --partial "\`reviewVerdict\` 是 \`no-output\`"
+}
+
+@test "milestone-fanout logs the reviewer and review verdict of each child (#755)" {
+    run _fanout_batches '{}'
+    assert_success
+    run jq -e '.error == null and ([.logs[] | select(contains(" done:"))] |
+        all(contains("reviewer=claude review=mergeable reviews=1")))' <<<"${output}"
+    assert_success
+}
+
+@test "pr-loop default gates run lint and touched specs, never just test changed (#756)" {
+    _pl_light_gate_repo
+    local root="${BATS_TEST_TMPDIR}/light" extra json
+    for extra in '{"base":"acceptance"}' '{"base":"acceptance","mode":"light","codex":"off"}'; do
+        run _pl_run "${extra}"
+        assert_success
+        json="$output"
+        run jq -e '[.calls[] | select(.role | startswith("gates:")) | .prompt] | length > 0 and
+            all(contains("test changed") | not)' <<<"$json"
+        assert_success
+        jq -er '[.calls[] | select(.role | startswith("gates:"))][0] | .prompt |
+            [match("just job start \u0027[^\u0027]*\u0027 -- (.*?)` then"; "gm").captures[0].string] | join(" && ")' \
+            <<<"$json" > "${root}/gates.sh"
+        rm -f "${root}/calls"
+        run bash -c 'cd "$1" && PATH="$1/bin:$PATH" GATE_LOG="$1/calls" bash gates.sh' _ "${root}"
+        assert_success
+        run sort "${root}/calls"
+        assert_output 'test acceptance test/acceptance/nested/touched.bats
+test integration test/integration/nested/touched.bats
+test lint
+test matrix test/matrix/nested/touched.bats
+test system test/system/nested/touched.bats
+test unit test/unit/nested/touched.bats
+test unit test/unit/new spec.bats
+test unit test/unit/pending.bats'
+    done
+}
+
+@test "pr-loop default local test rules match across modes and implementers (#756)" {
+    local extra json
+    for extra in '{}' '{"implementer":"claude"}' '{"mode":"light","codex":"off"}'; do
+        run _pl_run "${extra}" '{"verdict":"blocked","defects":["broken"],"limitations":[],"suggestions":[],"answer":"x"}'
+        assert_success
+        json="$output"
+        run jq -e '([.calls[].prompt | contains("before pushing run just test lint and just test changed") or
+                contains("changed unit specs")] | any | not) and
+            ([.calls[] | select(.role | test("^(implement|fix):")) | .prompt |
+                if contains("WORKTOOL_AGENT_ROLE=pr-loop") then contains("Run only slice specs and just test lint")
+                else contains("before pushing run lint and only the touched specs") end] | all) and
+            ([.calls[] | select(.role | startswith("ci:")) | .prompt |
+                contains("Locally run only just test lint and touched specs")] | all)' <<<"$json"
+        assert_success
+    done
+}
+
 @test "pr-loop preserves existing RED recheck whitespace acceptance (#681)" {
     local evidence
     evidence="$(jq -cn --arg body $'## RED\n```text\n\vjust test unit test/unit/example_spec.bats\nnot ok 1 regression\n```' \
         '{evidence:([{source:"body",body:$body}] | tojson)}')"
     run _pl_run '{}' '{"defects":[],"limitations":[],"suggestions":[],"answer":"ok"}' "$evidence" canned
     assert_success
-    run jq -e '.result.codexVerdict == "mergeable"' <<<"$output"
+    run jq -e '.result.blockingLeft == [] and .result.codexVerdict != "blocked"' <<<"$output"
     assert_success
 }
 
@@ -4965,4 +5807,82 @@ _pl_auto_body() {
         (.result.blockingLeft | index("final body CI did not go green on the same head") != null)' <<<"$json"
     assert_success
     [[ ! -e "$root/watched" ]]
+}
+
+@test "milestone-handover permits only proven inactive CI route placeholders (#1088)" {
+    local sample checks routing replies mutation
+    sample="${REPO_ROOT}/test/unit/fixture/handover-routing-1087.json"
+    routing="$(cat "${REPO_ROOT}/test/unit/fixture/handover-routing-evidence-1087.json")"
+    checks="$(jq -c '[.retained[] | if .name == "evaluate-approval" and .conclusion == "CANCELLED" then .conclusion="SUCCESS" else . end]' "${sample}")"
+    replies="$(_handover_replies | jq --argjson checks "${checks}" --argjson routing "${routing}" '
+        ."sync:".sha="c274ecd0a999d0b644c748fc77c532c5aed5605a" |
+        ."head:".sha=."sync:".sha | ."head:".checks=$checks | ."head:".routing=$routing')"
+    _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1087}' "${replies}"
+    run jq -e '.result.status == "full-run-not-green"' <<<"${output}"
+    assert_success
+    for mutation in \
+        'map(if .name == "prior-run" then .conclusion="FAILURE" else . end)' \
+        'map(select(.name != "prior-run"))' \
+        'map(if .name == "ci-passed" then .conclusion="SKIPPED" else . end)' \
+        '. + [{name:"unexpected",status:"COMPLETED",conclusion:"SKIPPED"}]'; do
+        replies="$(jq --argjson checks "${checks}" ".\"head:\".checks=(\$checks | ${mutation})" <<<"${replies}")"
+        _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1087}' "${replies}"
+        run jq -e '.result.status == "head-blocked"' <<<"${output}"
+        assert_success
+    done
+    checks="$(jq -c '.retained' "${sample}")"
+    replies="$(jq --argjson checks "${checks}" '."head:".checks=$checks' <<<"${replies}")"
+    _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1087}' "${replies}"
+    run jq -e '.result.status == "head-blocked"' <<<"${output}"
+    assert_success
+}
+
+@test "milestone-handover code-only routing still requires code legs (#1088)" {
+    local routing checks replies mutation
+    routing="$(cat "${REPO_ROOT}/test/unit/fixture/handover-routing-evidence-1087.json")"
+    checks="$(jq -c '[.jobs[] | select(.run_id == 43257942823) | {name,status:(.status|ascii_upcase),conclusion:(.conclusion|ascii_upcase),runId:(.run_id|tostring),url:.html_url}]' <<<"${routing}")"
+    replies="$(_handover_replies | jq --argjson checks "${checks}" --argjson routing "${routing}" '
+        ."sync:".sha="c274ecd0a999d0b644c748fc77c532c5aed5605a" |
+        ."head:".sha=."sync:".sha | ."head:".checks=$checks | ."head:".routing=$routing')"
+    _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1087}' "${replies}"
+    run jq -e '.result.status == "full-run-not-green"' <<<"${output}"
+    assert_success
+    for mutation in 'del(."head:".routing)' \
+        '."head:".routing.jobs |= map(select(.name != "test-unit-verdict"))' \
+        '."head:".routing.jobs |= map(if .name == "test-unit-verdict" then .conclusion="skipped" else . end)' \
+        '."head:".routing.runs |= map(.head_sha="wrong")' \
+        '."head:".routing.source_sha="changed"' \
+        '."head:".routing.expectedJobs += ["new required leg"]' \
+        '."head:".routing.expectedJobs |= .[1:]' \
+        '."head:".routing.jobs |= map(select(.name != "route"))' \
+        '."head:".routing.runs |= map(.repository="other/repo")' \
+        '."head:".routing.runs |= map(.route_line="event pull_request/edited: code path=false")' \
+        '."head:".routing.jobs |= map(if .name == "ci-passed" then .html_url="https://example.invalid/job" else . end)' \
+        '."head:".checks |= map(if .name == "test-unit-verdict" then .conclusion="SKIPPED" else . end)'; do
+        local bad
+        bad="$(jq "${mutation}" <<<"${replies}")"
+        _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1087}' "${bad}"
+        run jq -e '.result.status == "head-blocked"' <<<"${output}"
+        assert_success
+    done
+}
+
+@test "milestone-handover uses the same CI routing proof at every phase (#1088)" {
+    local checks routing replies stage bad
+    checks="$(jq -c '[.retained[] | if .name == "evaluate-approval" and .conclusion == "CANCELLED" then .conclusion="SUCCESS" else . end]' "${REPO_ROOT}/test/unit/fixture/handover-routing-1087.json")"
+    routing="$(cat "${REPO_ROOT}/test/unit/fixture/handover-routing-evidence-1087.json")"
+    replies="$(_handover_replies | jq --argjson checks "${checks}" --argjson routing "${routing}" '
+        walk(if type=="string" then gsub("(?<!a)a{40}(?!a)";"c274ecd0a999d0b644c748fc77c532c5aed5605a") | gsub("https://github.com/o/r/pull/7#";"https://github.com/ycpss91255/worktool/pull/1087#") else . end) |
+        ."sync:".checks=$checks | ."sync:".routing=$routing |
+        ."head:".checks=$checks | ."head:".routing=$routing |
+        ."evidence:".checks=$checks | ."evidence:".routing=$routing')"
+    _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1087}' "${replies}"
+    run jq -e '.result.status == "prepared"' <<<"${output}"
+    assert_success
+    for stage in sync head evidence; do
+        bad="$(jq --arg stage "${stage}:" 'del(.[$stage].routing)' <<<"${replies}")"
+        _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1087}' "${bad}"
+        run jq -e --arg stage "${stage}" '.result.status == ($stage + "-blocked") or ($stage == "evidence" and .result.status != "prepared")' <<<"${output}"
+        assert_success
+    done
 }

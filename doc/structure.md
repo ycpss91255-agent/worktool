@@ -15,7 +15,15 @@ worktool/
 │   ├── approval.sh      milestone-gate 核准判斷(純函式,不呼叫 GitHub API):approval_evaluate / approval_is_human_approval(#187)
 │   ├── attribution.sh   署名行判斷(純函式、一份樣式表):attribution_find / attribution_patterns;agent hook enforce_no_attribution 與 CI 檢查(#271)共用(#270)
 │   ├── commit_attribution.sh  commit 訊息與 PR 說明署名檢查:事件範圍、違規 SHA 與行、修正提示(#271)
-│   ├── commit_email.sh  commit email 判斷(純函式):author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(commit_email_evaluate / commit_email_range,#234)
+│   ├── ci_prior_run.sh  CI meta 路徑的前次 code run 判斷(純函式,不呼叫 GitHub API):ci_prior_run_select / ci_prior_run_evaluate / ci_prior_run_expected_jobs(#688)
+│   ├── commit_email.sh  commit email 判斷:author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(格式判斷為純函式,#234);`<id>+<帳號>` 的 ID 須是該帳號的 GitHub ID(只有 commit_email_lookup_id 呼叫 gh,查詢失敗即擋,#515)(commit_email_evaluate / commit_email_range)
+│   ├── config_backup.sh 驗收設定檔備份與還原
+│   ├── distrobox_manager.sh 容器管理器解析
+│   ├── guard.sh         失敗封閉的狀態原語，區分不存在與無法判定，避免失敗被當作通過
+│   ├── head_sha.sh      驗收紀錄的 commit：取完整 head SHA 與確認工作樹乾淨，失敗封閉(#1096)
+│   ├── realbox_interrupt.sh 實機驗收中斷清理
+│   ├── verify_run.sh    驗收程序執行與訊號處理
+│   ├── git_common_dir.sh linked worktree 的 Git common dir 唯讀掛載參數(test.sh 與 verify-all.sh 共用,#1097)
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)
 ├── box/                 distrobox 盒子清單
 │   └── dev.ini          共用 dev 盒清單(distrobox-assemble 格式;M2 最小工具集)
@@ -26,9 +34,20 @@ worktool/
 │   │   ├── test.sh              測試執行器:host 端旗標 --lint/--unit/.../--system-real
 │   │   │                        (無旗標 = 全部依序跑);容器內以 --ci-* 跑真正的 gate
 │   │   ├── selfcheck.sh         一鍵自檢(使用者 clone 後執行;dry-run 契約 + 無效清單拒絕)
+│   │   ├── verify-all.sh        CI 與本機共用的 verify-all 容器入口(just test verify-all,#1097)
 │   │   └── system-real-entry.sh DinD runner 入口:起巢狀 dockerd、等就緒、跑 real-engine 組、清理
+│   ├── verify/          驗收指令與共用 helper(just verify ...)
+│   │   ├── justfile.verify 驗收命令轉發
+│   │   ├── all.sh       非實機群組入口
+│   │   ├── ui.sh        使用者介面驗證
+│   │   ├── gate.sh      自動 gate 驗證
+│   │   ├── setup.sh     設定驗證
+│   │   ├── diagram.sh   圖面驗證
+│   │   ├── evidence.sh  外部證據驗證
+│   │   ├── realbox.sh   實機驗收
+│   │   └── config_backup_paths.sh 備份路徑 helper
 │   └── box/             dev 盒生命週期(just box ...)
-│       ├── justfile.box         `box` 命名空間:薄轉發到 assemble.sh / bench.sh / setup.sh / status.sh / enter.sh(M3 再加 rm)
+│       ├── justfile.box         `box` 命名空間:薄轉發到 assemble.sh / bench.sh / setup.sh / status.sh / enter.sh
 │       ├── assemble.sh          從清單 assemble dev 盒的薄包裝器(--dry-run / --file / --home / --help);建立時指定盒子獨立 HOME
 │       ├── setup.sh             終端自動進盒設定:--auto-enter / --terminal / --box / --distrobox / --dry-run / --help;寫單一設定檔 + Ghostty 受管區塊 `command = '<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box '<盒>'`(wrapper 與 distrobox 都是已 quote 的絕對路徑,#180;不開 tmux、不碰 ~/.tmux.conf,#179),每次另寫 distrobox.conf 受管區塊(進盒時丟掉 TMUX / TMUX_PANE,#179);見 enter.md)
 │       ├── enter.sh             Ghostty 受管命令與手動進盒共用的包裝層(just box enter):首次啟動偵測(docker inspect StartedAt 零值)、說明 + docker logs 指令 + host log、每 10 秒進度、逾時 / 失敗印原因與復原方式、trap 清背景行程,完成後 exec distrobox enter(#180;--box / --distrobox / --timeout / -- 指令 / --help)
@@ -47,11 +66,12 @@ worktool/
 │   │   ├── system_real_entry_spec.bats  DinD runner 入口:docker 卡死時等待/清理仍在期限內結束
 │   │   ├── justfile_spec.bats    just 文法:根 justfile 只有命名空間、每個 recipe 原封轉發 argv、錯誤來自 just 或腳本本身
 │   │   ├── diagram_spec.bats     README 三張 draw.io 圖的單一事實來源守門:存在、是 SVG、無 foreignObject、內嵌 mxfile、README 引用
-│   │   ├── ci_yml_spec.bats      ci.yml 兩架構矩陣:每個 job 跑兩種 runner、artifact 依 runner 命名、ci-passed 依賴全部
+│   │   ├── ci_yml_spec.bats      ci.yml 兩架構矩陣:每個 job 跑兩種 runner、artifact 依 runner 命名、ci-passed 依賴全部;code／meta 路徑分流、concurrency、prior-run 接線(#688)
+│   │   ├── ci_prior_run_spec.bats  lib/ci_prior_run.sh:挑最新 code run、未完成或缺 leg 一律失敗、verify-all 依目前標籤要求(#688)
 │   │   ├── approval_spec.bats    lib/approval.sh:未貼標籤、有標籤無核准、非 OWNER、agent 標記開頭、正確核准(#187)
 │   │   ├── attribution_spec.bats  lib/attribution.sh:三種署名行在任何位置、大小寫都抓到並原樣列出,只提到 claude 的一般文字不算(#270)
 │   │   ├── commit_attribution_spec.bats  lib/commit_attribution.sh:三種署名、正常訊息、merge commit、範圍外舊 commit 與 PR 說明(#271)
-│   │   ├── commit_email_spec.bats  lib/commit_email.sh:noreply 通過、一般 email 失敗、noreply@github.com committer 不豁免 author、偽造日期／web-flow committer 不能繞過、範圍輸入狀態矩陣(事件用到的欄位缺值即擋、另一事件的欄位忽略)與實際檢查的 commit 集合、git log 往返(#234)
+│   │   ├── commit_email_spec.bats  lib/commit_email.sh:noreply 通過、一般 email 失敗、noreply@github.com committer 不豁免 author、偽造日期／web-flow committer 不能繞過、範圍輸入狀態矩陣(事件用到的欄位缺值即擋、另一事件的欄位忽略)與實際檢查的 commit 集合、git log 往返(#234);以 stub 的 gh 測 noreply ID 核對:一致通過、不一致失敗並列出兩個 ID、查詢失敗或回傳非數字判失敗、格式錯誤不查詢即擋、同一 login 一輪只查一次、noreply@github.com committer 與舊式無 ID 地址不查詢(#515)
 │   │   ├── milestone_gate_yml_spec.bats  milestone-gate.yml 的觸發事件、權限、只跑 main 的可信 checkout、status context 名稱、job 不與 context 同名(文字層級)
 │   │   ├── adr_spec.bats         所有 invariant ADR 的資料驅動格式守門:四節非空、引用 spec 存在、待補揭露
 │   │   ├── adr/                  各 ADR 特有的語意斷言(依 ADR 編號分檔:0004、0005、0006、0007、0008、0009、0010、0011、0012、0013)
@@ -66,7 +86,12 @@ worktool/
 │   │   ├── hook/                 .agents/hook/ 每支 hook 與 lib 的 spec(以 stdin JSON 驅動,跟 Claude Code 呼叫方式相同；含 Stop 回覆語言檢查 #281)
 │   │   ├── script/               .agents/script/ 的 wait-pr-ci.sh / watch-user-replies.sh spec(gh 以 PATH stub 取代)
 │   │   └── fixture/
-│   │       └── entry_driver.sh   在隔離 shell 內驅動 system-real-entry.sh 的單一函式
+│   │       ├── entry_driver.sh   在隔離 shell 內驅動 system-real-entry.sh 的單一函式
+│   │       ├── apt_origin.mjs / workflow_run.mjs  測試伺服器與 workflow fixture
+│   │       ├── handover-routing-1087.json / handover-routing-evidence-1087.json  交接 CI 路由的真實 check 與 run/job 證據
+│   │       ├── realbox_cold_tool.sh / realbox_matrix_just.sh / realbox_shim.sh / realbox_tool.sh
+│   │       ├── verify_setup_just.sh / verify_signal.js / verify_signal_anchor.js
+│   │       └── adr/              9999-invariant-missing-guard.md / 9999-invariant-missing-section.md
 │   ├── matrix/          完整乘積矩陣(bats):CI 必跑、不納入本機推送前 unit gate
 │   │   ├── enforce_milestone_gate_approval_spec.bats
 │   │   └── enforce_no_attribution_spec.bats  no-attribution hook 的完整署名×位置×來源×包裝矩陣(#270)
@@ -85,6 +110,7 @@ worktool/
 │   │   └── m2_selfcheck_spec.bats   script/test/selfcheck.sh 對交付 repo 印 ALL PASS(含負向)
 │   └── helper/          bats 共用 helper
 │       ├── common.bash  路徑常數 + bats-support / bats-assert 載入
+│       ├── diagnostics.bash / interrupt_load.bash / realbox_window.bash  驗收診斷、負載與視窗測試 helper
 │       └── hook.bash    hook spec 共用:hook_json / run_hook / disable_line
 ├── dockerfile/
 │   ├── Dockerfile.test  測試映像(bash + bats + shellcheck + just + jq + 鎖定版 distrobox)
@@ -98,9 +124,13 @@ worktool/
 │   ├── structure.md     本文件
 │   ├── acceptance.md    驗收清單(通用指令 + 各 milestone 的人類驗收項目)
 │   ├── agent/           給 agent skill 讀的設定:issue-tracker.md / triage-labels.md / domain.md
+│   ├── evidence/        驗收證據、TDD 檢查與負向 fixture；保留既有 review 紀錄，新增審查紀錄放 PR 留言或 .agents/state/
+│   │   ├── README.md / verify-image.md / 363-review-round-1.md / 607-review-round-1.md
+│   │   ├── tdd.sh / tdd.awk
+│   │   └── negative/    empty-red-block.md / wrong-order.md
 │   └── diagram/         README 嵌入的 draw.io 圖;`.drawio.svg` 同時是圖與可編輯原始檔(單一事實來源,
 │       │                純 SVG 文字、無 foreignObject,GitHub 可直接顯示;以 Docker 內的 drawio 匯出,host 不裝 draw.io)
-│       ├── architecture.drawio.svg  架構:host -> distrobox -> dev 盒、盒子 HOME、ghostty -> distrobox enter dev -> fish(不自動開 tmux,#179)
+│       ├── architecture.drawio.svg  架構:host -> distrobox -> dev 盒、盒子 HOME、ghostty -> enter.sh wrapper -> distrobox enter dev -> fish(不自動開 tmux,#179)
 │       ├── flow.drawio.svg          流程:clone -> just test -> just box assemble -> 進盒 -> 日常;CI matrix -> ci-passed
 │       └── milestone.drawio.svg     milestone:M1-M17 順序、每段之間的人類 gate、目前位置
 ├── .agents/             agent 設定的實體檔(repo 層級:不依賴別的 repo、不在使用者層級建立任何東西;#189)
@@ -110,7 +140,8 @@ worktool/
 │   │   │                enforce_codex_round_cap、enforce_codex_via_workflow(主 session 派工限制與 agent_id 子代理例外,#366)、
 │   │   │                enforce_scope_on_guard_issues、enforce_issue_milestone、enforce_no_attribution、
 │   │   │                enforce_shellcheck_disable_approval、
-│   │   │                enforce_cpu_capacity(Workflow 或背景 Agent 啟動前檢查 CPU 壓力與測試容器數,#244)、
+│   │   │                enforce_cpu_capacity(Workflow 或背景 Agent 啟動前檢查 CPU 壓力與測試容器數,#244;
+│   │   │                容器上限依 nproc 與 MemTotal 推算、下限 2,可用 CPU_GATE_CONTAINERS_LIMIT 覆寫,#1100)、
 │   │   │                enforce_tdd_commit(git commit 前依暫存區檢查 TDD 的測試與垂直切片,#268)、
 │   │   │                worktree_create、remind_workflow_tdd、remind_no_emoji、enforce_reply_language(Claude Stop 回覆語言,#281)、
 │   │   │                codex_apply_patch(Codex 編輯轉接層,#282))
@@ -138,9 +169,9 @@ worktool/
 ├── .vscode/
 │   └── extensions.json  推薦 `hediet.vscode-drawio`:在 VS Code 內就地編輯 `doc/diagram/*.drawio.svg`
 ├── AGENTS.md            給 agent 的 repo 約定(Agent skills、決議流程、git 慣例、shell 慣例);CLAUDE.md 是指向它的 symlink
-├── justfile             使用者介面入口:五個 `mod?`(test / box / agent / worktree / job)+ `default`(= just --list)
+├── justfile             使用者介面入口:六個 `mod?`(test / box / verify / agent / worktree / job)+ `default`(= just --list)
 └── .github/workflows/
-    ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總
+    ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總；只改 PR 說明／標題／標籤時走 meta 路徑,跳過測試 tier、改要求同一 head sha 最新 code run 全綠(#688)
     └── milestone-gate.yml  PR / PR 留言事件時以 lib/approval.sh 判斷,設 commit status `milestone-gate-approval`(#187)
 ```
 
@@ -150,6 +181,8 @@ worktool/
 `script/` 與 `.agents/script/` 的可執行腳本必須放在類型子目錄內，
 不得直接放在頂層；#550 指定的共用 `.agents/script/job.sh` 是唯一例外。
 agent 的 Monitor 腳本放在 `.agents/script/monitor/`。
+
+`.agents/script/network/wait-ubuntu-dns.sh -- <命令>` 在執行前有界等待 Ubuntu 三個來源網域由主機解析；僅檢查主機 resolver，不保證容器 DNS 或服務可用。不得用來包住還原或清理命令。
 `just test lint` 在 Docker 內檢查此規則，違反時列出檔名並失敗；
 `just test script-layout [--root <repo>]` 可指定檢查目錄，參數驗證與 help 由腳本負責。
 
@@ -288,16 +321,22 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 
 - **零特例**:根 `justfile` 只有 `mod?` 行(每個動作一個命名空間)加一個
   `default`(= `just --list`);根層沒有任何其他 recipe。
-- **動作命名的命名空間**:`test`、`box`(永遠不用 ci / cd 這種流程角色);
-  `script/<動作>/` 就是該命名空間的家,`justfile.<動作>` 與它轉發的腳本放在一起。
+- **動作命名的命名空間**：各 module 與腳本位置見下表；不用 ci / cd 這種流程角色。
 - **min -> max**:不帶參數的 `just test` 跑**全部**(CI 跑的一切);子 recipe
   與旗標只用來**縮小**範圍。
 - **薄轉發**:每個 recipe 只是把 `*args` 原封不動(`set positional-arguments`
   + `"$@"`,argv 邊界保留)交給背後的腳本;**所有**驗證、用法文字、選項清單、
   `--help` 都在腳本裡。justfile 永遠不印用法、不印 `valid: ...` 之類的清單。
-- **每個命名空間有自己的 `default` 與 `help`(別名 `h`)**,並以
-  `set working-directory := '../..'` 讓 recipe 一律在 repo 根目錄執行,所以
-  `just` 可以在 repo 的任何子目錄使用(例如 `cd doc && just box assemble --dry-run`)。
+- **每個命名空間有自己的 `default`**；help 與工作目錄依各 module 而定，見下表。
+
+| 命名空間 | module 與腳本目錄 | `default` | help 入口 | `set working-directory` |
+| --- | --- | --- | --- | --- |
+| `test` | `script/test/` | 跑全部 CI 步驟 | `help`（alias `h`） | `'../..'` |
+| `box` | `script/box/` | 列出動詞 | `help`（alias `h`） | `'../..'` |
+| `verify` | `script/verify/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
+| `agent` | `script/agent/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
+| `worktree` | `.agents/script/worktree/` | 列出動詞 | 無；各動詞用 `--help` | `'../../..'` |
+| `job` | `.agents/script/` | 列出動詞 | `help`（無 alias `h`） | `'../..'` |
 
 沒有 `just` 的機器上直接呼叫腳本效果完全相同(`./script/test/test.sh --unit`、
 `./script/box/assemble.sh --dry-run`),`just` 只是它們的介面。
@@ -310,12 +349,16 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just job wait <name> [--max-seconds N]` | 單次阻塞收集結果與尾段／失敗段落；成功 0、失敗 1、仍執行 124、參數錯誤 2 |
 | `just job status <name>` | 不阻塞回報 success／failed／running；退出碼分別 0／1／124 |
 | `just job help [args...]` | job.sh 驗證整份參數後顯示 help |
+| `just worktree` | 列出 worktree 動作 |
+| `just worktree prune-merged [args]` | 清理已合併的 linked worktree，預設預覽 |
 | `just agent` | 列出 agent 啟動動作 |
 | `just agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（headless 無 gh 憑證啟動；`--` 後原樣轉發） |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
+| `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just verify all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
 | `just test build [args]` | `./script/test/test.sh --build [args]` |
 | `just test lint [args]` | `./script/test/test.sh --lint [args]` |
+| `just test script-layout [args]` | `./script/test/check-script-layout.sh [args]`（檢查腳本版面） |
 | `just test guards [args]` | `./script/test/test.sh --guards [args]`（執行 `test.sh` 的共用全 repo 守門清單） |
 | `just test changed [--base <ref>]` | `./script/test/test.sh --changed [--base <ref>]`（預設比較 `origin/main`；一律跑 lint，執行改到或映射到的 unit 與 matrix spec；改到 `script/`、`lib/`、`box/`、`justfile*`、`doc/adr/` 時加跑整份守門清單；無法判定影響、缺少映射 spec、測試基礎設施變更或無法讀取 diff 時，列出檔名（若可取得）與原因，提示交由 CI 驗證；integration、system、system-real、acceptance 與需建映像的驗證只提示交由 CI） |
 | `just test unit [spec...] [--filter REGEX]` | `./script/test/test.sh --unit [spec...] [--filter REGEX]` |
@@ -325,9 +368,19 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just test system-real [args]` | `./script/test/test.sh --system-real [args]` |
 | `just test acceptance [spec...] [--filter REGEX]` | `./script/test/test.sh --acceptance [spec...] [--filter REGEX]` |
 | `just test selfcheck [args]` | `./script/test/selfcheck.sh [args]`(`--root X` 直接透傳) |
+| `just test isolation [args]` | `./script/test/isolation.sh [args]`(tier 隔離守門,`--seed N` 重現順序;見 ADR-0018) |
 | `just test help` / `just test h` | `./script/test/test.sh --help` |
+| `just verify` | 列出可用驗收檢查；列清單不執行驗證 |
+| `just verify all [args]` | `./script/verify/all.sh [args]`（依序驗證所有非實機群組） |
+| `just verify setup [args]` | `./script/verify/setup.sh [args]`（在暫存 HOME 驗證設定與狀態） |
+| `just verify diagram [args]` | `./script/verify/diagram.sh [args]`（檢查圖面及 README 引用） |
+| `just verify ui [args]` | `./script/verify/ui.sh [args]`（檢查 box 動詞與 help） |
+| `just verify gate [args]` | `./script/verify/gate.sh [args]`（檢查自動 gate 與 TDD 證據） |
+| `just verify evidence [args]` | `./script/verify/evidence.sh [args]`（查驗 M3 外部 CI 與流程證據） |
+| `just verify realbox [args]` | `./script/verify/realbox.sh [args]`（實機驗收；執行需 `--allow-real-box`） |
 | `just box` | 列出 box 的動詞(`just --justfile script/box/justfile.box --list`) |
 | `just box assemble [args]` | `./script/box/assemble.sh [args]`(`--dry-run`、`--file <清單>`、`--home <路徑>`、`--help`) |
+| `just box bench [args]` | `./script/box/bench.sh [args]`（效能量測） |
 | `just box setup [args]` | `./script/box/setup.sh [args]`(`--auto-enter yes\|no`、`--terminal ghostty\|none`、`--box <名稱>`、`--distrobox <路徑>`、`--dry-run`、`--help`;見 [`enter.md`](enter.md)) |
 | `just box status [args]` | `./script/box/status.sh [args]`(`--help`) |
 | `just box enter [args]` | `./script/box/enter.sh [args]`(`--box <名稱>`、`--distrobox <路徑>`、`--timeout <秒>`、`-- <指令>...`、`--help`;見 [`enter.md`](enter.md)) |
@@ -465,38 +518,156 @@ just test selfcheck
 系統組)都在 `test.sh` 的 `_required_specs` 明列**必要 spec**(unit:`log_spec`、
 `manifest_spec`、`assemble_spec`、`ci_gate_spec`、`system_real_entry_spec`、
 `test_sh_spec`、`selfcheck_spec`、`justfile_spec`、`diagram_spec`、`ci_yml_spec`、`bench_spec`、
-`setup_spec`、`status_spec`、`workflow_spec`、`approval_spec`、`attribution_spec`、`commit_attribution_spec`、`commit_email_spec`、`milestone_gate_yml_spec`、`agent_config_spec`、`adr_spec`、`adr/` 底下每份 ADR spec（含 `0011_spec.bats` 的 host 依賴最小語意斷言）、`contract_spec`、`hook/` 與 `script/` 底下每一支
+`setup_spec`、`status_spec`、`workflow_spec`、`approval_spec`、`attribution_spec`、`commit_attribution_spec`、`ci_prior_run_spec`、`commit_email_spec`、`milestone_gate_yml_spec`、`agent_config_spec`、`adr_spec`、`adr/` 底下每份 ADR spec（含 `0011_spec.bats` 的 host 依賴最小語意斷言）、`contract_spec`、`hook/` 與 `script/` 底下每一支
 agent spec;matrix:`enforce_milestone_gate_approval_spec`、`enforce_no_attribution_spec`;integration:`smoke_spec`、`assemble_spec`、`setup_spec`;system shim:
 `real_assemble_spec`;system-real:`real_engine_spec`;
 acceptance:`m2_selfcheck_spec`),bats 跑之前逐檔確認**存在且至少定義一個案例**
 (`bats --count`),跑完再確認 TAP 計畫涵蓋這些案例、至少跑了一個、無失敗、無
-`skip`:必要 spec 被刪、被清空、被 `skip` 都不會因為同層還有別的 spec 而被當成
-綠燈;非必要的額外 spec 照常一起跑。各 bats tier 預設以
-`WORKTOOL_TEST_JOBS=4` 跨 spec 並行、同一 spec 內序列執行;可在 `just` 前設定正整數
+非預期的 `skip`:必要 spec 被刪、被清空、被非預期地 `skip` 都不會因為同層還有別的 spec 而被當成
+綠燈;非必要的額外 spec 照常一起跑。例外僅限 unit 的三個具名 CPU 負載重現案例，
+且 `WORKTOOL_STRESS` 不為 `1`、skip 原因完全相符時才允許；設為 `1` 時必須執行。 案例為 `verify_run: HUP under CPU load always finishes before cleanup`、`5.1: group HUP under CPU load finishes before cleanup during assemble and bench`、`timeout cleanup: TERM-ignoring just descendant under CPU load`；完整 skip 原因見 [acceptance.md 2.1](acceptance.md)。各 bats tier 預設以
+`WORKTOOL_TEST_JOBS=4` 並行,跨 spec 也在同一 spec 內並行(#689);案例會與牆鐘期限賽跑、或共用檔案層狀態的 spec 在檔案層級寫 `export BATS_NO_PARALLELIZE_WITHIN_FILE=true`,維持該檔內序列執行。CI 的 bats gate 設 `WORKTOOL_TEST_JOBS=8`(4 vCPU runner 上實測的拐點:arm 的 unit 在 4／8／16 jobs 為 616／503／517 秒)。可在 `just` 前設定正整數
 覆寫(例如 `WORKTOOL_TEST_JOBS=2 just test unit`),無效值在啟動 Docker 或 bats 前以
-exit 2 拒絕。`test/unit/ci_gate_spec.bats` 在 repo 副本上以
+exit 2 拒絕。設定 `WORKTOOL_TEST_REPORT_DIR`(checkout 內的相對路徑,不得含 `..`)時,
+共用測試映像內的每個 bats tier 另以 `--report-formatter junit` 把每個案例的耗時寫到
+`<dir>/<tier>/report.xml`(#827);TAP 的計畫、`ok`／`not ok`、`skip` 判定不變,只是 bats
+會在每個案例行尾加上 `# in N ms` 的計時註記;無效值同樣在啟動前以 exit 2 拒絕。
+`test/unit/ci_gate_spec.bats` 在 repo 副本上以
 刪檔/空檔負向案例證明這條規則。
 
 ## CI
 
 `.github/workflows/ci.yml` 在 push 與對 `main` 的 pull request 時,於 Docker 內
-跑 lint、test-unit、test-matrix、test-integration、test-system、test-acceptance(共用測試
-映像的 matrix),以及獨立的 `test-system-real` job(自建 DinD runner 映像、
+跑 lint-system-acceptance(lint、system、acceptance 每個架構共用一條 leg,依序各自以
+`just test <tier>` 執行、第一個失敗即失敗,#841)、test-matrix、test-integration(共用測試
+映像的 matrix)、unit tier 的分片 job(`test-unit I/N (<runner>)`)與其聯集 verdict
+`test-unit-verdict`,以及獨立的 `test-system-real` job(自建 DinD runner 映像、
 `docker run --rm --privileged`,上限 40 分鐘)。貼有 `milestone-gate` 標籤的 PR
-另跑 `verify-all` job(上限 180 分鐘),以 `just verify all` 實跑非實機驗收,
-不傳 `--allow-real-box`,第 5 節留給實機驗收。其 gate 群組呼叫
-`just test system-real`,因此 `verify-all` 也間接使用 `--privileged`。
-PR 的 labeled / unlabeled 事件會重新計算 CI。
+另跑 `verify-all` job(上限 180 分鐘),以 `just test verify-all` 在驗收容器內執行 `just verify all`
+(本機從一般 clone 或 linked worktree 都用同一入口,#1097),執行非實機驗收,
+不傳 `--allow-real-box`,第 5 節留給實機驗收。CI 的 2.1／2.3 等待並判讀同一次
+run、同一 PR head SHA 的必要 gate job；2.3 另檢查 integration 與 system-real 日誌。
+`test-system-real` 前置 job 以 `--privileged` 實跑；CI 模式的 `verify-all` 對 2.1／2.3 只判讀
+這些 job 的結果與日誌，不重跑 2.1／2.3 的測試 tier。缺少或不符的證據不通過，
+不退回重跑；本機則完整執行這兩項(ADR-0017、#951)。
+`test-system-real` 的 DinD runner 映像與 integration ghostty 群組的映像由 buildx 以 GitHub
+Actions cache(`type=gha`,每個映像、每個架構一個 scope)建置後載入,`test.sh` 以
+`SYSTEM_REAL_IMAGE_PREBUILT=1`／`GHOSTTY_IMAGE_PREBUILT=1` 沿用而不重建;只有 main push 寫
+cache,PR 讀 main 的層,cache 沒命中就完整建置(#829)。本機不設這兩個變數,照常建置。
+PR 的 edited / labeled / unlabeled 事件也會觸發 CI,但只改 PR 說明、標題或標籤
+不會重跑測試 tier(#688)。
 
 `ci-passed` 要求映像建置、每個 matrix gate、`test-system-real`、`commit-email`、
 `commit-attribution`、`commit-refs`、`review-log` 都 `success`;這些必要 gate 被 skip、取消或缺席
 一律視為失敗。只有 `milestone-gate` PR 額外要求 `verify-all` 全部成功;
 普通 PR 與 main push 的 `verify-all` 預期 skipped,不列為必要 gate。
+每個 bats gate 以 `WORKTOOL_TEST_REPORT_DIR` 產生 junit 報告並上傳成
+`test-report-<tier>-<runner>` artifact(gate 失敗也上傳;綠燈卻沒有報告則該 job 失敗)。
+main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 matrix 的報告合併成
+「spec → 毫秒」的分片權重(同一 spec 取較慢的架構;另以 `longest/` 列記每個 spec 最長的單一
+案例,#868),存進 actions cache
+(key `shard-weights-<run_id>-<attempt>`,PR 以前綴讀最新一份);main push 的 `ci-passed`
+要求它 `success`,PR 上預期 skipped(#827)。權重只用來排序與平衡工作量,不決定跑什麼。
+兩個 Ubuntu 映像(ghostty、system-real)的建置都經 runner 上的本機套件代理
+(`script/test/apt-seed.sh`、`script/test/apt-seed-proxy.mjs`,以預先定義的 `http_proxy` build arg
+接上,不進層快取 key、不寫進映像):代理從最新的 `apt-image-<runner>-` cache 供應 pool 的 `.deb`,
+其餘(索引、miss)直通原本的來源。main push 另跑 `image-seed` job,以 `no-cache` 重建兩個映像、
+記下冷建置需要的全部 `.deb`,以集合的 digest 為 key 寫回;main push 的 `ci-passed` 要求它
+`success`,PR 上預期 skipped(#892、ADR-0023)。
 映像建置、各測試 gate 與 `verify-all` 都以 `runner` matrix 維度同時跑在 `ubuntu-latest`(amd64)與
 `ubuntu-24.04-arm`(arm64,GitHub 託管)兩種 runner 上(check 名稱為
 `<gate> (<runner>)`,測試映像 artifact 依 runner 分開命名,`ci-passed` 要求兩個架構
 的每一條 leg 都綠;#149,`test/unit/ci_yml_spec.bats` 斷言此矩陣)。sub-issue PR
 全綠且 codex「可合併」後自主合併;milestone 驗收 PR 全綠後交由人類審核合併。
+
+### nightly 完整序列執行(#836)
+
+**main push 的完整檢查(#851、ADR-0020)**:每個合併進 main 的 sha 都觸發 `nightly.yml`
+(`push: branches: [main]`),在那個 sha 上跑 `full-serial` 與 `isolation`(不限時間),
+疊在 ci.yml 的分片 tier 之上;run 標題同為 `full-serial <sha>`,交接與 release 的
+`full-run.sh` 直接沿用。concurrency 依 sha 分組,連續合併時每個 sha 都跑完。失敗時與排程相同,
+開或留言 `nightly-failure` issue(有 open 的就不另開)。排程只補空缺:main HEAD 已有綠燈
+(`skip-green`)或正在跑(`skip-running`)的完整執行時略過並記錄原因。
+
+`.github/workflows/nightly.yml` 每天 03:00(台北,cron `0 19 * * *`)與手動
+(`workflow_dispatch`)在 main 上、兩種架構各一個 job,序列執行裸 `just test`(七個 tier
+依序、遇第一個失敗即停;驗收 2.3 的檢查 integration 與 system-real 就在其中,不另跑第二次,#888),
+不分片、不沿用 PR 的結果。以標籤 `nightly-failure` 辨識未解決的失敗(標籤不存在就建立):
+
+- 排程觸發時若有 open 的 `nightly-failure` issue,不跑測試,記下是哪個 issue 造成略過並以
+  成功結束(不開新 issue、不留言);列不出 issue 時照跑。
+- 手動觸發一律照跑,用來驗證修正。
+- 跑完:失敗且沒有 open issue 時開恰好一個新的 `nightly-failure` issue 附 run 連結;有 open
+  issue 時把這次的 run 連結(綠或紅)留在該 issue;關閉由修正 PR 或人處理。
+- 規則在 `lib/nightly.sh`,`test/unit/nightly_spec.bats` 覆蓋每個分支,
+  `test/unit/nightly_yml_spec.bats` 釘住 workflow 接線。
+- 指定 commit 的完整序列執行(#837、ADR-0019):手動執行可給 `sha`(完整 40 碼;格式不符時
+  decide 直接失敗),測試就跑在那個 commit 上,run 標題為 `full-serial <sha>`,同一個 sha
+  各自排隊、不互相取代;這類 run 不開也不留言 `nightly-failure` issue,由呼叫者自己讀結果。
+  `.agents/script/monitor/full-run.sh --repo <repo> --sha <sha> [--dispatch] [--wait N]`
+  以該 sha 最新一次 run 判定(較新的失敗蓋過較舊的成功):0 綠燈、1 非綠燈(失敗、沒有
+  run、查詢失敗)、2 參數錯誤(含 sha 不是該 repo 的 commit,#865)、3 仍在執行;milestone
+  交接(`milestone-handover` 的 Full run 階段)與 release 打 tag 都要求退出碼 0。
+  綠燈另要求兩架構(`ubuntu-latest`、`ubuntu-24.04-arm`)的 `full-serial` 與
+  `isolation` 各恰好一個 job,皆 completed/success,且各有恰好一個成功的
+  `Verify checkout <sha>` 步驟,實際比較 checkout HEAD 與目標 sha(#899)。push/schedule
+  另核對 run headSha;dispatch 的 headSha 是 workflow ref,目標以 checkout 證據核對。
+  最新 run 即使 workflow success,若測試 skipped、缺漏、重複或無 checkout 證據仍是非綠燈;
+  不回退較舊綠燈,`--dispatch` 可重跑。run/job 查詢失敗不綠燈也不自動 dispatch。
+  修復前缺 checkout 證據的舊 run 需重跑。此 monitor 在 host 只需 `gh` 與 `git`,判斷交給 gh 內建的 jq(#1104)。
+
+### unit 分片與聯集 verdict(#831,ADR-0016)
+
+- **分片**:`unit-shard` job 以 `runner × shard` 展開,每條 leg 跑
+  `just test unit --shard I/N`(N 目前為 4)。`test.sh` 把 `test/unit/` 下所有 `*.bats`
+  依權重以 `lib/test_shard.sh` 的 `test_shard_assign` 分配(每片估為 `max(負載 / jobs,
+  片內最長單一案例)`,由重到輕交給加入後估計值最小的分片,#868;`test_shard_rows` 組出
+  每檔的權重與最長案例),只跑自己分到的,檢查自己分到的必要 spec,TAP 計畫必須等於自己各檔
+  `bats --count` 的總和;紀錄(分片、權重檔 sha256、各檔案例數、計畫)、TAP 與 junit
+  報告上傳成 `test-report-unit-<i>-<runner>`。
+- **權重**:build-image 每個架構只讀一次 `shard-weights-` cache(#827),隨映像
+  artifact 傳給同架構的所有分片;沒有 cache 時每檔以 `@test` 行數乘 1000 毫秒計。
+  權重只影響平衡,不影響跑什麼。
+- **聯集 verdict**:`test-unit-verdict` 以 `test_shard_verdict` 對每個架構檢查:恰好
+  N 份紀錄且各自標 `i/N`、權重 hash 一致、檔案兩兩不重疊且聯集等於 verdict 自己
+  checkout 的 `test/unit` 清單、每個必要 spec 都在聯集中且有案例、每份計畫等於其
+  案例數且 TAP 恰有那麼多 `ok`、沒有 `not ok` 與非預期的 `# skip`，沿用上面的 CPU 案例例外。任何一項不成立(含缺
+  一份分片)都失敗。分片 leg 與 verdict 都是 `ci-passed` 與 `prior-run` 要求的 leg。
+- **本機**:`just test unit --shard I/N` 可單獨跑一片;它只代表那一片,整層仍是
+  `just test unit`。
+- **流程圖**:`doc/diagram/flow.drawio.svg` 列出完整七個 tier(含 matrix),CI 區塊
+  表達「每個架構跑同一組 tier、unit 分片、其餘依 CI leg 分組、全部 success 才綠」;
+  分片數與 leg 接線以本節及 `ci.yml` 為準(#831、#841、#901)。
+
+### code 路徑與 meta 路徑(#688)
+
+- **分流**:`ci.yml` 以同一個運算式(`run-name`、`concurrency`、`route` job 三處逐字相同)
+  判定路徑。push、`opened`／`synchronize`／`reopened`、加上 `milestone-gate` 標籤
+  (`verify-all` 變成必要)、改 base 的 `edited` 走 **code 路徑**,所有 tier 照跑,
+  run 名稱以 `CI code run` 開頭;其餘 edited／labeled／unlabeled 走 **meta 路徑**
+  (以 `CI meta run` 開頭),跳過 build-image、gate、`test-system-real`、`verify-all`。
+  PR 名稱後接 `· PR #編號 · 標題`,其他事件後接 `· ref · SHA`;舊版固定名稱仍可識別。
+- **meta 路徑不放水**:policy job(`commit-email`、`commit-attribution` 含 PR 說明、
+  `commit-refs`、`review-log`)照跑;新增的 `prior-run` job 以 `lib/ci_prior_run.sh`
+  找出同一 head sha、同一 PR **最新一次** code run,要求它已完成且兩個架構的每一條
+  測試 leg 都 `success`,PR **目前**貼著 `milestone-gate` 時再加兩條 `verify-all`。
+  仍在跑時先等它完成(`ci_prior_run_await`,最多 380 次 × 30 秒,#872;立即失敗會留下
+  code run 之後的綠燈蓋不掉的紅燈)再判定;找不到、等到上限仍未完成、缺 leg 或任何 leg
+  不是 success 一律失敗;不採信該 run 的整體結論
+  或它的 `ci-passed`,meta run 不能互相背書。`ci-passed` 在 code 路徑要求測試 leg、
+  在 meta 路徑要求 `prior-run`,兩條路徑都要求 policy job,並在彙總前以 API 重讀一次
+  PR 說明做署名檢查。`ci-passed` 永不 skip(skip 的 check run 會被當成通過)。
+- **concurrency**:兩條路徑各自一個 group,改說明不會取消正在跑的 code run;
+  `cancel-in-progress` 只對 `pull_request` 生效,main push 不會被取消。
+- **required check 不變**:branch protection 仍只要求 `ci-passed`(與
+  `milestone-gate-approval`)。code run 還在跑時改說明,meta run 的 `prior-run`
+  會等待 code run 完成再判定;超時或測試 leg 不綠仍失敗(#872)。不能依賴 code run
+  較晚的綠燈覆蓋 meta run 的紅燈,因為 GitHub 可能仍採用較新的 meta check suite。
+  #688 原本設想拆出獨立 workflow 並新增 required check,因不改 branch protection
+  而改採同一 workflow 的 code／meta 分流(見 #688 留言)。
+- `test/unit/ci_prior_run_spec.bats` 測判斷規則,`test/unit/ci_yml_spec.bats`
+  釘住分流、concurrency 與 `prior-run`／`ci-passed` 接線,並核對 lib 預期的 leg
+  名稱與 `ci.yml` 矩陣一致。
 
 ### commit email 必須是 GitHub noreply(`commit-email`,#234)
 
@@ -504,9 +675,17 @@ PR 的 labeled / unlabeled 事件會重新計算 CI。
   `@users.noreply.github.com` 結尾;committer email 也必須是 noreply,或正好是
   `noreply@github.com`(GitHub 自己的 committer:合併按鈕、網頁編輯)。這個
   committer 例外不洩漏個資,但本機一樣設得出來,所以絕不豁免 author。
+  `<id>+<帳號>@users.noreply.github.com` 形式的 author 與 committer email,`<id>` 必須是
+  `<帳號>` 這個 GitHub 帳號的數字 ID(以 GitHub API `users/<帳號>` 查詢,同一輪同一個帳號只查
+  一次,#515)。查詢失敗(gh 錯誤、帳號不存在、rate limit、回傳空值或非數字)一律判失敗
+  (fail closed);local part 含 `+` 卻不是「數字 `+` 帳號」(帳號只允許英數與 `-`)也判失敗,
+  且不查詢。舊式沒有 ID 的 `<帳號>@users.noreply.github.com` 依原規則處理、不查詢。
+  已知限制:只能證明 ID 與帳號一致,不能證明 commit 真的是那個人寫的;帳號改名後,舊 commit
+  的帳號可能對不上,舊歷史一樣靠檢查範圍排除。
   **不以任何日期豁免**:commit 日期由提交者自訂(`GIT_COMMITTER_DATE`),以日期
   放行等於留後門;規則之前的歷史靠檢查範圍排除(main 歷史不改寫、不 force push)。
-- **機制**:`ci.yml` 的 `commit-email` job(單一 `ubuntu-latest`,不需 token,
+- **機制**:`ci.yml` 的 `commit-email` job(單一 `ubuntu-latest`,`permissions` 只有
+  `contents: read`,檢查步驟以 `GH_TOKEN: ${{ github.token }}` 查 noreply ID,
   `fetch-depth: 0`、`persist-credentials: false`)以 `commit_email_range` 取範圍
   (PR:base..head;push:before..after;只有 `before` 為 40 個 0 才算新 ref,查 `after`
   可達、但不在預設分支上的每一個 commit,不只最頂端那個)。只驗證該事件用到的輸入:
@@ -515,10 +694,11 @@ PR 的 labeled / unlabeled 事件會重新計算 CI。
   hex(GitHub repo 為 SHA-1);預設分支 ref 以 `git check-ref-format` 驗證。用到的輸入缺值、
   空值或格式不對一律失敗,不退回任何預設範圍;通過後
   再用 `git log` 取出 `<sha>\t<author>\t<email>\t<committer>\t<email>`
-  紀錄交給 `lib/commit_email.sh` 的 `commit_email_evaluate`,在 stderr 列出每個違規 commit 與
-  修正指令後失敗。`ci-passed` 要求它 `success`。`test/unit/commit_email_spec.bats`
+  紀錄交給 `lib/commit_email.sh` 的 `commit_email_evaluate`,在 stderr 列出每個違規 commit
+  (ID 不一致時寫出 email 的 ID、帳號真正的 ID 與該用的地址)與修正指令後失敗。`ci-passed` 要求它 `success`。`test/unit/commit_email_spec.bats`
   測判斷規則,`test/unit/ci_yml_spec.bats` 釘住 job 接線。
-- **修正**:`git config user.email "<id>+<帳號>@users.noreply.github.com"` 後,
+- **修正**:`git config user.email "<id>+<帳號>@users.noreply.github.com"`(`<id>` 用帳號真正的
+  GitHub ID)後,
   `git rebase -r --exec 'git commit --amend --no-edit --reset-author' origin/main`
   改寫 PR 分支,再 `git push --force-with-lease`。
 
@@ -543,8 +723,15 @@ PR 的 labeled / unlabeled 事件會重新計算 CI。
 - 審查紀錄、回合證據、協調筆記放 PR 留言或被 gitignore 的 `.agents/state/`；
   `doc/evidence/` 只放驗收證據。
 - CI 沿用 `commit_email_range` 的 PR、push 與新 ref 範圍，透過
-  `lib/review_log.sh` 檢查每個 commit 新增的檔案，包括之後又刪除的檔案；
+  `lib/review_log.sh` 檢查適用規則的 commit 新增的檔案，包括之後又刪除的檔案；
   merge commit 以所有 parent 比較，rename 以新增與刪除看待。
+- **引入邊界（#684）**：從 checkout 的 HEAD 歷史以
+  `git log --format=%H --reverse --diff-filter=A -- lib/review_log.sh`
+  取第一個 SHA 作為規則引入點，只檢查以它為祖先的 commit（含它本身）。
+  其餘 commit 印出 SHA、引入點與跳過註記，不依 commit 日期判斷；
+  從規則引入前分岔的 PR，即使包含後來已刪除的舊審查紀錄也會跳過，
+  已推送歷史不改寫。找不到引入點、歷史不足（含 shallow clone）或無法確認
+  ancestry 時一律失敗；歷史不足時提示取得完整歷史。
 - `doc/evidence/` 下檔名含 `review`，或任意目錄檔名為
   `<issue>-review-round-<n>`（可帶副檔名）就失敗，提示改貼 PR 留言。
   比對不分大小寫；既有檔案的修改、刪除及一般驗收證據不受影響。
@@ -730,10 +917,9 @@ PR 的 labeled / unlabeled 事件會重新計算 CI。
   不取 PR head」。
 
 每個 job 跑的就是使用者打的同一套 `just test <tier>`(matrix 把 job 名稱對應到
-tier:`lint` -> `just test lint`、`test-unit` -> `just test unit`、`test-matrix` -> `just test matrix`、
-`test-integration` -> `just test integration`、`test-system` -> `just test system`、
-`test-acceptance` -> `just test acceptance`;`test-system-real` ->
-`just test system-real`);gate 名稱本身不變(check 名稱只多了 runner 後綴),
+tier:`lint-system-acceptance` -> `just test lint`、`just test system`、`just test acceptance`、`test-unit I/N` -> `just test unit --shard I/N`、`test-matrix` -> `just test matrix`、
+`test-integration` -> `just test integration`;`test-system-real` ->
+`just test system-real`);check 名稱為 `<gate> (<runner>)`,
 branch protection 只要求 `ci-passed`。本機不帶參數的 `just test` = 這七個 gate
 依序跑完,與 CI 在本機架構上的那一組 leg 等價。
 

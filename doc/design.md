@@ -27,8 +27,10 @@ install script 形式)與容器框架。盒子有自己的 HOME(見 `doc/adr/000
   #1),parent 底下有多個 sub-issue(移植 milestone 每工具一個、其餘依任務);
   該 milestone 的實作 PR 掛在對應的 Milestone 下。一個 sub-issue 一個 PR,
   CI 綠且 codex「可合併」後自主合併(merge commit,不 squash);只有 milestone
-  驗收 PR(驗收清單 + Closes parent issue)是人類 gate,不自動合併
-  (2026-09-19 修訂,見 doc/workflow.md)。
+  驗收 PR(驗收清單 + Closes parent issue)是人類 gate,不自動合併。
+  完整子功能 PR 依相依順序先各自進 main,全部完成後才從更新後的 main 準備
+  驗收 PR,只保留人類審查清單及必要證據,不彙整子功能變更(#918、ADR-0024;
+  原流程見 doc/workflow.md)。
 - milestone 驗收 PR 的核准紀錄(2026-09-29,#187):驗收 PR 貼 `milestone-gate`
   標籤,合併前必須有維護者在該 PR 上**留言記錄可以合併**;對話裡的同意、agent
   對留言的解讀都不算。格式:`author_association` 為 `OWNER`、本文(忽略開頭空白)
@@ -68,15 +70,16 @@ install script 形式)與容器框架。盒子有自己的 HOME(見 `doc/adr/000
 2. bootstrap 順序:host 裝 docker+distrobox(+ `just`,見「決策」)-> host
    install script(驅動/GUI)-> assemble 盒子 -> 設定終端自動進盒。
 3. 版本號:`2.0.0`(worktool 首個對外版本)。
-4. 效能目標:進盒 prompt 感知延遲 < 約 300ms;工具呼叫額外負擔 < 約 50-100ms。
+4. 效能目標:進盒 prompt 感知延遲 ≤ 300 ms;工具呼叫額外負擔 < 約 50-100ms。
    300 ms 這條線由系統層 real-engine gate **強制**(`just test system-real`,
    issue #23):`test/system/real_engine_spec.bats` 對 DinD 內建出的真實 dev 盒跑
-   `just box bench --max-ms 300`(底層 `script/box/bench.sh --box dev --runs 5
-   --warmup 2 --max-ms 300`),shell 中位數(由 setup 寫出的受管 command 經
+   `script/box/bench.sh --box dev --runs 5 --warmup 2
+   --shell 'fish -c exit' --max-ms 300`,shell 中位數(由 setup 寫出的受管 command 經
    enter.sh wrapper、distrobox enter + shell 啟動,即使用者拿到提示字元的感知延遲)超過即 exit 1、gate 紅;門檻只寫在該 spec 的 `ENTER_MAX_MS`
    一處,另有 `--max-ms 1` 的負向案例證明 gate 會咬。量測前先等主機安靜(CPU
    pressure `some avg10 <= 2.00` 連續 5 秒),等不到或量測途中超標即 exit 3
-   (未判定,不給通過也不給退化;CI 上一樣是紅),見
+   (未判定,不給通過也不給退化;CI 上一樣是紅);若所有 PSI 來源都讀不到,則警告
+   未檢查並照常量測與判定。見
    `doc/adr/0003-latency-gate-inconclusive.md`(issue #181)。CI 實測(docker 29.8.0 +
    預設 runc、warm 容器):amd64 enter 中位數約 88 ms、arm64 約 87 ms,離目標
    有 3 倍餘裕,故維持 docker + runc、不換 runtime;實機數字由人類清單收集
@@ -146,13 +149,13 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
    難擴充的原因;重複 recipe 名在 `just` 是硬錯誤,`mod?` 是唯一免衝突的機制,
    ADR-00000010)。
 2. **namespace 以動作命名**:`test`(所有 CI 檢查,**含 lint**)、`box`(盒子
-   生命週期)。**不用** `ci` / `cd` 這類描述機制、不描述動作的名字(base
+   生命週期)、`verify`(驗收檢查),另有 `agent`、`worktree`、`job`。**不用** `ci` / `cd` 這類描述機制、不描述動作的名字(base
    ADR-00000011 §2:使用者想的是「跑測試」,不是「跑 CI」);lint 不是 `test` 的頂層
    同儕,而是 `just test lint`。
 3. **min -> max:裸指令跑最大範圍,子 recipe / 選項只收窄**。`just test` 跑 CI 會跑的
    **全部**(lint、unit、matrix、integration、system、acceptance、system-real,依序,遇到第一個
    失敗即停);`just test unit` 只跑單元層;`just box assemble --dry-run` 只印指令、
-   不執行(base ADR-00000011 §3)。
+   不執行(base ADR-00000011 §3)。`just verify` 例外：裸指令只列檢查，不執行驗收。
 4. **justfile 是薄轉發器**:每個 recipe 就是把 `*args` **原樣**傳給對應腳本的一行
    (`just` 不吃 `--flag` 與 `VAR=VALUE`,這正是 base ADR-00000005 捨棄 make 的原因)。
    **所有**參數驗證、usage 文字、選項清單與 `--help` 都住在腳本;justfile **不印**
@@ -160,19 +163,29 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
    「Justfile does not contain recipe `bogus`」(exit 1、什麼都不跑);
    `just box assemble --bogus` 得到的是 `assemble.sh` 自己的
    `assemble.sh: unknown option '--bogus' (see --help)`(exit 2、什麼都不跑)。
-5. **每個 module 都有自己的 `default` 與 `help`(alias `h`)**,並以
-   `set working-directory := '../..'` 讓 recipe 一律在 repo 根目錄執行(module 檔住在
-   `script/<ns>/`,`just` 預設以 module 檔所在目錄為 cwd)。namespace 層級的說明是
-   `just <ns>` 或 `just <ns> help`;recipe 層級的 `--help` 由 recipe 原樣轉發給腳本
-   (base ADR-00000011 §6:`just <ns> --help` 這種帶橫線的名字不會被 `just` 當成
-   recipe,所以 namespace 說明走 `help` recipe)。recipe 上方那一行英文註解就是
+5. **每個 module 都有自己的 `default`**;`test`、`box` 另有
+   `help`(alias `h`),`job` 有 `help`,而 `verify`、`agent`、`worktree` 由裸指令列出動詞,
+   各動詞的 `--help` 轉發給腳本。module 以 `set working-directory` 讓 recipe
+   一律在 repo 根目錄執行:`script/<ns>/` 與 `.agents/script/` 用 `'../..'`,
+   `.agents/script/worktree/` 用 `'../../..'`(`just` 預設以 module 檔所在目錄為 cwd)。
+   每個 namespace 的完整 recipe 清單一律由 `just --list <ns>` 顯示,
+   root `mod?` 註解即指向它。`box`、`verify`、`agent`、`worktree`、`job` 的裸
+   `just <ns>` 也列出動詞;`test` 例外,裸 `just test` 會跑 CI 的全部步驟。
+   `just <ns> help`(`test`、`box`、`job` 有)顯示腳本選項。
+   recipe 層級的 `--help` 由 recipe 原樣轉發給腳本
+   (base ADR-00000011 §6:帶橫線的 `just <ns> --help` 不會被 `just` 當成 recipe,
+   所以有 `help` recipe 的 namespace(`test`、`box`、`job`)以它提供腳本選項說明)。recipe 上方那一行英文註解就是
    `just --list` 顯示的說明,保持一行。
 
 **root `justfile`**(就是這個形狀,沒有別的 recipe;`justfile.ci` 不存在):
 
 ```just
-mod? test 'script/test/justfile.test'   # Self-test: lint + bats tiers in Docker (just test [build|lint|unit|matrix|integration|system|system-real|acceptance|selfcheck])
-mod? box  'script/box/justfile.box'     # Dev box lifecycle: just box assemble [--dry-run] [--file X]  (M3 adds enter / rm)
+mod? test 'script/test/justfile.test' # Self-tests in Docker; just --list test lists its recipes.
+mod? box 'script/box/justfile.box' # Dev box lifecycle; just --list box lists its recipes.
+mod? verify 'script/verify/justfile.verify' # Acceptance checks; just --list verify lists its recipes.
+mod? agent 'script/agent/justfile.agent' # Agent launch without GitHub authentication; just --list agent lists its recipes.
+mod? worktree '.agents/script/worktree/justfile.worktree' # Cleanup merged linked worktrees (dry-run by default); just --list worktree lists its recipes.
+mod? job '.agents/script/justfile.job' # Detached agent jobs and compact results; just --list job lists its recipes.
 
 # Default: list the namespaces.
 default:
@@ -196,6 +209,7 @@ recipe 原文,也是 `just` 執行時回顯的那一行):
 | `just test system-real [args]` | `./script/test/test.sh --system-real "$@"` |
 | `just test acceptance [args]` | `./script/test/test.sh --acceptance "$@"` |
 | `just test selfcheck [args]` | `./script/test/selfcheck.sh "$@"`(交付自檢;`--root X` 原樣傳入) |
+| `just test isolation [args]` | `./script/test/isolation.sh "$@"`(tier 隔離守門:裸 `just test` 的階段與 spec 以 seed 隨機順序執行,每階段後檢查殘留;`--seed N` 重現;nightly 執行,ADR-0018) |
 | `just test help` / `just test h` | `./script/test/test.sh --help` |
 
 **namespace `box`**(`script/box/justfile.box`,`set working-directory := '../..'`):
@@ -203,10 +217,17 @@ recipe 原文,也是 `just` 執行時回顯的那一行):
 | 指令 | 轉發到 |
 |------|--------|
 | `just box` | 列出 box 的動詞:`@just --justfile '{{source_file()}}' --list` |
-| `just box assemble [args]` | `./script/box/assemble.sh "$@"`(args:`--dry-run`、`--file <manifest>`、`--help`) |
-| `just box help` / `just box h` | `./script/box/assemble.sh --help`(M2 只有 assemble 一個動詞) |
+| `just box assemble [args]` | `./script/box/assemble.sh "$@"` |
+| `just box bench [args]` | `./script/box/bench.sh "$@"` |
+| `just box setup [args]` | `./script/box/setup.sh "$@"` |
+| `just box status [args]` | `./script/box/status.sh "$@"` |
+| `just box enter [args]` | `./script/box/enter.sh "$@"` |
+| `just box help` / `just box h` | 依序呼叫 assemble、bench、setup、status、enter 的 `--help` |
 
-**腳本佈局**(module 檔與它轉發的腳本住在同一個 `script/<ns>/`;`script/ci/` 不再
+**namespace `verify`**：裸 `just verify` 列出可用檢查；`just verify ui [args]` 轉發至
+`./script/verify/ui.sh "$@"`，`just verify diagram [args]` 轉發至 `./script/verify/diagram.sh "$@"`。
+
+**當時的腳本佈局範例**(module 檔與它轉發的腳本住在同一個 `script/<ns>/`;`script/ci/` 不再
 存在,`script/selfcheck.sh` 與 `script/assemble.sh` 搬進 namespace 目錄):
 
 ```text
@@ -247,16 +268,22 @@ as the task runner」),M1 建骨架時直接沿用了 `justfile` + `justfile.ci`
    namespace,附自己的 `justfile.<ns>` 與 `script/<ns>/`)+ **一個 justfile spec
    案例**(`test/unit/justfile_spec.bats`:recipe 存在、`*args` 原樣抵達腳本、壞參數
    由腳本而非 justfile 拒絕)+ **腳本自己擁有 `--help`**(usage、選項驗證、錯誤
-   訊息)。三者缺一不可。例如 M3 的 `enter` / `rm` 就是 `box` namespace 的兩個
-   recipe 加各自的腳本。
+   訊息)。三者缺一不可。例如 M3 的 `enter` 是 `box` namespace 的
+   recipe，並有對應腳本。
 2. 不新增頂層 recipe;不在 justfile 裡驗證參數或印 usage;namespace 以動作命名。
 3. CI(`.github/workflows/ci.yml`)跑的與使用者打的是同一套指令:job 名稱不變
-   (lint、test-unit、test-matrix、test-integration、test-system、test-acceptance、
-   test-system-real、ci-passed),另加 milestone 驗收 job `verify-all`。matrix 以 `just test <tier>` 執行(tier 為 lint /
+   (lint-system-acceptance、test-matrix、test-integration、test-system-real、
+   ci-passed;lint、system、acceptance 每個架構共用一條 leg,各自仍以
+   `just test <tier>` 依序執行,#841),另加 milestone 驗收 job `verify-all`。unit tier 以
+   `just test unit --shard I/N` 分片(check 名稱 `test-unit I/N (<runner>)`),由
+   `test-unit-verdict` 對所有分片的聯集套用整層規則(#831,ADR-0016)。matrix 以 `just test <tier>` 執行(tier 為 lint /
    unit / matrix / integration / system / acceptance),real job 以 `just test system-real`
    執行。`verify-all` 只在貼有 `milestone-gate` 標籤的 PR 以 `just verify all` 執行
    非實機驗收(不傳 `--allow-real-box`,第 5 節留給實機驗收),兩種架構全部成功才通過
    `ci-passed`。普通 PR 與 main push 不要求 `verify-all`,其餘必要 gate 仍須全部成功。
+   只改 PR 說明、標題或標籤的事件走 meta 路徑:跳過測試 tier,改要求同一 head sha
+   最新一次 code run 的每一條 leg 都綠,缺一律失敗,`ci-passed` 仍是唯一的 CI
+   required check(#688,細節見 `doc/structure.md`「code 路徑與 meta 路徑」)。
 4. `just` 在 **M4 host bootstrap** 納入 host 安裝(與 docker、distrobox 一起);
    M4 之前為**前置需求**(host 需自行安裝 docker + just)。
 
@@ -273,10 +300,10 @@ as the task runner」),M1 建骨架時直接沿用了 `justfile` + `justfile.ci`
   一個含 1-2 個工具的盒 + 冒煙測試(含 CI 內 docker-in-docker 的真實引擎冒煙,
   2026-09-16 由 M5 提前;見「測試策略」)。
   Checkpoint:一鍵 assemble 出可用盒。Exit:人類審核。
-- M3 終端自動進盒 + 效能:進盒機制 + 量測達標(< 300ms)。盒內先裝 tmux、fish
-  (issue #160,`box/dev.ini` 的 `additional_packages`):終端 profile 跑的是
-  `<distrobox 絕對路徑> enter dev`(issue #175:桌面啟動的終端繼承 systemd user
-  manager 的 PATH,裸名字找不到),直接得到盒內 fish;不自動開 tmux(issue #179:
+- M3 終端自動進盒 + 效能:進盒機制 + 量測達標(≤ 300 ms)。盒內先裝 tmux、fish
+  (issue #160,`box/dev.ini` 的 `additional_packages`):終端 profile 執行
+  `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`；兩個
+  路徑都是已引用的絕對路徑（#175），wrapper 進入盒內 fish；不自動開 tmux(issue #179:
   distrobox 與 host 共用 /tmp,舊的 `-- tmux new -A -s main` 會附著到 host 的 tmux
   server)。盒內自己開的 tmux 由 `box/dev.ini` 設的 `TMUX_TMPDIR` 得到盒子自己的
   server;只裝套件,設定留 M5。

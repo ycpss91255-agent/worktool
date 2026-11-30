@@ -30,6 +30,8 @@ eval／xargs、不透明 launcher、非 shell 直譯器與不可讀包裝腳本�
 未提到 codex 的 awk、jq、python、背景 launcher、xargs、just 與 docker 日常指令放行。
 包裝腳本只讀取不執行，仍遞迴檢查 `bash <路徑>`、`./x.sh` 與 launcher 後的腳本；
 `bash -c` 檢查字串內容，不把 `-c` 當檔案路徑。靜態遞迴檢查上限為 16 層。
+依 #1052，讀取包裝腳本時略過 shell 註解（位於字首、不在引號或命令替換內的 `#` 到行尾），
+註解裡的路徑、撇號與反引號文字不再被當成啟動指令；Codex 原始文字計數仍包含註解。
 未被結構化檢查核對的 Codex 原始文字會觸發拒絕，單純提到 Codex 也可能被擋。
 僅透過 PATH 解析的自訂執行檔、自訂 just recipe、編碼或執行時才組出的呼叫不在靜態檢查範圍；
 此 hook 是合作 agent 的規則護欄，不是作業系統 sandbox，也不驗證 agent 身分真偽。
@@ -67,7 +69,7 @@ Workflow({ scriptPath: "/path/to/worktool/.claude/workflows/pr-loop.js", args: {
 | `name` | 是 | worktree 名稱(`../worktree/<name>`);各 PR 各自的 worktree,不互相干擾 |
 | `task` | 是 | 交給實作 agent 的完整任務描述 |
 | `runTag` | 是 | 呼叫端提供的唯一 run 標記；英數開頭，只含英數、底線或連字號。新 run（含以 `pr` 接續同一 worktree）必須換值，resume 同一 run 沿用原值；缺少或格式錯誤會在任何代理呼叫前拒絕 |
-| `gates` | 否 | 字串代表一整條 shell 指令（逗號保留）；多條指令用字串陣列，例如 `["just test lint", "just test changed"]`。傳入時完整取代預設推送前 gate，呼叫者須自行包含 `just test lint`；僅省略時採用預設：full 為 `just test lint` 與 `just test changed`，light 為 lint 與改到的 spec；不得用它要求本機跑整個 tier |
+| `gates` | 否 | 字串代表一整條 shell 指令（逗號保留）；多條指令用字串陣列，例如 `["just test lint", "just test changed"]`。傳入時完整取代預設推送前 gate，呼叫者須自行包含 `just test lint`；僅省略時採用預設：full 與 light 都是 `just test lint` 與改到的 spec（推送前本機 gate 的定義見 [ADR-0014](adr/0014-local-tests-changed-only.md) 決策 2）；`just test changed` 是選用指令，需要時以 `gates` 明確指定；不得用它要求本機跑整個 tier |
 | `mode` | 否 | `full`（預設）或 `light`；其他值直接 throw。light 固定由 Claude 修改與另一個 Claude 子代理審查，不呼叫 codex |
 | `implementer` | 否 | `codex`(預設)或 `claude`;實作與 Fix 由這一方執行，Review 永遠由另一方執行 |
 | `codex` | 否 | 只接受 `on`(預設)/ `off`(配額暫停:改在 PR 留 `[claude]` 註記,不冒充 codex);其他值直接報錯 |
@@ -75,7 +77,9 @@ Workflow({ scriptPath: "/path/to/worktool/.claude/workflows/pr-loop.js", args: {
 | `parent` | 否 | PR 描述的 `Part of` 參照(例如 `#5`) |
 | `repoDir` | 是 | 本機 main checkout 路徑(不預設,換機器就換值);worktree 在 `$(dirname <repoDir>)/worktree/<name>`、暫存檔在 `$(dirname <repoDir>)/worktree/.scratch/<name>` |
 
-`pr-loop` 以 `base` 指定 milestone 驗收分支（例如 `m3/5-acceptance`）時，CI 同樣適用。
+`pr-loop` 以 `base` 指定 milestone 驗收分支（例如 `m3/5-acceptance`）時，CI 同樣適用；
+此為既有分支的相容能力。子功能 PR 依 ADR-0024 合併到 main，新流程的驗收 PR
+差異只保留人類審查清單及必要證據。
 `ci.yml` 的 PR base 篩選接受 `main` 與 `m*/*-acceptance`，所有既有 CI gates 與
 `ci-passed` 彙總照常執行；push 觸發仍限 `main`。`verify-all` 仍依 PR 的
 `milestone-gate` 標籤決定是否執行，不因 base 是驗收分支而自動啟用。
@@ -102,6 +106,7 @@ job 名稱由 `runTag`、階段名稱與腳本內遞增計數組成，不讀取�
 完整 log 留在 `.agents/state/job/<name>/log`，綠的結果尾段逐字交給發布 stage 作為測試證據。
 CI 的本機 gate 與有 timeout 的 `gh pr checks --watch` 同樣走 job；一般未帶標記的獨立驗收 session
 仍可跑 `just verify all`、`just verify realbox` 與 `just test`（長工作仍遵守 timeout 規則）。見 ADR-0015。
+resume 發布（分支已有 commit、還沒有 PR）、light 發布，以及本地 HEAD 領先遠端時的 push-check，都先跑同一種 gate stage，綠了才推送；gate 紅就停止，並在 `blockingLeft` 附上失敗摘要。push-check 的腳本只檢查狀態後推送，不再跑 gate。Claude 的 Fix 輪同樣以 job start／wait 執行 gate。沒有任何 stage 要求把 gate 當成一次前景呼叫跑完（#755）。
 只有 CI checks job 的 wait 回傳 `1` 時，前景 wrapper 會輸出 `CI_CHECK_FAILED` 並交回控制；這不代表綠燈，CI agent 必須讀取失敗 log、以 TDD 修復、推送後重看 checks，修復上限維持兩輪。start 失敗、其他非 `0`／`124` 退出碼與六次 wait 耗盡仍直接回報紅；CI 本機 gate 與修復後 gate 的失敗規則不變。
 指定既有 `branch` 與 `pr` 且實作已完成、工作區乾淨時，跳過實作與開 PR，直接進入 CI／審查迴圈；需要接續實作時仍重用指定 PR，不另開 PR。
 CI 先確認 worktree 乾淨、分支與開啟中的 PR 相符、目標是 `base`。
@@ -192,24 +197,24 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
 
 1. 一個 Claude 子代理在獨立 worktree 直接修改並 commit，不叫 codex 實作；有行為改變時仍依 TDD 逐片 RED→GREEN。
 2. 另一個 Claude 子代理只看完整 diff，審查並套用必改，追加 commit；修改或審查未成功就停止，不發布。
-3. 阻塞執行 `just test lint` 與改到的 spec（`just test <tier> <spec> [--filter REGEX]`）；排除 CI-only 的 `test/system-real/` 與 `test/system/real_engine_spec.bats`，交由 CI 驗證，不跑 `just test changed` 或完整 tier；通過後才推送、開 PR。
+3. 審查後由獨立的 job gate stage 執行 `just test lint` 與改到的 spec（`just test <tier> <spec> [--filter REGEX]`）；排除 CI-only 的 `test/system-real/` 與 `test/system/real_engine_spec.bats`，交由 CI 驗證，不跑 `just test changed` 或完整 tier；通過後才推送、開 PR。
 4. 等 CI 全綠，失敗時在同一 worktree 修正並追加 commit、再推送；不跑 codex 複驗，也不 merge。
 
 仍遵守一個 issue 一個 PR、noreply author 與 committer、無署名、不改寫已推送 commit。
 修改失敗的結構化結果須帶 `reason`（失敗步驟與原因），workflow 會把它附在 `blockingLeft`；未提供原因時明確標示。發布並 Locate 後，同樣執行下述 Implement 完成檢查。
 
-回傳沿用 full 的欄位，`codexVerdict: "skipped"`、`rounds: 0`；以 `ciState` 與 `blockingLeft` 判斷是否完成。
+回傳沿用 full 的欄位，`rounds: 0`。新開的 light run 在準備階段之後的每個停止點都回 `codexVerdict: "skipped"`；接續（resume）時，light 審查未通過、CI 紅與正常結束回 `skipped`，resume gate 或 PR head 檢查失敗回 `blocked`，找不到 PR 回 `none`；兩者的準備階段失敗都回 `blocked`。diff 審查以 `reviewer: "claude"`、`reviewVerdict` 與 `reviews` 回報；以 `ciState` 與 `blockingLeft` 判斷是否完成。
 例如上述呼叫只需把 `mode` 改為 `"light"`，並以 `gates` 指定此次修改的 lint 與 spec 指令。
 
 ## full 迴圈內容
 
-1. **Implement**:agent 在自己的 worktree(`git worktree add -b <branch> <repoDir>/../worktree/<name> origin/main`)依 TDD 做:
+1. **Implement**:agent 在自己的 worktree(`git worktree add -b <branch> <worktree 根>/<name> origin/main`;`<worktree 根>` 是 repoDir 同層的 `worktree/`,由 workflow 先把路徑正規化成不含 `.`、`..`、重複或結尾斜線的絕對路徑,codex 的 `-C`、`-o` 才收得下,#1098)依 TDD 做:
    先寫測試看到 RED,再實作到 GREEN;每個 TDD 切片只在 Docker 內跑該 spec（`just test <tier> <spec...> [--filter REGEX]`）；
-   push 前阻塞執行 `just test lint` 與 `just test changed`。本機不跑整個 tier；全部 tier 由 CI 執行；
+   push 前跑 `just test lint` 與改到的 spec（見 ADR-0014 決策 2）。本機不跑整個 tier；全部 tier 由 CI 執行；
    開 PR(zh-TW 描述:`Closes #N`、`Part of`、「這個 PR 只做一件事」、「測試證據」)。
    Locate 找到 PR 後，以腳本讀取 `git status --porcelain`、本地 HEAD、`git ls-remote` 的遠端分支 HEAD 與 PR head；工作區必須乾淨，三個 HEAD 必須相同。檢查失敗就以 `blockingLeft` 附上狀態與 HEAD 比較，不進入 CI。
 2. **Locate**:agent 以 `gh pr list --head <branch>` 結構化回傳 PR 編號與 head SHA(不從自由文字猜)。
-3. **CI**:agent 以 `gh pr checks --watch` 等到全綠;紅就讀 log 修正、再推(最多兩輪);仍紅就以 `ciState: red` 結束,不進 codex。
+3. **CI**:agent 以 `gh pr checks --watch` 等到全綠;紅就讀 log 修正、再推(最多兩輪);仍紅就以 `ciState: red`、`codexVerdict: "skipped"` 結束,不進 codex;CI stage 沒有回傳結果時沒有任何 CI 判定,修復也可能已推送,以 `sha: ""`、`ciState: none`、`codexVerdict: "skipped"` 結束(#815)。
 4. **Codex**:agent 把 **PR 描述 + 對應 issue + 完整 diff** 餵給 `codex exec`,逐項確認
    (一件事 / TDD 證據 / 自足 / 正確性與健壯性 / 文件一致 / 新問題),把 codex 原文以 `[codex]`
    貼到 PR,加一行 `[claude] double-check`(上下文是否完整、每項是否引用 diff 位置)與可重現指令。
@@ -220,18 +225,26 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
    文件、輸出或 PR 說明與行為不符（含過時的 PR 說明）、錯誤的說明或註解、錯誤退出碼、fail-open 路徑、
    只驗實作細節而驗不到保護行為的測試，以及未達成的 issue 預期，一律是缺陷，不得降級為限制或建議。
    環境或效能風險列為限制，其他可選改善列為建議；兩者不阻擋。此分類規則也適用 Claude 審查與 light diff 審查。
-   workflow 只在有效審查的 `defects` 為空時判定 `mergeable`，忽略 reviewer 的 `verdict`；無輸出、分類欄位缺漏或格式錯誤回報 `no-output`，停止且不修正。
+   workflow 只在有效審查的 `defects` 為空時判定 `mergeable`，忽略 reviewer 的 `verdict`；無輸出、分類欄位缺漏或格式錯誤時 `reviewVerdict` 是 `no-output`（codex 審查時 `codexVerdict` 也是 `no-output`，Claude 審查時是 `not-run`），停止且不修正。
 5. **Fix**:`defects` 非空時（即使 reviewer 寫 `mergeable`），直接在同一次 workflow 進入既有 Fix 迴圈，不必重開或手動設定 `implement.rc`；agent 在同一 worktree 針對每個缺陷先補失敗測試再修,獨立 commit,
    push,PR 留言 `[claude] 採納第 N 輪:`;回到 CI -> Codex;最多 `maxRounds` 輪。
+   Fix 輪的 commit 讓人寫的 PR 說明與實際行為不一致時，同一輪以 `gh pr edit --body-file` 更新受影響的段落，`<!-- pr-loop:auto:start -->` 到 `<!-- pr-loop:auto:end -->` 之間的機械段落原樣保留（#755）；採納留言最後一行 `PR 說明更新:` 列出改了哪些段落（沒有則寫「無」）。codex 實作的 Fix 輪不由 codex 改 PR 或留言，codex 的摘要也不交給其他 stage；發布 stage 與採納留言 stage 確認 head 後自行比對 PR 說明與 diff、更新過時段落，採納留言由採納 stage 依 diff 撰寫（#804）。
    Fix 結束也以同一腳本確認工作區乾淨、本地 HEAD 已推送且與 PR head 相同，並要求 PR head 與修正前不同；codex 與 Claude 路徑皆適用。任一檢查失敗就回報 `blocked`，`blockingLeft` 附上 git status、修正前後 HEAD 與遠端比較，不進入下一輪 CI／審查。
    已推送的 commit 不得 rebase、amend、reset 或 force push 改寫；只追加新 commit，需要同步 main 時用 merge。
-6. 回傳 `{ issue, pr, sha, ciState, codexVerdict, rounds, blockingLeft, limitations, suggestions }`，`blockingLeft` 列出剩餘缺陷（流程失敗時保留失敗原因）。
+6. 回傳 `{ issue, pr, sha, ciState, codexVerdict, reviewer, reviewVerdict, reviews, rounds, blockingLeft, limitations, suggestions }`，`blockingLeft` 列出剩餘缺陷；流程中止時列出失敗原因，Fix 檢查失敗與 Fix 後 CI 紅另附該輪缺陷。
+   `ciState` 只描述回傳的 `sha`：最後一次 CI stage 判定的正是該 head 時，回該次的 `green` 或 `red`；還沒跑 CI，或該 head 沒有經過 CI 判定時回 `none`，例如 Fix 已推送但 Fix 檢查或採納留言失敗、接續時 CI 之後 PR head 又變動（#810）。
+   可能推送的 stage 執行後沒有成功讀到 PR head 時，head 未知，回 `sha: ""` 與 `none`：codex Fix 的發布中止、Fix 檢查沒有有效證據（Fix 已可能推送），以及 CI stage 沒有回傳結果（沒有任何 CI 判定，修復也可能已推送）。codex Fix 的 gate 中止（gate 修復只在本地 commit，PR head 仍是 CI 判定過的 head）與接續檢查沒有有效證據（CI 與該檢查之間沒有 stage 推送）回 CI 判定過的 head 與該次的 `green` 或 `red`（#815）。
+   `reviewer` 是最後一次審查的審查者（`claude`、`codex`，沒有審查時為 `none`），`reviewVerdict` 是該次審查的結論（`mergeable`、`blocked`、`no-output`，沒有審查時為 `none`），`reviews` 是審查次數，與只計 Fix 輪數的 `rounds` 分開（#755）。
+   預設 `implementer: "codex"` 由 Claude 審查：審查迴圈正常結束時（審查通過、`maxRounds` 用完仍有缺陷，或審查回傳缺漏或格式錯誤的結果；最後一種的 `reviewVerdict` 是 `no-output`，`blockingLeft` 寫明原因，#784）`codexVerdict` 是 `not-run`，審查結論看 `reviewVerdict` 與 `blockingLeft`；RED 紀錄（每次審查前檢查，第一輪時還沒有任何審查）、Fix、採納留言或 Fix 後 CI 任一流程中止時回 `blocked`，與審查者無關（#769）。呼叫者依 `reviewer` 判斷是否仍需 codex 確認。
+   `implementer: "claude"` 由 codex 審查：審查通過且下述留言確認成功回 `mergeable`；`maxRounds` 用完仍有缺陷回 `blocked`；審查回傳缺漏或格式錯誤回 `no-output`；RED 紀錄、留言快照、Fix、採納留言、Fix 後 CI 中止或留言確認失敗回 `blocked`（#804）。
+   兩種審查者之外：準備、實作、resume gate 或 PR head 檢查失敗回 `blocked`，審查前 CI 紅回 `skipped`，full 模式實作後或接續後找不到 PR 回 `none`，`codex: "off"` 回 `off`。
+   codex 審查時，`[codex] 第 N 輪複驗` 留言的第一行帶上審查的 head（`[codex] 第 N 輪複驗 head <sha>`），沒有缺陷時「## 缺陷」段只寫「無」、不用清單項目。每次 codex 審查前，workflow 先以 `gh pr view --json comments` 記下 PR 既有留言的 id，讀取失敗就回 `blocked`、不進入審查（#797）。回報 `codexVerdict: "mergeable"` 前，以 `gh pr view --json headRefOid,comments` 確認 PR head 仍是該 sha，且至少有一則 id 不在快照內、第一行（去掉結尾 `\r`）與上述格式完全相同的留言；每則這樣的留言都要恰有一個「## 缺陷」段，段內（在 workflow 自己附上、以 `[claude] ` 開頭的第一行之前）去掉空白與空行後只剩「無」一行（#807）。舊 run 留下的同 head 留言、只有前綴相同的 head、缺陷段有任何其他內容（清單項目或段落文字）或缺少「## 缺陷」段的留言都不算；讀取失敗或找不到就回 `blocked`。
    `limitations` 與 `suggestions` 累積各輪有效審查的內容並去重，包含 Fix 後或流程失敗的回傳；
    `limitations` 提供呼叫者寫入 PR 說明的「已知限制」段落，workflow 只機械更新下述標記段落，不改寫人寫內容。**不 merge PR**:PR 合併順序與衝突由主迴圈處理。
 
 ## milestone-fanout
 
-用途：讓多個彼此獨立的 sub-issue 各跑一遍 `pr-loop`。每批最多 `concurrency` 個 `pr-loop` 子 workflow 並行（預設 10）；一批結束才開始下一批。`concurrency` 限制同時進行的實作工作數；CPU 閘門（#279／#288）另外限制同時執行的測試容器數，上限仍為 2。每個結果完成後都會寫入 log，workflow 本身不 merge。
+用途：讓多個彼此獨立的 sub-issue 各跑一遍 `pr-loop`。每批最多 `concurrency` 個 `pr-loop` 子 workflow 並行（預設 10）；一批結束才開始下一批。`concurrency` 限制同時進行的實作工作數；CPU 閘門（#279／#288）另外限制同時執行的測試容器數；上限依主機容量推算（`max(2, min(nproc / 4, MemTotal GiB / 4))`，下限 2，可用 `CPU_GATE_CONTAINERS_LIMIT` 覆寫，#1100）。每個結果完成後都會寫入 log，workflow 本身不 merge。
 
 | 參數 | 必要 | 說明 |
 |------|------|------|
@@ -278,9 +291,9 @@ args 範例：
 
 ### CI job 驗收追蹤(#363)
 
-`verify-all` 在 amd64 與 arm64 的原生 runner 各自建置 `dockerfile/Dockerfile.ghostty`，再以 `dockerfile/Dockerfile.verify` 補齊 Docker CLI、GitHub CLI、jq、just 與 time，並從該架構的測試映像複用鎖定版 distrobox。CI 先執行 `just test verify-env`，對 bind mount 的 uid 1001 checkout 實跑 `git ls-files` 與必要工具；容器入口只將目前工作目錄加入 Git `safe.directory`，不信任任意 repository。驗收容器內的 Ghostty 是 integration 使用的真實工具；不得以 stub 或略過檢查替代。容器掛載 runner 的 Docker socket，checkout 在容器內外使用相同絕對路徑，讓 `just verify all` 啟動的 Docker gate 讀到同一份程式碼；`GH_TOKEN` 傳入容器供唯讀證據查詢。仍不執行第 5 節，`ci-passed` 仍只在 `milestone-gate` PR 要求兩種架構的 `verify-all` 成功。
+`verify-all` 在 amd64 與 arm64 的原生 runner 各自建置 `dockerfile/Dockerfile.ghostty`，再以 `dockerfile/Dockerfile.verify` 補齊 Docker CLI、GitHub CLI、jq、just 與 time，並從該架構的測試映像複用鎖定版 distrobox。CI 先執行 `just test verify-env`，對 bind mount 的 uid 1001 checkout 實跑 `git ls-files` 與必要工具；容器入口只將目前工作目錄加入 Git `safe.directory`，不信任任意 repository。驗收容器內的 Ghostty 是 integration 使用的真實工具；不得以 stub 或略過檢查替代。CI 與本機都以 `just test verify-all` 啟動此容器（#1097）：容器掛載 runner 的 Docker socket，checkout 在容器內外使用相同絕對路徑，讓 `just verify all` 啟動的 Docker gate 讀到同一份程式碼；從 linked worktree 執行時另以唯讀掛載 Git common dir；`GH_TOKEN` 傳入容器供唯讀證據查詢。仍不執行第 5 節，`ci-passed` 仍只在 `milestone-gate` PR 要求兩種架構的 `verify-all` 成功。
 
-#363 的 CI job 驗收需附 GitHub runner 的兩份實跑證據：目前 #157 head 重現 F1 的 RED，以及修正後 head 的 GREEN（兩種架構的 `verify-all` 全部成功）。證據齊全前，CI 變更 PR 使用 `Refs #363`，#363 保持開啟。普通 PR 的 `verify-all` 為 skipped、本機 spec 通過或 workflow 接線正確，都不能代替這兩份證據。
+#363 的最終驗收須在新 milestone 驗收 PR 的固定 head 實跑，附上同一次 CI run 中兩種架構的 `verify-all` 成功證據及必要驗收結果。原 #157 的 F1 修正早於該 job 首次執行，沒有取得 F1 的 CI RED；歷史上實際取得的是缺少 Ghostty 與舊版 `gh` 的環境失敗，見 #363 討論。證據齊全前，CI 變更 PR 使用 `Refs #363`，#363 保持開啟。普通 PR 的 `verify-all` 為 skipped、本機 spec 通過或 workflow 接線正確，都不能代替固定 head 的真實驗收。
 
 ## research-verify
 
@@ -497,7 +510,7 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
 
 1. **Sync**：從 `git worktree list --porcelain` 找到 `base` 的 linked worktree，
    沒有時在 repo 同層 `worktree/` 建立；不使用主 checkout。先確認乾淨且 PR head 分支相符，
-   fetch `origin/main`。main 已是 HEAD 的祖先時略過 merge、gate、push 和等待，直接進 Head。
+   fetch `origin/main`。main 已是 HEAD 的祖先時略過 merge、gate、push，仍須確認同 head CI 全綠才進 Head。
    否則以 merge commit 合入，訊息透過 `-F` 檔案提供，末段為 milestone issue 的 `Refs: #N`，
    author 與 committer 使用 GitHub noreply，不加署名、不改寫歷史、不 force push。
    衝突逐處記錄兩邊意圖、解法、理由與驗證；無法安全解決就列出路徑和原因並停止。
@@ -515,9 +528,26 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
    不列入 milestone-gate-approval，並保存最後一輪證據。
    命令、退出碼、衝突紀錄與 gate／CI 證據留在驗收 worktree 的
    `.agents/state/milestone-handover-<pr>-sync/`；保留 worktree 供後續階段使用。
+   Sync、Head、Evidence 的選取、等待與成敗判定只由共用的 `CHECK_POLICY` 定義，
+   各階段僅補充操作與輸出要求；回傳篩選後的候選（包含仍保留的失敗），不另設未篩選判定。
+   共用 check 選取規則：同名只保留最新一筆，候選都有
+   workflow run 建立時間 `runCreatedAt` 時依此比較，避免舊 run 較晚完成蓋過新 run；
+   只要任一候選提供 `runCreatedAt`，就必須全部以此欄位比較（缺漏時先嘗試查詢）；
+   全部未提供時才統一比較 `completedAt`。不得混用完成時間與建立時間。已被同 workflow
+   新 run 取代的舊 run 不參與成敗判定。時間缺失或相同而無法判定先後時保留候選，
+   除非全部成功，否則封閉失敗。最新一筆為 IN_PROGRESS／QUEUED 或缺少必要 check 時，
+   三階段都分輪前景等待（每輪最多 540 秒、總計最多 7200 秒且不重設；Sync 沿用既有等待預算），
+   每次 poll 重查 head 與 checks，套用相同選取規則；最新失敗、查詢失敗或 head 改變立即停止。
+   上限到期仍未完成才回報含 pending 名稱、狀態、URL 的錯誤，不能判綠。只排除 `milestone-gate-approval`，其餘最新結果仍須 COMPLETED／SUCCESS。
 2. **Head**：確認 full head SHA、`milestone-gate`、所有 head checks 綠燈，
    包括兩種架構的 `verify-all` 與 `ci-passed`；只排除 `milestone-gate-approval`。
-   缺少、查詢失敗或未綠即回報並停止。
+   最新仍在執行或缺少必要 check 時依共用規則等待；失敗或逾時即回報並停止。
+   **Full run**（#837、ADR-0019）：交出前同一個 head 必須有綠燈的完整序列執行。
+   前景執行 `./.agents/script/monitor/full-run.sh --repo <repo> --sha <head> --dispatch --wait 540`
+   （沒有該 sha 的 run 或最新一次失敗時以 `workflow_dispatch` 對該 sha 啟動 Nightly），
+   仍 pending（退出碼 3）就以 `--wait 540` 再查，累計最多 10800 秒；只有退出碼 0
+   且輸出為 `full-run: <head> completed success run=<id>` 才繼續，失敗、查不到、逾時或
+   sha 不符一律回 `full-run-not-green` 並停止，不進入 Scratch。
 3. **Scratch**：Head 通過後，在前景統一清除並建立當次 per-head scratch 目錄，僅執行一次；
    初始化失敗即停止，不進入 Findings。
    所有 scratch 報告都視為 workflow 產物：Findings、Machine、Evidence agent 只回傳內容字串，
@@ -596,7 +626,7 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
    Claude 不代貼或重寫；再由 Codex publisher 透過自己的 hook 發布最終判定，附兩份報告連結、待開 issue 與人工待驗項目。
    原 Review 的負面判定仍阻擋；最終正面判定必須在獨立驗收之後，不能只引用早期 Review。
    任一發布或核對失敗即停止，不宣告就緒。
-9. **Evidence**：再次確認同 head checks，產生 PR 說明證據段落 `evidence.md` 與
+9. **Evidence**：再次查詢並回傳 SHA 與含時間欄位的 checks，workflow 依共用規則驗證同 head 全綠後，才產生 PR 說明證據段落 `evidence.md` 與
    `ready.md` 草稿，兩者使用發布草稿的 Claude session 身分標記 `[claude]`。
    採用上方唯一四欄目標對照範本，含 CI 連結、每個 finding 與
    第 5 節的輸出／還原／待驗項目、兩份獨立報告與最終判定連結。ready 留言必須明列全部

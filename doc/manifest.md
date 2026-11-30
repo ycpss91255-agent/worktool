@@ -34,7 +34,7 @@ init_hooks=mkdir -p /etc/fish/conf.d && echo <box/tmux-env.fish 的 base64> | ba
 
 `additional_packages` 目前四個套件的來歷:`ripgrep fzf` 是 M2 為驗證 assemble 流程
 放的最小工具集;`tmux fish` 是 **M3(issue #160)** 加的 —— `just box setup` 預設把
-終端指到 `'<distrobox>' enter dev`,#5 的驗收要求「開終端即盒內 fish」,tmux 則是
+終端指到 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,#5 的驗收要求「開終端即盒內 fish」,tmux 則是
 使用者進盒後自己開的工具。M3 只裝套件;tmux / fish 的**設定**(dotfiles、主題、
 plugin)留在 M5。
 
@@ -172,7 +172,8 @@ user config 的 symlink(見下兩節)。選項:
   `[ERROR] <設定檔>: home.source without home (the two are recorded together)`。
 - **交給 distrobox 的方式**:以環境變數 `DBX_CONTAINER_CUSTOM_HOME`(distrobox-create
   文件列出的變數,效果等同 `--home`)傳入,所以 dry-run 印出的指令行維持
-  `distrobox assemble create --file <清單>` 不變;使用者環境裡原本的
+  `distrobox assemble create --file <清單>` 不變;這不是包含環境設定的重播指令,
+  例如 #472 建盒時的 `SHELL=/usr/bin/fish` 也不會印出。使用者環境裡原本的
   `DBX_CONTAINER_CUSTOM_HOME` 一律被解析結果蓋掉。清單裡若自己寫了
   distrobox-assemble 的 `home=` 鍵(它會蓋過環境變數)則拒絕、exit 1,盒子 HOME
   只由 `--home` 決定。
@@ -353,30 +354,41 @@ inbox: min=<ms> median=<ms> max=<ms> ms
 - **安靜判準**:CPU pressure(PSI)的 `some avg10 <= 2.00`(含 2.00),**連續 5 秒**
   成立(每秒讀一次,t .. t+5 都成立)。PSI 優先讀 bench.sh **自己所在 cgroup v2** 的
   `cpu.pressure`(`/proc/self/cgroup` 的 `0::<路徑>` 對到 `/sys/fs/cgroup<路徑>/cpu.pressure`),
-  讀不到才讀 `/proc/pressure/cpu`。loadavg(`/proc/loadavg`)**只記錄、不判定**。
+  讀不到才讀 `/proc/pressure/cpu`。另以 engine `inspect --format '{{.State.Pid}}' <box>`
+  取得盒子主 PID,解析 `/proc/<pid>/cgroup` 的 `0::<路徑>`,相對於讀取者的
+  cgroup namespace 對應 `/sys/fs/cgroup<路徑>/cpu.pressure`;以兩個來源的**較大值**判定。
+  loadavg(`/proc/loadavg`)**只記錄、不判定**。
 - **最多等待**:`--max-wait` 秒,預設 60;有設 `CI` 環境變數時預設 120
   (`script/test/test.sh` 以 `-e CI` 把它傳進 system-real 的 DinD runner)。逾時 →
   exit 3,STDERR 印
   `[ERROR] host too busy to measure (inconclusive): <PSI 路徑> some avg10=<值> for <n>s; loadavg=<值>; re-run when idle`,
   STDOUT 什麼都不印,distrobox 一次都沒被呼叫。
 - **量測途中**:每一次執行(暖身也算、失敗的那一次也算)的**前後**都讀取並**記錄** PSI
-  (每個邊界在 STDERR 印一行 `[INFO] psi <before|after> <指標> run <k>: <PSI 路徑> some avg10=<值>`,
+  (每個邊界在 STDERR 為每個可讀來源各印一行 `[INFO] psi <before|after> <指標> run <k>: <PSI 路徑> some avg10=<值>`,
   STDOUT 不變);任何一次超標(精確比較、不截斷小數:`2.001` 算超標),
   **整批作廢** → exit 3,STDERR 印
   `[ERROR] host too busy mid-run (inconclusive): <PSI 路徑> some avg10=<值> <before|after> <指標> run <k>; loadavg=<值>; batch void, re-run when idle`,
   不印任何指標行、不判 `--max-ms`;同一次執行本身失敗時也是 exit 3、不是 1。讀不到
   數值時 `<值>` 印 `?`。**不刪慢樣本**、不重試到通過(會放過真實退化)。
-- **cgroup 的盲點**:cgroup 的 PSI 只計入該 cgroup 內的任務;量測開始前 cgroup 裡
-  幾乎沒有可執行的任務,所以即使整台主機很忙,前置等待在 cgroup 上也常常很快通過。
-  擋下忙碌主機的是量測途中的前後檢查:bench 自己的任務一開始排隊等 CPU,壓力就超標、
-  整批作廢(見 ADR 0003「影響」的實跑數字)。
+- **cgroup 的盲點**:盒內行程跑在盒子的 cgroup,並非 bench 自身的 cgroup;只檢查
+  bench 的 PSI 會漏掉盒內任務的 CPU 排隊。#491 補上盒子來源,前置等待與執行前後
+  都比較兩者,理由見 ADR 0003。不刪樣本、不加重試。
+- **冷啟動查找**:開始時盒子尚未啟動而解析不到來源,每次執行前(含暖身)重新解析,
+  直到成功;從成功的該次起,每個 PSI 邊界都納入盒子來源並記錄路徑與數值。
+  這不重試量測,前置等待規則不變。
+- **盒子 PSI 讀不到**:整批仍無法解析 PID 或 cgroup、壓力檔讀不到或沒有合法數值時,
+  警告 `box cgroup PSI unreadable (<路徑或 unresolved>) - box cgroup check skipped`,
+  仍保留 bench 自身來源的判定;已解析的壓力檔在量測途中讀不到也逐次警告。
+  結尾以 `box cgroup PSI not checked at: before enter run 1; after enter run 1`
+  格式列出所有缺少盒子讀值的執行前後邊界(含暖身),不宣稱盒子全程安靜。
 - **證據**:安靜後印 `[INFO] host quiet: <PSI 路徑> some avg10=<值> <= 2.00 for 5s; loadavg=<值>`,
-  量完印 `[INFO] host stayed quiet: <PSI 路徑> some avg10 peak=<整批最高值> over every run; loadavg=<值>`。
-- **沒有 PSI**:兩個來源都讀不到(核心沒開 PSI,或檔案裡沒有可解析的 `some avg10`)時,
+  量完為每個全程可讀的來源各印 `[INFO] host stayed quiet: <PSI 路徑> some avg10 peak=<整批最高值> over every run; loadavg=<值>`。
+- **沒有 PSI**:bench 的兩個候選來源與盒子 PSI 都讀不到(核心沒開 PSI,或檔案裡沒有可解析的 `some avg10`)時,
   印 `[WARN] no CPU pressure (PSI) readable (...) - quiet-host check skipped, measuring anyway; loadavg=<值>`
   並**照常量測、照常判定**——說出來、不假裝檢查過,也不無止境地等下去。
 - **測試專用**:環境變數 `BENCH_PSI_FILE` 取代上述查找,直接讀指定檔案(`--help` 標為
-  tests only);單元測試以假 PSI 檔與假 `sleep` 驅動等待。
+  tests only);`BENCH_BOX_PSI_FILE` 則取代盒子 PSI 查找。單元測試以假 PSI 檔與假
+  `sleep` 驅動等待。
 
 CI 與實機同一套規則、同一個入口:CI 上的 3 一樣讓 job 失敗,不因 runner 忙而跳過 gate;
 300 ms 門檻不變。
@@ -410,7 +422,7 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 
 這支工具**只量測、只在 `--max-ms` 明確給定時才判定**;本工具是 issue #22 從中拆出來
 的量測部分,換不換容器 runtime(runc / crun)的決策留在 #22(結論:CI 實測約 88 ms,
-維持 docker + 預設 runc)。「進盒 < 300 ms」的達標**由系統層 real-engine 組強制**
+維持 docker + 預設 runc)。「進盒 ≤ 300 ms」的達標**由系統層 real-engine 組強制**
 (issue #23;見下方「測試對應」):`test/system/real_engine_spec.bats` 對 DinD 內建出
 的真實 dev 盒實跑 `bench.sh --box dev --runs 5 --warmup 2 --shell 'fish -c exit'
 --max-ms 300`(門檻只寫在該 spec 的 `ENTER_MAX_MS` 一處;shell 指標自 M3 issue #160
@@ -485,7 +497,7 @@ issue #129),不再延後到 M5。
     `ghostty +validate-config --config-file=<該檔>` 接受它(marker 行對 ghostty
     是 `#` 註解),`ghostty +show-config`(沒有 `--config-file`,只能靠
     `XDG_CONFIG_HOME`)解析出的**生效** `command` 恰為
-    `'<distrobox 絕對路徑>' enter dev`(後面不接 tmux,issue #179)、`--box work`
+    `'<repo>/script/box/enter.sh' --distrobox '<distrobox 絕對路徑>' --box 'dev'`(後面不接 tmux,issue #179)、`--box work`
     換成該盒名。另有兩個對照案例證明斷言不是
     恆真:`--auto-enter no` 之後那個 command 不再存在,以及亂鍵設定被
     `+validate-config` 以 `unknown field` 拒絕。
@@ -511,7 +523,7 @@ issue #129),不再延後到 M5。
     一句話:**清單被真實 distrobox 1.8.2.5 解析成預期的 create 請求**。
   - **不證明什麼**:映像真的拉得下來、套件真的裝進盒(distrobox-init 在這裡從未
     執行,沒有任何容器被啟動)、盒子可用。這些交給下面的 real-engine 組。
-  - gate:`just test system`(CI `test-system` job,必要;底層
+  - gate:`just test system`(CI `lint-system-acceptance` leg 的 system 步驟,必要;底層
     `./script/test/test.sh --system`)。
     `script/test/test.sh` 對每一層 bats gate 都要求「至少跑了一個案例、無失敗、無
     `skip`」,並在 `_required_specs` 明列該層的**必要 spec**,bats 跑之前逐檔確認
@@ -576,6 +588,30 @@ issue #129),不再延後到 M5。
   (含其基底 `docker:29.8.0-dind` 的層)與 Docker 建置快取 —— 和 `worktool-test:local`
   測試映像同一類、可用 `docker rmi` / `docker builder prune` 清掉;測試在巢狀
   daemon 內建立的東西則一件都不會留在 host 上。
+  - **CI 的 apt 來源(issue #843)**:CI 的 amd64 腿設 `WORKTOOL_APT_MIRROR`
+    (GitHub ubuntu runner 自己用的 `http://azure.archive.ubuntu.com/ubuntu/`;
+    arm 腿為空),`test.sh` 以 `-e WORKTOOL_APT_MIRROR` 傳進 runner。設了它時,
+    entry 在 dockerd 就緒後於巢狀 daemon 內以真正的 `ubuntu:26.04` 為底、**以同一
+    個 tag** 重建 box 映像,差別只有 `script/test/apt-mirror.sh` 把
+    `ubuntu.sources` 每一個 `URIs:` 改成
+    `mirror+file:/etc/apt/worktool-mirrors.list`,並開 `Acquire::Retries`。清單以
+    該鏡像為 `priority:1`,再依 sources 檔原有 URIs 的順序去重加入備援來源
+    (amd64 為 archive 再 security;有設定鏡像的 arm root 則為 ports)。apt 對單一
+    檔案下載失敗時依 priority 改向下一個來源取,仍以索引 hash 核對;全部來源失敗
+    仍讓安裝失敗(#885、[ADR-0022](adr/0022-isolation-image-cache-and-apt-source-fallback.md))。鎖定版 distrobox 在映像已存在時不 pull(manifest 沒有
+    `pull=`),所以 assemble、manifest、`image=ubuntu:26.04` 與 distrobox-init
+    首次啟動的完整 apt 安裝(case 5 驗的進度行與 host log)都不變,**只有套件從哪
+    裡下載不同**;因此不把套件預先烤進映像(那會跳過受測的安裝路徑)。未設時(本機、
+    arm 腿)完全不動。`Dockerfile.ghostty` / `Dockerfile.system-real` 以同名
+    build arg `APT_MIRROR`(預設空)套用同一支腳本。
+  - **CI 保存 box 下載的套件(issue #847)**:CI 兩個架構都設 `WORKTOOL_APT_CACHE_DIR`
+    (actions/cache 還原的目錄),`test.sh` 把它掛到 runner 的 `/var/cache/worktool-apt`
+    並以 `WORKTOOL_APT_ARCHIVES` 告訴 entry;entry 同樣以同一個 tag 重建 box 映像,
+    `apt-mirror.sh --archives /run/host/var/cache/worktool-apt/` 只多寫一行
+    `Dir::Cache::Archives`(distrobox 把 runner 的 `/` 掛在 box 的 `/run/host`)。
+    distrobox-init 照樣跑 `apt-get update` 與完整的 `apt-get install`,apt 以索引的
+    版本與 hash 核對目錄裡的 `.deb`,相符的不下載、不符的照常下載,**受測的安裝路徑不變**。
+    只有 main push 修剪(每個套件與架構留最新版本,`lib/apt_cache.sh`)並寫回 cache。
   - **驗證什麼**:(a) 前置:runner 內真的有活著的引擎(`docker info`)、跑的是
     鎖定版 distrobox、巢狀 daemon 起初沒有 `dev`;(b) 以真實(非 dry-run)模式、
     `DBX_CONTAINER_MANAGER=docker`、**交付的** `box/dev.ini` 跑
@@ -587,7 +623,7 @@ issue #129),不再延後到 M5。
     fzf --version` 印出版本,容器狀態為 `running`;M3(issue #160)再加兩個案例:
     `distrobox enter dev -- tmux -V` 印出 `tmux <版本>`、`distrobox enter dev --
     fish --version` 印出 `fish, version <版本>`,兩個版本都印進 TAP log 當證據
-    (終端 profile 跑 `'<distrobox>' enter dev` 得到盒內 fish;tmux 是進盒後自己開的);(d) 進盒延遲 **gate**(M3,issues #150 / #23 / #160):對這個已初始化的
+    (終端 profile 經 `script/box/enter.sh` wrapper 得到盒內 fish;tmux 是進盒後自己開的);(d) 進盒延遲 **gate**(M3,issues #150 / #23 / #160):對這個已初始化的
     盒子實跑 `script/box/bench.sh --box dev --runs 5 --warmup 2 --shell 'fish -c
     exit' --max-ms 300`(門檻為 spec 內唯一的 `ENTER_MAX_MS` 常數;shell 指標以盒內
     fish 為準),斷言 exit 0(shell 中位數超過 300 ms 即紅)、
@@ -606,8 +642,8 @@ issue #129),不再延後到 M5。
     (`[INFO] host quiet: <PSI 路徑> ...` 或讀不到 PSI 的 `[WARN]`,issue #181),
     且只接受自己的判定碼(0 / 1),所以 runner 太忙回 3 一樣是紅;(e) **ghostty 鏈**(M3,issue #172):在 runner 內
     用 `xvfb-run -a`(`LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11`)開一個**真的
-    ghostty 視窗**,設定檔由交付的 `lib/enter.sh` 組出**一個**受管區塊、並在區塊外
-    釘住 `gtk-single-instance = false`,command 為
+    ghostty 視窗**,測試設定檔由交付的 `lib/enter.sh` 組出**一個**受管區塊、並在區塊外
+    釘住 `gtk-single-instance = false`,測試自行指定的 command 為
     `distrobox enter dev -- fish <盒內腳本>`(issue #179:中間沒有 tmux);判準是
     **盒內**留下的標記檔(內容含 `fish=<版本>`、`ctrenv=<容器檔>`、
     `mntns=<mount namespace>`、`tmux=no`、`host=<節點名>`),而不是 ghostty 的結束碼
@@ -621,7 +657,9 @@ issue #129),不再延後到 M5。
     `docker inspect dev` 報的 hostname。要講精確:標記檔位於**共享**的 bind-mount
     HOME,不是盒內私有命名空間;撐住「盒內執行」這個結論的是「runner 沒有 fish」
     +「每次啟動前先刪檔」+「整行格式由 fish 語法產生」+「hostname 對得上」這四
-    件事,不是路徑本身。issue #179 再加 (e3) 三案,runner 上先開一個 host 端的
+    件事,不是路徑本身。桌面 PATH 案則取 setup 寫出的 wrapper command,附加
+    `-- fish <盒內腳本>` 開真視窗並驗證相同標記;先證明該 PATH 下裸 `distrobox`
+    回 127。issue #179 再加 (e3) 三案,runner 上先開一個 host 端的
     tmux server(session `main`,舊命令 `-A` 會附著的名字;runner 映像因此裝了
     tmux):setup.sh 實際寫出的受管 command 原樣開窗、由 ghostty `input` 把 payload
     打進落地的 shell,標記檔仍須來自盒內 fish;盒內 `tmux` 得到盒子自己的 server
@@ -746,11 +784,11 @@ issue #129),不再延後到 M5。
   - **不證明什麼(延後)**:真實硬體上的盒子(效能目標、非 root 使用者、GPU 等)——
     留在下方「M2 驗收紀錄」的人類清單與 **M3/M5**;「盒子可用」本身已由系統層
     real-engine 組在 CI 內證明。
-  - gate:`just test acceptance`(CI `test-acceptance` job,必要;底層
+  - gate:`just test acceptance`(CI `lint-system-acceptance` leg 的 acceptance 步驟,必要;底層
     `./script/test/test.sh --acceptance`)。
 
 所有測試都在 Docker 內執行(host 不安裝任何套件);裸 `just test`(底層
-`./script/test/test.sh` 不帶旗標)依序跑 lint 與六個 tier(lint、unit、matrix、integration、
+`./script/test/test.sh` 不帶旗標)依序跑七個 tier(lint、unit、matrix、integration、
 system、acceptance、system-real),遇到第一個失敗即停,等同 CI;子 recipe
 `just test <tier>` 只收窄到一層。執行方式見 [`structure.md`](structure.md)。
 
@@ -763,9 +801,9 @@ M2 的人類 gate 依此表逐項填寫。「版本(commit)」填當時審核的
 
 | 項目 | 版本(commit) | 環境 | 預期 | 結果 | 證據 |
 |------|--------------|------|------|------|------|
-| 自動化全綠(lint + unit + integration + system + system-real + acceptance) | main(#146 合併後;審核時填 SHA) | GitHub Actions `ubuntu-latest`;Docker 測試映像 `worktool-test:local`(alpine + bash + bats + shellcheck + distrobox 1.8.2.5)與 DinD runner `worktool-system-real:local`(docker:29.8.0-dind + bash + bats 1.14.0 + distrobox 1.8.2.5) | `ci-passed` 綠:五個 matrix gate 與 `test-system-real` 皆 `success`,無 skip、無零案例 | 待審核填寫 | main 最新 run 的 checks(`ci-passed` job 記錄;`gh pr checks 146`) |
+| 自動化全綠(lint + unit + matrix + integration + system + acceptance + system-real) | main(#146 合併後;審核時填 SHA) | GitHub Actions `ubuntu-latest`;Docker 測試映像 `worktool-test:local`(alpine + bash + bats + shellcheck + distrobox 1.8.2.5)與 DinD runner `worktool-system-real:local`(docker:29.8.0-dind + bash + bats 1.14.0 + distrobox 1.8.2.5) | `ci-passed` 綠:七個 tier 的 CI 結果皆通過,無非預期 skip、無零案例 | 待審核填寫 | main 最新 run 的 checks(`ci-passed` job 記錄;`gh pr checks 146`) |
 | 一鍵自檢 `just test selfcheck`(= `./script/test/selfcheck.sh`)印出 `ALL PASS` | main(#146 合併後;審核時填 SHA) | 任一有 bash + just 的機器(clone 後於 repo 根目錄執行;不需 distrobox;沒有 just 時直接跑 `./script/test/selfcheck.sh`) | 9 個 `PASS` 行 + `ALL PASS`、exit 0 | 待審核填寫 | 貼上 `just test selfcheck; echo rc=$?` 的輸出 |
-| 真實可用盒(`script/box/assemble.sh` 真的 assemble 盒子 -> `distrobox enter dev -- rg --version` / `fzf --version` 可執行、第二次 assemble 冪等、`distrobox rm -f dev` 可清理;M3 #160 起再加 `tmux -V` / `fish --version`) | main(#146 合併後;審核時填 SHA) | CI 內 docker-in-docker(`test-system-real` job;`docker run --rm --privileged` 的 runner,巢狀 dockerd + 真實 distrobox 1.8.2.5 + 真實 `ubuntu:26.04`);本機 `just test system-real` 同一 runner | `test/system/real_engine_spec.bats` 全部案例 `ok`(M2 時 8 案例;M3 加 bench gate 兩案例與 tmux / fish 兩案例後為 12):盒子由 `ubuntu:26.04` 建出、第一次 `distrobox enter` 完成初始化後 `ripgrep` / `fzf`(M3 起再加 `tmux` / `fish`)版本可印出(驗證邊界:套件在第一次 enter 時安裝,不是 assemble 返回時就裝好)、冪等、可清理;巢狀 daemon 內的容器/映像/volume 隨 runner 銷毀,host daemon 只留 runner 映像 `worktool-system-real:local` 與建置快取 | **已由自動化驗證**(不再延後 M5;M5 保留更廣的環境矩陣) | `test-system-real` job 記錄(TAP `1..N` 全 `ok`、結尾 `[ci] system-real bats OK`);本機同指令輸出 |
+| 真實可用盒(`script/box/assemble.sh` 真的 assemble 盒子 -> `distrobox enter dev -- rg --version` / `fzf --version` 可執行、第二次 assemble 冪等、`distrobox rm -f dev` 可清理;M3 #160 起再加 `tmux -V` / `fish --version`) | main(#146 合併後;審核時填 SHA) | CI 內 docker-in-docker(`test-system-real` job;`docker run --rm --privileged` 的 runner,巢狀 dockerd + 真實 distrobox 1.8.2.5 + 真實 `ubuntu:26.04`);本機 `just test system-real` 同一 runner | `test/system/real_engine_spec.bats` 全部案例 `ok`(案例數依目前 spec 的 TAP 計畫為準):盒子由 `ubuntu:26.04` 建出、第一次 `distrobox enter` 完成初始化後 `ripgrep` / `fzf`(M3 起再加 `tmux` / `fish`)版本可印出(驗證邊界:套件在第一次 enter 時安裝,不是 assemble 返回時就裝好)、冪等、可清理;巢狀 daemon 內的容器/映像/volume 隨 runner 銷毀,host daemon 只留 runner 映像 `worktool-system-real:local` 與建置快取 | **已由自動化驗證**(不再延後 M5;M5 保留更廣的環境矩陣) | `test-system-real` job 記錄(TAP `1..N` 全 `ok`、結尾 `[ci] system-real bats OK`);本機同指令輸出 |
 
 ## 如何人工驗證(M2,從 clone 到 assemble)
 
@@ -794,9 +832,8 @@ cd worktool
 
 ### 2. 自動測試(全部在 Docker 內,不需 distrobox)
 
-入口是 `just`:裸 `just` 列出 namespaces(`test`、`box`)與各自的一行說明(`test`
-那一行就列了全部子 recipe);裸 `just test` **不是列表**,而是直接跑全部;腳本層的
-usage 用 `just test help`。第一次可先建測試映像,再依序跑六道 gate;每一步下一行的
+入口是 `just`:裸 `just` 列出 namespaces(`test`、`box`、`verify`、`agent`、`worktree`、`job`)與各自的一行說明；`just --list test` 列出 test 的子 recipe。裸 `just test` **不是列表**,而是直接跑全部;腳本層的
+usage 用 `just test help`。第一次可先建測試映像,再依序跑七個 tier;每一步下一行的
 `# 底層:` 標出 recipe 實際轉發到的腳本(沒有 `just` 時可直接執行那一行):
 
 ```bash
@@ -806,6 +843,8 @@ just test lint          # ShellCheck(*.sh + *.bats)
 # 底層:./script/test/test.sh --lint
 just test unit          # 單元 bats(test/unit/)
 # 底層:./script/test/test.sh --unit
+just test matrix        # 完整乘積矩陣 bats(test/matrix/)
+# 底層:./script/test/test.sh --matrix
 just test integration   # 整合 bats(test/integration/;兩組:預設組 + ghostty 組,後者在 ubuntu:26.04 的 ghostty 映像內,不需顯示器)
 # 底層:./script/test/test.sh --integration
 just test system        # 系統 bats,shim 組(test/system/;真實 distrobox + 假容器管理器)
@@ -817,7 +856,8 @@ just test system-real   # 系統 bats,real-engine 組(docker-in-docker,--privile
 ```
 
 一次跑完:裸 `just test`(底層 `./script/test/test.sh` 不帶旗標;依序 lint、unit、
-integration、system、acceptance、system-real,遇到第一個失敗即停,和 CI 跑的一模一樣)。
+matrix、integration、system、acceptance、system-real,遇到第一個失敗即停;CI 以合併 leg
+與 unit 分片執行相同七個 tier,執行方式見 [`structure.md`](structure.md#ci))。
 子 recipe 只收窄:`just test <tier>` 只跑那一層。打錯 recipe 名(例如 `just test bogus`)
 得到的是 `just` 自己的錯誤「Justfile does not contain recipe `bogus`」、exit 1,什麼都
 不跑;justfile 本身不印 usage,說明由腳本提供(`just test help`,底層
@@ -835,6 +875,7 @@ integration、system、acceptance、system-real,遇到第一個失敗即停,和 
   - `just test unit`:所有測項 `ok`(涵蓋缺 image / 缺名稱 / 檔案不存在 / 純空白名稱 /
     單或雙引號內純空白 image / 引號不成對的 image / image 出現在區段之前 / 多區段
     等案例),結尾 `[ci] unit bats OK`。
+  - `just test matrix`:所有測項 `ok`(完整乘積矩陣),結尾 `[ci] matrix bats OK`。
   - `just test integration`:所有測項 `ok`(含「無效 manifest(缺 image、引號不成對)
     絕不呼叫 distrobox」負向測試),結尾 `[ci] integration bats OK`。
   - `just test system`:所有測項 `ok`(真實 distrobox 1.8.2.5 把 `box/dev.ini` 解析成
@@ -845,14 +886,14 @@ integration、system、acceptance、system-real,遇到第一個失敗即停,和 
     repo 印 `ALL PASS`;壞清單 / 跳過驗證的包裝器被判 `SOME FAILED`),結尾
     `[ci] acceptance bats OK`。
   - `just test system-real`:先看到 `[system-real] dockerd ready after Ns` 與
-    `[system-real] engine 29.8.0 ...`,接著 `1..12` 且 12 項全 `ok`(assemble、第一次 enter
+    `[system-real] engine 29.8.0 ...`,接著 `1..N` 且 N 項全 `ok`(N 依目前 spec 的 TAP 計畫)(assemble、第一次 enter
     完成初始化後 `rg --version`、`fzf --version`、`tmux -V`、`fish --version`、以 fish
     量的進盒延遲 gate 與其負向案例、冪等、`distrobox rm`),結尾
     `[ci] system-real bats OK`、`[system-real] cleanup: containers left in the nested
     daemon: 0`。
-- 任一 gate 失敗會以 `[ci] ERROR: ...` 與非零結束碼結束;bats gate 若有案例被 `skip`
+- 任一 gate 失敗會以 `[ci] ERROR: ...` 與非零結束碼結束;bats gate 若有非預期的 `skip`
   、根本沒跑到任何案例、或該層任一必要 spec 缺檔/零案例(每層先印
-  `[ci]   required specs OK (N case(s) declared by M file(s))` 才開始跑),同樣視為失敗。
+  `[ci]   required specs OK (N case(s) declared by M file(s))` 才開始跑),同樣視為失敗。只有 unit 的三個 CPU repro 案例在 `WORKTOOL_STRESS` 不為 `1` 且 skip 原因精確為 `set WORKTOOL_STRESS=1 to run CPU repro` 時可略過；設為 `1` 時必須執行。完整名稱與判定見 [`lib/test_shard.sh`](../lib/test_shard.sh)。
 
 ### 3. 手動驗證 assemble 包裝器(不需 distrobox,用 dry-run)
 

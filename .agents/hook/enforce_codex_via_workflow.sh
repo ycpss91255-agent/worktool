@@ -5,7 +5,8 @@
 # Source checked 2026-10-02: https://code.claude.com/docs/en/hooks#common-input-fields
 # No transcripts are read. Fixtures use the documented input schema.
 # Registered after #364 / PR #369 merged; settings loading enables the hook.
-# Main-session wrappers are read recursively (literal paths, depth < 16).
+# Main-session wrappers are read recursively (literal paths, depth < 16);
+# their comments are skipped as launches, while raw Codex mentions count.
 # When command text mentions Codex, missing/opaque wrappers, expansions,
 # eval, xargs, launcher chains and non-shell interpreters fail closed.
 # Unrelated commands pass; readable shell wrappers are still inspected.
@@ -79,6 +80,8 @@ inspect_wrapper() {
         (( mentions == 0 )) || refuse 'Cannot read a wrapper script.'
         return 0
     fi
+    # Script comments never run, so their prose is not parsed as launches.
+    local _HOOK_COMMENTS=1
     check_command "$(cat -- "${path}")" "${cwd}" "$((depth + 1))"
 }
 

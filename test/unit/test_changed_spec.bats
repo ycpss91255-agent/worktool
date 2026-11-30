@@ -35,6 +35,38 @@ _dispatched() {
         "${FAKE_DOCKER_CALLS}"
 }
 
+_remove_exact_row() {
+    local file="$1" row="$2" count rc=0 tmp="${BATS_TEST_TMPDIR}/mapping-row"
+    count="$(grep -Fxc -- "${row}" "${file}")" || rc=$?
+    [[ "${rc}" -le 1 && "${count}" == 1 ]] || return 1
+    ROW="${row}" awk '$0 != ENVIRON["ROW"]' "${file}" >"${tmp}" || return 1
+    cat "${tmp}" >"${file}" || return 1
+    rc=0
+    grep -Fxq -- "${row}" "${file}" || rc=$?
+    [[ "${rc}" == 1 ]]
+}
+
+@test "mapping mutation removes exactly one literal row and preserves other rows" {
+    local file="${BATS_TEST_TMPDIR}/rows" row='.agents/a#@.sh|test/unit/a[1].bats'
+    printf '%s\n' before "${row}" after >"${file}"
+    _remove_exact_row "${file}" "${row}"
+    assert_equal "$(cat "${file}")" "$(printf '%s\n' before after)"
+}
+
+@test "mapping mutation refuses missing or duplicate rows without changing the file" {
+    local file="${BATS_TEST_TMPDIR}/rows" original
+    printf '%s\n' other >"${file}"
+    original="$(cat "${file}")"
+    run _remove_exact_row "${file}" missing
+    assert_failure
+    assert_equal "$(cat "${file}")" "${original}"
+    printf '%s\n' row row >"${file}"
+    original="$(cat "${file}")"
+    run _remove_exact_row "${file}" row
+    assert_failure
+    assert_equal "$(cat "${file}")" "${original}"
+}
+
 @test "changed documentation consistently leaves unknown impact verification to CI" {
     run just --justfile "${REPO_ROOT}/script/test/justfile.test" --list
     assert_success
@@ -230,6 +262,484 @@ _dispatched() {
         --ci-lint '--ci-unit test/unit/log_spec.bats')"
 }
 
+@test "changed dispatches direct config and enter consumers once" {
+    mkdir -p "${TEMP_REPO}/lib"
+    local path spec dispatched
+    for path in lib/config.sh lib/enter.sh lib/unrelated.sh; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    for spec in config config_mutation box_tmux_env managed_block setup config_backup enter verify_realbox; do
+        printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${spec}_spec.bats"
+    done
+    _commit_baseline
+
+    printf '# changed\n' >>"${TEMP_REPO}/lib/config.sh"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    dispatched="$(_dispatched)"
+    [[ "${dispatched}" == *test/unit/config_spec.bats* ]]
+    [[ "${dispatched}" == *test/unit/config_mutation_spec.bats* ]]
+    [[ "${dispatched}" != *test/unit/managed_block_spec.bats* ]]
+    [[ "${dispatched}" != *test/unit/verify_realbox_spec.bats* ]]
+    git -C "${TEMP_REPO}" checkout -- lib/config.sh
+
+    printf '# changed\n' >>"${TEMP_REPO}/lib/enter.sh"
+    printf '# changed\n' >>"${TEMP_REPO}/test/unit/setup_spec.bats"
+    : >"${FAKE_DOCKER_CALLS}"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    dispatched="$(_dispatched)"
+    for spec in box_tmux_env managed_block setup config_backup enter verify_realbox; do
+        [[ "$(tr ' ' '\n' <<<"${dispatched}" | grep -cxF "test/unit/${spec}_spec.bats")" == 1 ]]
+    done
+    [[ "${dispatched}" != *test/unit/config_spec.bats* ]]
+    git -C "${TEMP_REPO}" checkout -- lib/enter.sh test/unit/setup_spec.bats
+
+    printf '# changed\n' >>"${TEMP_REPO}/lib/unrelated.sh"
+    : >"${FAKE_DOCKER_CALLS}"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_output --partial "lib/unrelated.sh"
+    dispatched="$(_dispatched)"
+    [[ "${dispatched}" != *test/unit/config_spec.bats* ]]
+    [[ "${dispatched}" != *test/unit/managed_block_spec.bats* ]]
+}
+
+@test "test.sh --changed maps backup dependencies to their affected specs" {
+    mkdir -p "${TEMP_REPO}/lib" "${TEMP_REPO}/script/verify"
+    local path spec expected
+    for path in lib/guard.sh lib/config_backup.sh script/verify/config_backup_paths.sh; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    for spec in guard config_backup config_backup_dangling config_backup_security verify_config_backup_cache verify_diagram verify_evidence verify_ui; do
+        printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${spec}_spec.bats"
+    done
+    _commit_baseline
+    for path in lib/guard.sh lib/config_backup.sh script/verify/config_backup_paths.sh; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        expected="$(_dispatched)"
+        for spec in config_backup config_backup_dangling verify_config_backup_cache; do
+            [[ "${expected}" == *"test/unit/${spec}_spec.bats"* ]]
+        done
+        if [[ "${path}" == lib/guard.sh ]]; then
+            [[ "${expected}" == *test/unit/guard_spec.bats* ]]
+            [[ "${expected}" == *test/unit/verify_diagram_spec.bats* ]]
+            [[ "${expected}" == *test/unit/verify_evidence_spec.bats* ]]
+            [[ "${expected}" == *test/unit/verify_ui_spec.bats* ]]
+        fi
+        if [[ "${path}" != script/verify/config_backup_paths.sh ]]; then
+            [[ "${expected}" == *test/unit/config_backup_security_spec.bats* ]]
+        fi
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "test.sh --changed maps UI dependencies to its spec" {
+    mkdir -p "${TEMP_REPO}/script/verify" "${TEMP_REPO}/lib"
+    local path expected
+    for path in script/verify/ui.sh lib/verify_run.sh; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "ui" { true; }\n' >"${TEMP_REPO}/test/unit/verify_ui_spec.bats"
+    _commit_baseline
+    for path in script/verify/ui.sh lib/verify_run.sh; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        expected="$(_dispatched)"
+        [[ "${expected}" == *test/unit/verify_ui_spec.bats* ]]
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "test.sh --changed maps evidence sources to their affected specs" {
+    mkdir -p "${TEMP_REPO}/script/verify" "${TEMP_REPO}/doc/evidence/negative"
+    local path spec expected
+    for path in script/verify/evidence.sh doc/evidence/tdd.sh doc/evidence/tdd.awk doc/evidence/negative/wrong-order.md; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    for spec in verify_evidence evidence_tdd; do
+        printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${spec}_spec.bats"
+    done
+    _commit_baseline
+    for path in script/verify/evidence.sh doc/evidence/tdd.sh doc/evidence/tdd.awk doc/evidence/negative/wrong-order.md; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        expected="$(_dispatched)"
+        if [[ "${path}" == script/verify/evidence.sh ]]; then
+            [[ "${expected}" == *test/unit/verify_evidence_spec.bats* ]]
+        else
+            [[ "${expected}" == *test/unit/evidence_tdd_spec.bats* ]]
+        fi
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+_stress_spec_dispatch() {
+    local path="$1" selected
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    selected="$(_dispatched)"
+    [[ "$(tr ' ' '\n' <<<"${selected}" | grep -cxF "${path}")" == 1 ]]
+    [[ "$(tr ' ' '\n' <<<"${selected}" | grep -cxF test/unit/verify_stress_spec.bats)" == 1 ]]
+}
+
+@test "changed CPU repro specs select themselves and the stress consumer" {
+    local path
+    for path in verify_run_signal verify_realbox verify_stress; do
+        printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${path}_spec.bats"
+    done
+    _commit_baseline
+    for path in test/unit/verify_run_signal_spec.bats test/unit/verify_realbox_spec.bats; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        _stress_spec_dispatch "${path}"
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "stress consumer dispatch fails its check when either source mapping is removed" {
+    local path
+    for path in verify_run_signal verify_realbox verify_stress; do
+        printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${path}_spec.bats"
+    done
+    _commit_baseline
+    for path in test/unit/verify_run_signal_spec.bats test/unit/verify_realbox_spec.bats; do
+        cp "${REPO_ROOT}/script/test/test.sh" "${TEMP_REPO}/script/test/test.sh"
+        _remove_exact_row "${TEMP_REPO}/script/test/test.sh" "${path}|test/unit/verify_stress_spec.bats"
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run _stress_spec_dispatch "${path}"
+        assert_failure
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "test.sh --changed selects stress harness for interrupt load helper alone" {
+    mkdir -p "${TEMP_REPO}/test/helper"
+    printf '# helper\n' >"${TEMP_REPO}/test/helper/interrupt_load.bash"
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/verify_stress_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/test/helper/interrupt_load.bash"
+    : >"${FAKE_DOCKER_CALLS}"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    [[ "$(_dispatched)" == *test/unit/verify_stress_spec.bats* ]]
+}
+
+@test "acceptance tool guard maps each document and helper even without the common guard" {
+    local path
+    mkdir -p "${TEMP_REPO}/doc" "${TEMP_REPO}/test/helper"
+    for path in doc/acceptance.md test/helper/graph.bash test/helper/verify_tools.bash; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/acceptance_tools_spec.bats"
+    sed -i 's/ acceptance_tools; do/; do/' "${TEMP_REPO}/script/test/test.sh"
+    run grep -F ' acceptance_tools; do' "${TEMP_REPO}/script/test/test.sh"
+    assert_failure 1
+    _commit_baseline
+    for path in doc/acceptance.md test/helper/graph.bash test/helper/verify_tools.bash; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" == *test/unit/acceptance_tools_spec.bats* ]] || fail "missing mapping for ${path}"
+        local row="${path}|test/unit/acceptance_tools_spec.bats" runner="${TEMP_REPO}/script/test/test.sh"
+        run grep -Fxc "${row}" "${runner}"
+        assert_success
+        assert_output 1
+        awk -v row="${row}" '$0 != row' "${runner}" >"${runner}.tmp"
+        mv "${runner}.tmp" "${runner}"
+        chmod +x "${runner}"
+        run grep -Fx "${row}" "${runner}"
+        assert_failure 1
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" != *test/unit/acceptance_tools_spec.bats* ]] || fail "mapping removal did not remove dispatch for ${path}"
+        git -C "${TEMP_REPO}" checkout -- "${path}" script/test/test.sh
+    done
+}
+
+@test "acceptance tool guard is required and selects representative source changes" {
+    local path
+    run bash -c 'source "$1/script/test/test.sh"; _required_specs unit' _ "${REPO_ROOT}"
+    assert_success
+    assert_line 'unit/acceptance_tools_spec.bats'
+    sed -i '/^[[:space:]]*unit\/acceptance_tools_spec\.bats/d' "${TEMP_REPO}/script/test/test.sh"
+    run bash -c 'source "$1/script/test/test.sh"; _required_specs unit' _ "${TEMP_REPO}"
+    assert_success
+    refute_line 'unit/acceptance_tools_spec.bats'
+    cp "${REPO_ROOT}/script/test/test.sh" "${TEMP_REPO}/script/test/test.sh"
+    mkdir -p "${TEMP_REPO}/script/verify" "${TEMP_REPO}/lib"
+    for path in script/verify/setup.sh lib/guard.sh; do printf '# source\n' >"${TEMP_REPO}/${path}"; done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/acceptance_tools_spec.bats"
+    _commit_baseline
+    for path in script/verify/setup.sh lib/guard.sh; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" == *test/unit/acceptance_tools_spec.bats* ]] || fail "missing common guard for ${path}"
+        sed -i 's/ acceptance_tools; do/; do/' "${TEMP_REPO}/script/test/test.sh"
+        run grep -F ' acceptance_tools; do' "${TEMP_REPO}/script/test/test.sh"
+        assert_failure 1
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" != *test/unit/acceptance_tools_spec.bats* ]] || fail "guard removal did not remove dispatch for ${path}"
+        git -C "${TEMP_REPO}" checkout -- "${path}" script/test/test.sh
+    done
+}
+
+@test "test.sh --changed selects the evidence documentation guard for each document source" {
+    mkdir -p "${TEMP_REPO}/doc/evidence"
+    local path
+    for path in doc/acceptance.md doc/evidence/README.md doc/evidence/tdd.sh; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/evidence_doc_spec.bats"
+    _commit_baseline
+    for path in doc/acceptance.md doc/evidence/README.md doc/evidence/tdd.sh; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" == *test/unit/evidence_doc_spec.bats* ]]
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+
+    done
+}
+
+@test "test.sh --changed selects both realbox specs for each dedicated dependency" {
+    mkdir -p "${TEMP_REPO}/lib" "${TEMP_REPO}/script/verify" "${TEMP_REPO}/test/helper" "${TEMP_REPO}/test/system"
+    local path expected
+    local -a paths=(lib/realbox_interrupt.sh script/verify/realbox.sh
+        test/helper/interrupt_load.bash test/helper/realbox_window.bash)
+    for path in "${paths[@]}"; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    for path in verify_realbox verify_realbox_matrix realbox_52_doc; do
+        printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${path}_spec.bats"
+    done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/system/real_assemble_spec.bats"
+    _commit_baseline
+    for path in "${paths[@]}"; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        expected="$(_dispatched)"
+        [[ "${expected}" == *test/unit/verify_realbox_spec.bats* ]]
+        [[ "${expected}" == *test/unit/verify_realbox_matrix_spec.bats* ]]
+        if [[ "${path}" == script/verify/realbox.sh || "${path}" == test/helper/realbox_window.bash ]]; then
+            [[ "${expected}" == *test/unit/realbox_52_doc_spec.bats* ]]
+        fi
+        if [[ "${path}" == script/verify/realbox.sh ]]; then
+            assert_output --partial "此改動由 CI 的 system 驗證"
+        fi
+        if [[ "${path}" == test/helper/* ]]; then
+            assert_output --partial "測試基礎設施變更"
+        else
+            refute_output --partial "測試基礎設施變更"
+        fi
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "changed test justfile selects the manifest matrix documentation guard" {
+    local row='script/test/justfile.test|test/unit/manifest_doc_spec.bats'
+    printf '# fixture\n' >"${TEMP_REPO}/script/test/justfile.test"
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/manifest_doc_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/script/test/justfile.test"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    [[ "$(_dispatched)" == *test/unit/manifest_doc_spec.bats* ]]
+    git -C "${TEMP_REPO}" checkout -- script/test/justfile.test
+    _remove_exact_row "${TEMP_REPO}/script/test/test.sh" "${row}"
+    _commit_baseline
+    printf '# changed again\n' >>"${TEMP_REPO}/script/test/justfile.test"
+    : >"${FAKE_DOCKER_CALLS}"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    [[ "$(_dispatched)" != *test/unit/manifest_doc_spec.bats* ]]
+}
+
+@test "test.sh --changed selects the 5.2 document guard for product libraries" {
+    local path expected
+    for path in lib/enter.sh lib/config.sh; do
+        mkdir -p "${TEMP_REPO}/lib"
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/realbox_52_doc_spec.bats"
+    _commit_baseline
+    for path in lib/enter.sh lib/config.sh; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        expected="$(_dispatched)"
+        [[ "${expected}" == *test/unit/realbox_52_doc_spec.bats* ]]
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "test.sh --changed selects the 5.2 document guard for transitive inputs" {
+    local path expected
+    local -a paths=(lib/log.sh lib/manifest.sh lib/home.sh lib/link.sh)
+    mkdir -p "${TEMP_REPO}/lib"
+    for path in "${paths[@]}"; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/realbox_52_doc_spec.bats"
+    _commit_baseline
+    for path in "${paths[@]}"; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        expected="$(_dispatched)"
+        [[ "${expected}" == *test/unit/realbox_52_doc_spec.bats* ]]
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "5.2 dispatch check rejects each missing transitive mapping" {
+    local path row mapping="${TEMP_REPO}/script/test/test.sh"
+    local -a paths=(lib/log.sh lib/manifest.sh lib/home.sh lib/link.sh)
+    mkdir -p "${TEMP_REPO}/lib"
+    for path in "${paths[@]}"; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/realbox_52_doc_spec.bats"
+    _commit_baseline
+    for path in "${paths[@]}"; do
+        git -C "${TEMP_REPO}" checkout -- script/test/test.sh
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" == *test/unit/realbox_52_doc_spec.bats* ]]
+        row="${path}|test/unit/realbox_52_doc_spec.bats"
+        _remove_exact_row "${mapping}" "${row}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" != *test/unit/realbox_52_doc_spec.bats* ]]
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "test.sh --changed dispatches the namespace rules consumer" {
+    mkdir -p "${TEMP_REPO}/test/helper" "${TEMP_REPO}/test/unit"
+    printf '# helper\n' >"${TEMP_REPO}/test/helper/namespace_rules.jq"
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/justfile_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/test/helper/namespace_rules.jq"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    [[ "$(_dispatched)" == *test/unit/justfile_spec.bats* ]]
+    local row='test/helper/namespace_rules.jq|test/unit/justfile_spec.bats'
+    git -C "${TEMP_REPO}" checkout -- test/helper/namespace_rules.jq
+    _remove_exact_row "${TEMP_REPO}/script/test/test.sh" "${row}"
+    _commit_baseline
+    printf '# changed again\n' >>"${TEMP_REPO}/test/helper/namespace_rules.jq"
+    : >"${FAKE_DOCKER_CALLS}"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    [[ "$(_dispatched)" != *test/unit/justfile_spec.bats* ]]
+}
+
+@test "test.sh --changed selects exactly the cold PTY consumers" {
+    mkdir -p "${TEMP_REPO}/test/helper"
+    printf '# helper\n' >"${TEMP_REPO}/test/helper/cold_pty.bash"
+    local spec expected
+    for spec in cold_group_control cold_pty_probe enter; do
+        printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${spec}_spec.bats"
+    done
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/test/helper/cold_pty.bash"
+    expected="$(printf '%s\n' --ci-lint '--ci-unit test/unit/cold_group_control_spec.bats test/unit/cold_pty_probe_spec.bats test/unit/enter_spec.bats')"
+    : >"${FAKE_DOCKER_CALLS}"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_output --partial '測試基礎設施變更'
+    assert_equal "$(_dispatched)" "${expected}"
+    for spec in cold_group_control cold_pty_probe enter; do
+        _remove_exact_row "${TEMP_REPO}/script/test/test.sh" \
+            "test/helper/cold_pty.bash|test/unit/${spec}_spec.bats"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        assert_output --partial '測試基礎設施變更'
+        [[ "$(_dispatched)" != "${expected}" ]]
+        git -C "${TEMP_REPO}" checkout -- script/test/test.sh
+    done
+}
+
+@test "test.sh --changed maps the diagram check to its spec" {
+    mkdir -p "${TEMP_REPO}/script/verify"
+    printf '# diagram check\n' >"${TEMP_REPO}/script/verify/diagram.sh"
+    printf '@test "diagram" { true; }\n' >"${TEMP_REPO}/test/unit/verify_diagram_spec.bats"
+    _commit_baseline
+    printf '\n# changed\n' >>"${TEMP_REPO}/script/verify/diagram.sh"
+
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/verify_diagram_spec.bats')"
+}
+
+@test "test.sh --changed maps the setup check to its spec" {
+    mkdir -p "${TEMP_REPO}/script/verify"
+    printf '# setup check\n' >"${TEMP_REPO}/script/verify/setup.sh"
+    printf '@test "setup" { true; }\n' >"${TEMP_REPO}/test/unit/verify_setup_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/script/verify/setup.sh"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/verify_setup_spec.bats')"
+}
+
+@test "test.sh --changed maps the setup fixture to its spec" {
+    mkdir -p "${TEMP_REPO}/test/unit/fixture"
+    printf '# fixture\n' >"${TEMP_REPO}/test/unit/fixture/verify_setup_just.sh"
+    printf '@test "setup" { true; }\n' >"${TEMP_REPO}/test/unit/verify_setup_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/test/unit/fixture/verify_setup_just.sh"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/verify_setup_spec.bats')"
+}
+
+@test "test.sh --changed maps the gate check to its spec" {
+    mkdir -p "${TEMP_REPO}/script/verify"
+    printf '# gate check\n' >"${TEMP_REPO}/script/verify/gate.sh"
+    printf '@test "gate" { true; }\n' >"${TEMP_REPO}/test/unit/verify_gate_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/script/verify/gate.sh"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/verify_gate_spec.bats')"
+}
+
+@test "test.sh --changed maps the all check to its spec" {
+    mkdir -p "${TEMP_REPO}/script/verify"
+    printf '# all check\n' >"${TEMP_REPO}/script/verify/all.sh"
+    printf '@test "all" { true; }\n' >"${TEMP_REPO}/test/unit/verify_all_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/script/verify/all.sh"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/verify_all_spec.bats')"
+}
+
 @test "test.sh --changed maps a source file to specs across tiers" {
     mkdir -p "${TEMP_REPO}/script/box" "${TEMP_REPO}/test/integration"
     printf '# setup script\n' >"${TEMP_REPO}/script/box/setup.sh"
@@ -403,7 +913,7 @@ _dispatched() {
         --ci-lint '--ci-unit test/unit/hook/enforce_milestone_ready_evidence_spec.bats')"
 }
 
-_document_change() {
+_prepare_document_change() {
     local _path="$1"
     shift
     mkdir -p "${TEMP_REPO}/$(dirname "${_path}")"
@@ -415,6 +925,16 @@ _document_change() {
     done
     _commit_baseline
     printf '\n# changed\n' >>"${TEMP_REPO}/${_path}"
+}
+
+_run_changed_successfully() {
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+}
+
+_document_change() {
+    _prepare_document_change "$@"
+    shift
     run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' \
         _ "${TEMP_REPO}"
     assert_success
@@ -422,8 +942,134 @@ _document_change() {
 }
 
 @test "test.sh --changed maps root documentation to existing documentation guards" {
-    _document_change doc/structure.md test/unit/contract_spec.bats \
+    _document_change doc/structure.md test/unit/structure_tree_spec.bats test/unit/contract_spec.bats \
         test/unit/diagram_spec.bats test/unit/justfile_spec.bats test/unit/adr/0007_spec.bats
+}
+
+@test "test.sh --changed selects the realbox window documentation guard" {
+    _document_change doc/acceptance.md test/unit/realbox_window_doc_spec.bats \
+        test/unit/contract_spec.bats test/unit/diagram_spec.bats test/unit/justfile_spec.bats
+}
+
+@test "test.sh --changed selects all acceptance documentation guards together" {
+    _document_change doc/acceptance.md test/unit/acceptance_tools_spec.bats \
+        test/unit/evidence_doc_spec.bats \
+        test/unit/realbox_52_doc_spec.bats test/unit/realbox_window_doc_spec.bats \
+        test/unit/acceptance_output_types_spec.bats test/unit/setup_acceptance_doc_spec.bats \
+        test/unit/gate_acceptance_doc_spec.bats test/unit/ownership_acceptance_doc_spec.bats \
+        test/unit/acceptance_doc_spec.bats test/unit/contract_spec.bats \
+        test/unit/diagram_spec.bats test/unit/justfile_spec.bats \
+        test/unit/m2_acceptance_warning_spec.bats test/unit/acceptance_51_doc_spec.bats test/unit/backup_acceptance_doc_spec.bats \
+        test/unit/verify_gate_spec.bats
+}
+
+@test "test.sh --changed maps realbox to the 5.1 output guard" {
+    _document_change script/verify/realbox.sh test/unit/verify_realbox_spec.bats \
+        test/unit/acceptance_51_doc_spec.bats test/unit/verify_realbox_matrix_spec.bats
+}
+
+@test "test.sh --changed maps bench to the 5.1 output guard" {
+    _document_change script/box/bench.sh test/unit/bench_spec.bats \
+        test/unit/acceptance_51_doc_spec.bats
+}
+
+@test "test.sh --changed maps the realbox fixture to the 5.1 output guard" {
+    _document_change test/unit/fixture/realbox_tool.sh test/unit/verify_realbox_spec.bats \
+        test/unit/acceptance_51_doc_spec.bats test/unit/verify_realbox_matrix_spec.bats
+}
+
+@test "test.sh --changed maps each 5.1 output dependency to its documentation guard" {
+    local path
+    local -a paths=(lib/log.sh lib/enter.sh lib/config.sh lib/guard.sh lib/verify_run.sh
+        lib/manifest.sh lib/distrobox_manager.sh lib/realbox_interrupt.sh lib/config_backup.sh
+        script/verify/config_backup_paths.sh script/verify/justfile.verify box/dev.ini)
+    for path in "${paths[@]}"; do
+        mkdir -p "${TEMP_REPO}/$(dirname "${path}")"
+        printf '# dependency\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "guard" { true; }\n' >"${TEMP_REPO}/test/unit/acceptance_51_doc_spec.bats"
+    _commit_baseline
+    for path in "${paths[@]}"; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        rm -f "${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/acceptance_51_doc_spec.bats')"
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "test.sh --changed selects backup acceptance guard for acceptance documentation" {
+    _document_change doc/acceptance.md test/unit/contract_spec.bats \
+        test/unit/diagram_spec.bats test/unit/justfile_spec.bats \
+        test/unit/backup_acceptance_doc_spec.bats
+}
+
+@test "failed changed runner cannot satisfy a missing selection check" {
+    printf '#!/usr/bin/env bash\nexit 42\n' >"${TEMP_REPO}/script/test/test.sh"
+    run _run_changed_successfully
+    assert_failure
+}
+
+@test "acceptance dispatch check rejects a missing backup guard mapping" {
+    _prepare_document_change doc/acceptance.md test/unit/contract_spec.bats \
+        test/unit/diagram_spec.bats test/unit/justfile_spec.bats \
+        test/unit/backup_acceptance_doc_spec.bats
+    _remove_exact_row "${TEMP_REPO}/script/test/test.sh" \
+        'doc/acceptance.md|test/unit/backup_acceptance_doc_spec.bats'
+    _run_changed_successfully
+    [[ "$(_dispatched)" != *test/unit/backup_acceptance_doc_spec.bats* ]]
+}
+
+@test "test.sh --changed selects the setup acceptance documentation guard" {
+    _document_change doc/acceptance.md test/unit/setup_acceptance_doc_spec.bats \
+        test/unit/contract_spec.bats test/unit/diagram_spec.bats test/unit/justfile_spec.bats
+}
+
+@test "test.sh --changed selects the setup document guard for its verifier" {
+    _document_change script/verify/setup.sh test/unit/setup_acceptance_doc_spec.bats
+}
+
+@test "test.sh --changed selects the gate acceptance documentation guard" {
+    _document_change doc/acceptance.md test/unit/gate_acceptance_doc_spec.bats \
+        test/unit/contract_spec.bats test/unit/diagram_spec.bats test/unit/justfile_spec.bats
+}
+
+@test "test.sh --changed selects the gate document guard for its verifier" {
+    _document_change script/verify/gate.sh test/unit/gate_acceptance_doc_spec.bats
+}
+
+@test "test.sh --changed selects the ownership acceptance documentation guard" {
+    _document_change doc/acceptance.md test/unit/ownership_acceptance_doc_spec.bats \
+        test/unit/contract_spec.bats test/unit/diagram_spec.bats test/unit/justfile_spec.bats
+}
+
+@test "test.sh --changed selects the ownership document guard for realbox" {
+    _document_change script/verify/realbox.sh test/unit/ownership_acceptance_doc_spec.bats
+}
+
+@test "test.sh --changed selects skip documentation guard for each source" {
+    local path
+    local -a paths=(doc/acceptance.md doc/structure.md doc/adr/0016-ci-unit-shards-union-verdict.md lib/test_shard.sh)
+    for path in "${paths[@]}"; do
+        mkdir -p "${TEMP_REPO}/$(dirname "${path}")"
+        printf '# input\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "guard" { true; }\n' >"${TEMP_REPO}/test/unit/acceptance_doc_spec.bats"
+    _commit_baseline
+    for path in "${paths[@]}"; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" == *test/unit/acceptance_doc_spec.bats* ]]
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+    done
+}
+
+@test "test.sh --changed maps acceptance output classification guard" {
+    _document_change doc/acceptance.md test/unit/acceptance_output_types_spec.bats \
+        test/unit/contract_spec.bats test/unit/diagram_spec.bats test/unit/justfile_spec.bats
 }
 
 @test "test.sh --changed maps ADR documents to shared and individual guards" {
@@ -455,7 +1101,7 @@ _document_change() {
     local -a _extra
     for _path in doc/manifest.md doc/enter.md doc/design.md doc/workflow.md; do
         case "${_path}" in
-            doc/manifest.md) _extra=(test/unit/bench_spec.bats test/unit/adr/0007_spec.bats) ;;
+            doc/manifest.md) _extra=(test/unit/manifest_doc_spec.bats test/unit/bench_spec.bats test/unit/adr/0007_spec.bats) ;;
             doc/enter.md) _extra=(test/unit/adr/0007_spec.bats) ;;
             doc/design.md) _extra=(test/unit/adr/0008_spec.bats) ;;
             doc/workflow.md) _extra=(test/unit/workflow_spec.bats) ;;
@@ -574,4 +1220,52 @@ _document_change() {
     run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
     assert_success
     assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/script/job_spec.bats')"
+}
+
+@test "changed DNS wrapper dispatches its spec only when changed" {
+    mkdir -p "${TEMP_REPO}/.agents/script/network" "${TEMP_REPO}/test/unit/script"
+    printf '# wrapper\n' >"${TEMP_REPO}/.agents/script/network/wait-ubuntu-dns.sh"
+    printf '@test "dns" { true; }\n' >"${TEMP_REPO}/test/unit/script/wait_ubuntu_dns_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/.agents/script/network/wait-ubuntu-dns.sh"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-lint '--ci-unit test/unit/script/wait_ubuntu_dns_spec.bats')"
+    : >"${FAKE_DOCKER_CALLS}"
+    local mapping='.agents/script/network/wait-ubuntu-dns.sh|test/unit/script/wait_ubuntu_dns_spec.bats'
+    _remove_exact_row "${TEMP_REPO}/script/test/test.sh" "${mapping}"
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+    assert_success
+    [[ "$(_dispatched)" != *wait_ubuntu_dns_spec.bats* ]]
+}
+
+@test "changed dispatches verify list guard for each direct source" {
+    local path row
+    local -a paths=(justfile script/verify/justfile.verify script/verify/ui.sh
+        script/verify/gate.sh script/verify/setup.sh script/verify/diagram.sh
+        script/verify/realbox.sh script/verify/evidence.sh)
+    mkdir -p "${TEMP_REPO}/script/verify"
+    for path in "${paths[@]}"; do
+        printf '# source\n' >"${TEMP_REPO}/${path}"
+    done
+    printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/verify_list_spec.bats"
+    _commit_baseline
+    for path in "${paths[@]}"; do
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" == *test/unit/verify_list_spec.bats* ]]
+        git -C "${TEMP_REPO}" checkout -- "${path}"
+        row="${path}|test/unit/verify_list_spec.bats"
+        _remove_exact_row "${TEMP_REPO}/script/test/test.sh" "${row}"
+        git -C "${TEMP_REPO}" add script/test/test.sh
+        git -C "${TEMP_REPO}" commit -qm mutant
+        printf '# changed\n' >>"${TEMP_REPO}/${path}"
+        : >"${FAKE_DOCKER_CALLS}"
+        run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
+        assert_success
+        [[ "$(_dispatched)" != *test/unit/verify_list_spec.bats* ]]
+        git -C "${TEMP_REPO}" reset --hard HEAD^ >/dev/null
+    done
 }

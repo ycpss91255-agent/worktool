@@ -41,12 +41,13 @@
 #               (default first), so `just test integration` stays the one
 #               command a user types; each group is a gate of its own with
 #               the same tier rules (required spec present and non-empty,
-#               at least one case, no failure, no skip).
+#               at least one case, no failure, no unexpected skip).
 #
 # A bats tier gate is green ONLY if every REQUIRED spec of the tier exists
 # and defines at least one case (see _required_specs: the M2 specs, listed
 # per tier), the TAP plan covers at least those cases, at least one case ran
-# and none was skipped. bats exits 0 on skips and happily runs a tier whose
+# and none was unexpectedly skipped. Named opt-in CPU repro cases may skip
+# in unit while stress is disabled. bats exits 0 on skips and happily runs a tier whose
 # required spec was deleted or emptied as long as some other spec remains,
 # so the required list is checked per file BEFORE bats runs and the TAP
 # stream is scanned AFTER: a missing, emptied or skipped required case fails
@@ -73,6 +74,23 @@ REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)"
 TEST_IMAGE="${TEST_IMAGE:-worktool-test:local}"
 DOCKERFILE="${REPO_ROOT}/dockerfile/Dockerfile.test"
 WORKTOOL_TEST_JOBS="${WORKTOOL_TEST_JOBS:-4}"
+# Repo-relative directory for per-case junit reports (issue #827); empty =
+# no report. Each bats tier writes <dir>/<tier>/report.xml next to the TAP
+# stream; successful cases can include a timing suffix. The gate reads TAP.
+WORKTOOL_TEST_REPORT_DIR="${WORKTOOL_TEST_REPORT_DIR:-}"
+# Repo-relative shard weights ("<tier>/<spec><TAB><ms>", issue #831) for
+# --shard; empty or an empty file = every spec weighs its @test count.
+WORKTOOL_SHARD_WEIGHTS="${WORKTOOL_SHARD_WEIGHTS:-}"
+# Host dir CI persists the box's downloaded packages in (issue #847);
+# mounted into the DinD runner at APT_ARCHIVES_IN_RUNNER.
+WORKTOOL_APT_CACHE_DIR="${WORKTOOL_APT_CACHE_DIR:-}"
+APT_ARCHIVES_IN_RUNNER=/var/cache/worktool-apt
+
+# Only containers owned by a verification run receive its cleanup label.
+TEST_RUN_LABEL=()
+if [[ -n "${WORKTOOL_TEST_RUN_ID:-}" ]]; then
+    TEST_RUN_LABEL=(--label "worktool.verify-run=${WORKTOOL_TEST_RUN_ID}")
+fi
 
 # Docker-in-docker runner for the real-engine system group (built on demand;
 # never shared with the other gates, since it is the only --privileged one).
@@ -122,14 +140,18 @@ _required_specs() {
     case "$1" in
         unit)
             printf '%s\n' \
+                unit/acceptance_tools_spec.bats \
                 unit/log_spec.bats \
                 unit/manifest_spec.bats \
+                unit/manifest_doc_spec.bats \
                 unit/assemble_spec.bats \
                 unit/ci_gate_spec.bats \
                 unit/system_real_entry_spec.bats \
                 unit/test_sh_spec.bats \
                 unit/selfcheck_spec.bats \
                 unit/justfile_spec.bats \
+                unit/m2_acceptance_warning_spec.bats \
+                unit/acceptance_output_types_spec.bats \
                 unit/diagram_spec.bats \
                 unit/ci_yml_spec.bats \
                 unit/bench_spec.bats \
@@ -139,11 +161,14 @@ _required_specs() {
                 unit/link_spec.bats \
                 unit/config_spec.bats \
                 unit/config_mutation_spec.bats \
+                unit/config_mutation_part2_spec.bats \
+                unit/config_mutation_part3_spec.bats \
                 unit/config_owner_spec.bats \
                 unit/config_validate_spec.bats \
                 unit/enter_spec.bats \
                 unit/workflow_spec.bats \
                 unit/approval_spec.bats \
+                unit/ci_prior_run_spec.bats \
                 unit/commit_attribution_spec.bats \
                 unit/commit_email_spec.bats \
                 unit/attribution_spec.bats \
@@ -163,6 +188,10 @@ _required_specs() {
                 unit/adr/0012_spec.bats \
                 unit/adr/0013_spec.bats \
                 unit/contract_spec.bats \
+                unit/acceptance_doc_spec.bats \
+                unit/ownership_acceptance_doc_spec.bats \
+                unit/setup_acceptance_doc_spec.bats \
+                unit/gate_acceptance_doc_spec.bats \
                 unit/hook/hook_bootstrap_spec.bats \
                 unit/hook/subcommand_spec.bats \
                 unit/hook/test_must_use_docker_spec.bats \
@@ -261,6 +290,15 @@ _ensure_image() {
         || _die "docker build failed"
 }
 
+# Create .agents/state as the HOST user before a container mounts the repo
+# (issue #853): a container runs as root, and if it is the one that creates
+# the directory, a later host step (lint's path snapshot below) can no
+# longer write there. Subdirectories a container creates stay its own.
+_host_state_dir() {
+    mkdir -p "${REPO_ROOT}/.agents/state" \
+        || _die "cannot create ${REPO_ROOT}/.agents/state on the host"
+}
+
 # Run THIS script inside the test container with the source bind-mounted.
 # $1 = in-container flag (e.g. --ci-unit).
 _run_in_container() {
@@ -271,18 +309,27 @@ _run_in_container() {
     _ensure_image
     _info "running ${_flag} in ${TEST_IMAGE}"
     local _layout_paths="" _rc=0
-    local _layout_env=()
+    local _layout_env=() _git_mount=()
+    _host_state_dir
     if [[ "${_flag}" == --ci-lint ]]; then
-        mkdir -p "${REPO_ROOT}/.agents/state"
         _layout_paths="$(mktemp "${REPO_ROOT}/.agents/state/layout-paths.XXXXXX")"
-        if ! git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -z > "${_layout_paths}"; then
+        if ! _write_lint_paths "${_layout_paths}"; then
             rm -f "${_layout_paths}"
             _die "could not enumerate repository paths for lint"
         fi
         _layout_env=(-e "WORKTOOL_LAYOUT_PATHS=/source/.agents/state/${_layout_paths##*/}")
+    elif [[ -f "${REPO_ROOT}/.git" ]]; then
+        # Linked worktree: the mount is shared with verify-all.sh (#1097).
+        # shellcheck source-path=SCRIPTDIR/../../lib
+        # shellcheck source=git_common_dir.sh
+        source "${REPO_ROOT}/lib/git_common_dir.sh"
+        local _git_spec
+        _git_spec="$(git_common_dir_mount "${REPO_ROOT}")" \
+            || _die "cannot resolve Git common directory"
+        _git_mount=(-v "${_git_spec}")
     fi
-    docker run --rm -e WORKTOOL_TEST_JOBS "${_layout_env[@]}" \
-        -v "${REPO_ROOT}:/source" \
+    docker run --rm "${TEST_RUN_LABEL[@]}" -e WORKTOOL_TEST_JOBS -e WORKTOOL_STRESS -e WORKTOOL_TEST_REPORT_DIR -e WORKTOOL_SHARD_WEIGHTS -e WORKTOOL_FULL_CHECK "${_layout_env[@]}" \
+        -v "${REPO_ROOT}:/source" "${_git_mount[@]}" \
         -w /source \
         "${TEST_IMAGE}" \
         ./script/test/test.sh "${_flag}" "$@" || _rc=$?
@@ -292,12 +339,19 @@ _run_in_container() {
     return "${_rc}"
 }
 
-# Build the ubuntu image that carries a real ghostty (always built here:
-# like the DinD runner it is not part of the prebuilt test-image artifact
-# and its Dockerfile is self-contained).
+# Build the ubuntu image that carries a real ghostty (not part of the
+# prebuilt test-image artifact; its Dockerfile is self-contained), unless
+# CI already loaded it from its buildx cache (GHOSTTY_IMAGE_PREBUILT=1).
 _ensure_ghostty_image() {
+    if [[ "${GHOSTTY_IMAGE_PREBUILT:-}" == "1" ]]; then
+        _info "using prebuilt ghostty image ${GHOSTTY_IMAGE}"
+        return 0
+    fi
     _info "building ghostty image ${GHOSTTY_IMAGE}"
-    docker build -t "${GHOSTTY_IMAGE}" -f "${GHOSTTY_DOCKERFILE}" "${REPO_ROOT}" \
+    # APT_MIRROR (issue #843): the Ubuntu mirror CI names; empty = the
+    # image's own sources. Same knob as the CI image builds.
+    docker build --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
+        -t "${GHOSTTY_IMAGE}" -f "${GHOSTTY_DOCKERFILE}" "${REPO_ROOT}" \
         || _die "docker build of the ghostty image failed"
 }
 
@@ -309,18 +363,25 @@ _run_ghostty_in_container() {
         || _die "docker not found on host - required (tests run in Docker only)"
     _ensure_ghostty_image
     _info "running --ci-integration-ghostty in ${GHOSTTY_IMAGE}"
-    docker run --rm \
+    _host_state_dir
+    docker run --rm "${TEST_RUN_LABEL[@]}" \
         -v "${REPO_ROOT}:/source" \
         -w /source \
         "${GHOSTTY_IMAGE}" \
         ./script/test/test.sh --ci-integration-ghostty
 }
 
-# Build the docker-in-docker runner image (always built here: it is not part
-# of the prebuilt test-image artifact and its Dockerfile is self-contained).
+# Build the docker-in-docker runner image (not part of the prebuilt
+# test-image artifact; its Dockerfile is self-contained), unless CI already
+# loaded it from its buildx cache (SYSTEM_REAL_IMAGE_PREBUILT=1).
 _ensure_system_real_image() {
+    if [[ "${SYSTEM_REAL_IMAGE_PREBUILT:-}" == "1" ]]; then
+        _info "using prebuilt system-real runner image ${SYSTEM_REAL_IMAGE}"
+        return 0
+    fi
     _info "building system-real runner image ${SYSTEM_REAL_IMAGE}"
-    docker build -t "${SYSTEM_REAL_IMAGE}" -f "${SYSTEM_REAL_DOCKERFILE}" "${REPO_ROOT}" \
+    docker build --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
+        -t "${SYSTEM_REAL_IMAGE}" -f "${SYSTEM_REAL_DOCKERFILE}" "${REPO_ROOT}" \
         || _die "docker build of the system-real runner failed"
 }
 
@@ -331,12 +392,24 @@ _ensure_system_real_image() {
 # anonymous /var/lib/docker volume). The host daemon never sees the box.
 # `-e CI` passes the host's CI through (only when it is set): bench.sh's
 # quiet-host wait is 120 s instead of 60 s on CI (issue #181).
+# `-e WORKTOOL_APT_MIRROR` likewise (issue #843): CI's Ubuntu mirror for the
+# box's first launch, applied by the entry inside the runner.
+# WORKTOOL_APT_CACHE_DIR (issue #847): the host dir CI keeps the box's
+# downloaded packages in, mounted at APT_ARCHIVES_IN_RUNNER and named to
+# the entry as WORKTOOL_APT_ARCHIVES; unset, neither is passed.
 _run_system_real_in_runner() {
+    local -a _apt_cache=()
     command -v docker >/dev/null 2>&1 \
         || _die "docker not found on host - required (tests run in Docker only)"
     _ensure_system_real_image
     _info "running --ci-system-real in ${SYSTEM_REAL_IMAGE} (docker-in-docker, --privileged)"
-    docker run --rm --privileged -e CI \
+    _host_state_dir
+    if [[ -n "${WORKTOOL_APT_CACHE_DIR}" ]]; then
+        mkdir -p "${WORKTOOL_APT_CACHE_DIR}" || _die "cannot create ${WORKTOOL_APT_CACHE_DIR}"
+        _apt_cache=(-e "WORKTOOL_APT_ARCHIVES=${APT_ARCHIVES_IN_RUNNER}"
+            -v "${WORKTOOL_APT_CACHE_DIR}:${APT_ARCHIVES_IN_RUNNER}")
+    fi
+    docker run --rm "${TEST_RUN_LABEL[@]}" --privileged -e CI -e WORKTOOL_APT_MIRROR "${_apt_cache[@]}" \
         -v "${REPO_ROOT}:/source" \
         -w /source \
         "${SYSTEM_REAL_IMAGE}" \
@@ -345,12 +418,46 @@ _run_system_real_in_runner() {
 
 # --- Container side: gates ----------------------------------------------------
 
-# Emit NUL-delimited lintable shell scripts. -print0 keeps paths with odd
-# characters intact.
+# Write repository-relative paths, NUL-delimited to preserve odd characters.
+# A per-command safe.directory permits root to inspect the mounted checkout.
+_write_lint_paths() {
+    local _destination="$1" _path _listing
+    if ! command -v git >/dev/null 2>&1; then
+        _info "git unavailable; falling back to filesystem lint discovery"
+    elif git -c "safe.directory=${REPO_ROOT}" -C "${REPO_ROOT}" \
+        ls-files --cached --others --exclude-standard -z >"${_destination}" 2>/dev/null; then
+        return 0
+    else
+        _info "Git path listing failed (not an accessible work tree); falling back to filesystem lint discovery"
+    fi
+    _listing="$(mktemp)" || { _err "cannot create filesystem lint discovery snapshot"; return 1; }
+    if ! find "${REPO_ROOT}" -path "${REPO_ROOT}/.git" -prune -o \
+        -type f -print0 >"${_listing}"; then
+        rm -f "${_listing}"
+        _err "filesystem lint discovery failed"
+        return 1
+    fi
+    if ! ( while IFS= read -r -d '' _path; do
+        printf '%s\0' "${_path#"${REPO_ROOT}/"}" || exit 1
+    done <"${_listing}" ) >"${_destination}"; then
+        rm -f "${_listing}"
+        _err "cannot write filesystem lint discovery snapshot"
+        return 1
+    fi
+    rm -f "${_listing}"
+}
+
+# Emit existing regular shell scripts from the selected path snapshot.
 _find_lintable_sh() {
-    find "${REPO_ROOT}" \
-        -path "${REPO_ROOT}/.git" -prune -o \
-        -type f -name '*.sh' -print0
+    local _path
+    while IFS= read -r -d '' _path; do
+        case "${_path}" in
+            *.sh|*.bats)
+                if [[ -f "${REPO_ROOT}/${_path}" && ! -L "${REPO_ROOT}/${_path}" ]]; then
+                    printf '%s\0' "${REPO_ROOT}/${_path}"
+                fi ;;
+        esac
+    done <"${WORKTOOL_LAYOUT_PATHS}"
 }
 
 _run_shellcheck() {
@@ -359,12 +466,6 @@ _run_shellcheck() {
     while IFS= read -r -d '' _f; do
         _files+=("${_f}")
     done < <(_find_lintable_sh)
-    # *.bats are bash under the hood; check them too (info-level findings
-    # still fail the gate, matching init_ubuntu's lint policy).
-    while IFS= read -r -d '' _f; do
-        _files+=("${_f}")
-    done < <(find "${REPO_ROOT}" -path "${REPO_ROOT}/.git" -prune -o \
-        -type f -name '*.bats' -print0)
 
     if [[ "${#_files[@]}" -eq 0 ]]; then
         _info "  (no shell scripts to check - skipping)"
@@ -377,12 +478,37 @@ _run_shellcheck() {
     _info "ShellCheck OK"
 }
 
+# Host lint supplies a snapshot when linked-worktree metadata is outside
+# /source. Direct container callers create their own, with filesystem fallback.
+_run_lint() (
+    if [[ -z "${WORKTOOL_LAYOUT_PATHS:-}" ]]; then
+        WORKTOOL_LAYOUT_PATHS="$(mktemp)"
+        trap 'rm -f "${WORKTOOL_LAYOUT_PATHS}"' EXIT
+        _write_lint_paths "${WORKTOOL_LAYOUT_PATHS}"
+    fi
+    [[ -r "${WORKTOOL_LAYOUT_PATHS}" ]] || _die "lint path snapshot unreadable"
+    export WORKTOOL_LAYOUT_PATHS
+    _run_shellcheck
+    _info "Checking script layout and process artifacts"
+    "${REPO_ROOT}/script/test/check-script-layout.sh" --root "${REPO_ROOT}" \
+        || _die "Script layout check failed"
+    _info "Script layout OK"
+)
+
+# The whole tier and shard verdict share one fail-closed skip policy.
+_has_unexpected_skip() {
+    # shellcheck source-path=SCRIPTDIR/../../lib
+    # shellcheck source=test_shard.sh
+    source "${REPO_ROOT}/lib/test_shard.sh"
+    test_shard_has_unexpected_skip "$@"
+}
+
 # Check the captured TAP stream of tier $1 in file $2 after the run: a plan
 # was emitted, at least one case ran (no "1..0"), the plan covers at least
-# the $3 cases the required specs define, and no case was skipped (bats
+# the $3 cases the required specs define, and no unexpected case was skipped (bats
 # itself exits 0 on a skip). Prints the reason and returns 1 on any miss.
 _verify_tap() {
-    local _tier="$1" _tap="$2" _min="$3" _plan
+    local _tier="$1" _tap="$2" _min="$3" _plan _skip_rc=0
     # One awk, no `| head`: an unreadable stream is a missing plan (return
     # 1 below), and there is no early-closed pipe to fail under pipefail.
     if ! _plan="$(awk '/^1\.\.[0-9]+$/ { sub(/^1\.\./, ""); print; exit }' "${_tap}")" \
@@ -398,8 +524,13 @@ _verify_tap() {
         _err "${_tier} bats plan (${_plan}) is below the required specs' case total (${_min})"
         return 1
     fi
-    if grep -qE '^ok [0-9]+ .*# skip' "${_tap}"; then
+    _has_unexpected_skip "${_tier}" "${_tap}" || _skip_rc=$?
+    if [[ "${_skip_rc}" -eq 0 ]]; then
         _err "${_tier} bats has skipped case(s) - a skipped required case is not green"
+        return 1
+    fi
+    if [[ "${_skip_rc}" -ne 1 ]]; then
+        _err "${_tier} bats skip check failed (awk exit ${_skip_rc})"
         return 1
     fi
     return 0
@@ -427,7 +558,7 @@ _die_bats_failed() {
 # Green requires: the paths exist, every required spec of the tier exists
 # and defines cases (_check_required_specs, before bats runs), no case
 # failed, and the TAP stream passes _verify_tap (plan covers the required
-# cases, nothing skipped). The stream is captured (and echoed) for that.
+# cases, no unexpected skips). The stream is captured (and echoed) for that.
 _run_bats_tier() {
     local _tier="$1" _filter="$2"
     shift 2
@@ -453,7 +584,10 @@ _run_bats_tier() {
     fi
 
     local _min=0
-    if [[ "${_partial}" -eq 1 ]]; then
+    if [[ -n "${_shard_plan:-}" ]]; then
+        _min="${_shard_plan}"
+        _info "shard ${_shard} of ${_tier}: its required specs checked above; the union verdict covers the tier"
+    elif [[ "${_partial}" -eq 1 ]]; then
         _info "partial ${_tier} run; this does not stand for the whole tier"
     else
         _check_required_specs "${_tier}" _min
@@ -461,17 +595,112 @@ _run_bats_tier() {
 
     local _tap
     _tap="$(mktemp)" || _die "mktemp failed"
-    local _bats_args=(--formatter tap --jobs "${WORKTOOL_TEST_JOBS}"
-        --no-parallelize-within-files -r)
+    # --jobs spans files AND the cases of one file (issue #689): a spec
+    # whose cases share file-level state or race a wall-clock bound opts
+    # out itself with BATS_NO_PARALLELIZE_WITHIN_FILE=true at file level.
+    local _bats_args=(--formatter tap)
+    if [[ -n "${WORKTOOL_TEST_REPORT_DIR}" ]]; then
+        local _report="${REPO_ROOT}/${WORKTOOL_TEST_REPORT_DIR}/${_tier}"
+        rm -rf -- "${_report}"
+        mkdir -p -- "${_report}" || _die "cannot create report directory ${_report}"
+        _bats_args+=(--report-formatter junit --output "${_report}")
+    fi
+    _bats_args+=(--jobs "${WORKTOOL_TEST_JOBS}" -r)
     [[ -z "${_filter}" ]] || _bats_args+=(-f "${_filter}")
     if ! bats "${_bats_args[@]}" "${_paths[@]}" | tee "${_tap}"; then
         _die_bats_failed "${_tier}" "${_tap}"
     fi
     local _ok=0
     _verify_tap "${_tier}" "${_tap}" "${_min}" || _ok=1
+    if [[ "${_ok}" -eq 0 && -n "${_shard_plan:-}" ]]; then
+        _verify_shard_tap "${_tier}" "${_tap}" || _ok=1
+    fi
     rm -f "${_tap}"
     [[ "${_ok}" -eq 0 ]] || exit 1
     _info "${_tier} bats OK"
+}
+
+# A shard's TAP must hold exactly its plan: the plan equals the case count
+# of its specs, and exactly that many ok lines. Saved for the verdict when
+# a report directory is set.
+_verify_shard_tap() {
+    local _tier="$1" _tap="$2" _plan _oks
+    _plan="$(awk '/^1\.\.[0-9]+$/ { sub(/^1\.\./, ""); print; exit }' "${_tap}")" || _plan=''
+    if [[ "${_plan}" != "${_shard_plan}" ]]; then
+        _err "${_tier} shard ${_shard}: TAP plan '${_plan}' is not its specs' case count (${_shard_plan})"
+        return 1
+    fi
+    _oks="$(grep -cE '^ok [0-9]+ ' "${_tap}")" || _oks=0
+    if [[ "${_oks}" != "${_shard_plan}" ]]; then
+        _err "${_tier} shard ${_shard}: ${_oks} ok line(s) for a plan of ${_shard_plan}"
+        return 1
+    fi
+    # Written, not copied: the mktemp stream is 0600 and owned by the
+    # container's root, so a copy would be unreadable to the CI upload.
+    [[ -z "${_shard_out}" ]] || cat -- "${_tap}" >"${_shard_out}/shard.tap" \
+        || { _err "cannot save the shard TAP to ${_shard_out}"; return 1; }
+}
+
+# Run shard ${_shard} (I/N) of tier $1: every test/<tier>/**/*.bats is
+# assigned by weight and longest case (lib/test_shard.sh, #868); this shard
+# runs its own specs, heaviest first, checks its own required specs before
+# bats and an exact plan after it, and (with a report directory) leaves the
+# record the CI union verdict reads: shard, weights hash, spec + case count
+# rows, plan, the TAP, and the junit base directory.
+_run_shard() {
+    local _tier="$1" _i="${_shard%/*}" _n="${_shard#*/}" _rel _count _weights='' _hash=none
+    local _dir="${REPO_ROOT}/test/${_tier}" _row _total=0 _required
+    local -a _all=() _mine=() _abs=()
+    # shellcheck source-path=SCRIPTDIR/../../lib
+    # shellcheck source=test_shard.sh
+    source "${REPO_ROOT}/lib/test_shard.sh"
+    mapfile -t _all < <(cd "${_dir}" && find . -type f -name '*.bats' | sed 's|^\./||' | LC_ALL=C sort)
+    [[ "${#_all[@]}" -gt 0 ]] || _die "no ${_tier} specs found under ${_dir}"
+    if [[ -n "${WORKTOOL_SHARD_WEIGHTS}" ]]; then
+        _weights="${REPO_ROOT}/${WORKTOOL_SHARD_WEIGHTS}"
+        [[ -f "${_weights}" ]] || _die "shard weights file missing: ${WORKTOOL_SHARD_WEIGHTS}"
+        if [[ -s "${_weights}" ]]; then
+            _hash="$(sha256sum <"${_weights}")" || _die "cannot hash ${WORKTOOL_SHARD_WEIGHTS}"
+            _hash="${_hash%% *}"
+        else
+            _weights=''
+        fi
+    fi
+    local _assigned
+    _assigned="$(printf '%s\n' "${_all[@]}" | test_shard_rows "${_tier}" "${_dir}" "${_weights}" \
+        | test_shard_assign "${_n}" "${WORKTOOL_TEST_JOBS}")" || _die "shard assignment failed"
+    while IFS=$'\t' read -r _row _rel; do
+        [[ "${_row}" == "${_i}" ]] && _mine+=("${_rel}")
+    done <<<"${_assigned}"
+    [[ "${#_mine[@]}" -gt 0 ]] || _die "${_tier} shard ${_shard} has no spec (more shards than specs)"
+    _info "Running ${_tier} shard ${_shard}: ${#_mine[@]} of ${#_all[@]} spec(s) (weights: ${_hash})"
+    _required="$(_required_specs "${_tier}")" || _die "${_tier}: no required specs declared"
+    _shard_out=''
+    if [[ -n "${WORKTOOL_TEST_REPORT_DIR}" ]]; then
+        _shard_out="${REPO_ROOT}/${WORKTOOL_TEST_REPORT_DIR}/${_tier}"
+    fi
+    local _record
+    _record="$(printf 'shard\t%s\nweights\t%s\n' "${_shard}" "${_hash}")"
+    for _rel in "${_mine[@]}"; do
+        if ! _count="$(bats --count "${_dir}/${_rel}")" || [[ ! "${_count}" =~ ^[0-9]+$ ]]; then
+            _die "${_tier} spec unreadable by bats: test/${_tier}/${_rel}"
+        fi
+        if grep -qxF "${_tier}/${_rel}" <<<"${_required}" && [[ "${_count}" -eq 0 ]]; then
+            _die "${_tier} required spec defines zero cases: test/${_tier}/${_rel}"
+        fi
+        _record+=$'\n'"$(printf 'spec\t%s\t%s' "${_rel}" "${_count}")"
+        _total=$((_total + _count))
+        _abs+=("${_dir}/${_rel}")
+    done
+    _shard_plan="${_total}"
+    _run_bats_tier "${_tier}" "" -- "${_abs[@]}"
+    if [[ -n "${_shard_out}" ]]; then
+        printf '%s\nplan\t%s\n' "${_record}" "${_total}" >"${_shard_out}/shard.tsv" \
+            || _die "cannot write the shard record to ${_shard_out}"
+        _rel="$(dirname -- "${_mine[0]}")"
+        printf '%s\n' "${_rel}" >"${_shard_out}/base" \
+            || _die "cannot write the junit base to ${_shard_out}"
+    fi
 }
 
 _run_unit()        { _run_bats_tier unit "$@"; }
@@ -530,7 +759,7 @@ _run_system() {
 
 # System tier, real-engine group: exactly the real-engine spec, run by the
 # DinD runner entry once its nested dockerd is up. Same green rules: the spec
-# must exist, run at least one case, and skip nothing.
+# must exist, run at least one case, and have no unexpected skips.
 _run_system_real() { _run_bats_tier system-real "" -- "${SYSTEM_REAL_SPEC}"; }
 
 # --- Usage -------------------------------------------------------------------
@@ -538,10 +767,34 @@ _usage_environment() {
     cat >&2 <<'EOF'
 Environment:
   TEST_IMAGE             test image tag (default worktool-test:local)
+  WORKTOOL_STRESS=1      run opt-in CPU repro cases (otherwise may skip in unit)
   TEST_IMAGE_PREBUILT=1  skip the test image build (CI loads a prebuilt one)
-  WORKTOOL_TEST_JOBS     bats files to run in parallel (default 4)
+  WORKTOOL_TEST_JOBS     bats cases to run in parallel, across and within
+                         files (default 4)
+  WORKTOOL_TEST_REPORT_DIR
+                         repo-relative directory: each bats tier also writes
+                         a junit report (per-case times) to <dir>/<tier>/
+                         report.xml; successful TAP cases may include a
+                         trailing " # in N ms" timing suffix. TAP plan, status
+                         and skip checks are unchanged (default: none)
+  WORKTOOL_TEST_RUN_ID   label test containers with worktool.verify-run=<id>
   SYSTEM_REAL_IMAGE      DinD runner image tag (default worktool-system-real:local)
+  SYSTEM_REAL_IMAGE_PREBUILT=1
+                         skip the DinD runner build (CI loads a cached one)
+  WORKTOOL_SHARD_WEIGHTS repo-relative "<tier>/<spec><TAB><ms>" weights (and
+                         "longest/" rows) for --shard (default: none, @test
+                         counts)
+  WORKTOOL_FULL_CHECK=1  the complete check after a merge into main: specs
+                         that keep a cheap PR mode run in full (passed into
+                         the test container; default: unset, the PR mode)
   GHOSTTY_IMAGE          ghostty image tag (default worktool-ghostty:local)
+  GHOSTTY_IMAGE_PREBUILT=1
+                         skip the ghostty image build (CI loads a cached one)
+  WORKTOOL_APT_CACHE_DIR host dir (absolute) the real-engine box keeps its
+                         downloaded packages in (CI persists it; default none)
+  WORKTOOL_APT_MIRROR    Ubuntu mirror the real-engine box installs from
+                         (passed into the DinD runner; default: the box
+                         image's own sources)
 EOF
 }
 
@@ -567,6 +820,12 @@ given):
                   unreadable diff are also reported for CI verification.
   --unit [SPEC...] [--filter REGEX]
                   Unit bats (test/unit/), optionally narrowed by spec and name.
+  --unit --shard I/N, --matrix --shard I/N
+                  Run shard I of N of the tier: every spec of the tier is
+                  assigned by weight (WORKTOOL_SHARD_WEIGHTS, else its @test
+                  count); the shard checks its own required specs and an
+                  exact plan. Only the CI union verdict over all N shards
+                  stands for the whole tier.
   --matrix [SPEC...] [--filter REGEX]
                   Matrix bats (test/matrix/), optionally narrowed; slow in full.
   --integration [SPEC...] [--filter REGEX]
@@ -642,14 +901,12 @@ _run_ci_gate() {
     shift
     case "${_flag}" in
         --ci-lint)
-            _run_shellcheck
-            _info "Checking script layout and process artifacts"
-            "${REPO_ROOT}/script/test/check-script-layout.sh" --root "${REPO_ROOT}" \
-                || _die "Script layout check failed"
-            _info "Script layout OK"
+            _run_lint
             ;;
-        --ci-unit)         _run_unit "$@" ;;
-        --ci-matrix)       _run_matrix "$@" ;;
+        --ci-unit)
+            if [[ -n "${_shard}" ]]; then _run_shard unit; else _run_unit "$@"; fi ;;
+        --ci-matrix)
+            if [[ -n "${_shard}" ]]; then _run_shard matrix; else _run_matrix "$@"; fi ;;
         --ci-integration)  _run_integration "$@" ;;
         --ci-integration-ghostty) _run_integration_ghostty ;;
         --ci-system)       _run_system "$@" ;;
@@ -666,6 +923,7 @@ _run_host_step() {
     shift 2
     local _selectors=("$@")
     [[ -z "${_filter}" ]] || _selectors+=(--filter "${_filter}")
+    [[ -z "${_shard}" ]] || _selectors+=(--shard "${_shard}")
     case "${_step}" in
         build)       _ensure_image ;;
         lint)        _run_in_container --ci-lint ;;
@@ -701,28 +959,182 @@ _changed_files() {
 # Format: shell pattern|repo-relative spec path.
 _changed_path_map() {
     cat <<'MAP'
+doc/acceptance.md|test/unit/acceptance_tools_spec.bats
+test/helper/graph.bash|test/unit/acceptance_tools_spec.bats
+test/helper/verify_tools.bash|test/unit/acceptance_tools_spec.bats
 lib/log.sh|test/unit/log_spec.bats
+lib/log.sh|test/unit/verify_setup_spec.bats
+lib/config.sh|test/unit/config_spec.bats
+lib/config.sh|test/unit/verify_setup_spec.bats
+lib/guard.sh|test/unit/verify_setup_spec.bats
+lib/log.sh|test/unit/verify_run_signal_spec.bats
+lib/log.sh|test/unit/verify_evidence_spec.bats
+lib/log.sh|test/unit/verify_ui_spec.bats
+lib/guard.sh|test/unit/guard_spec.bats
+lib/head_sha.sh|test/unit/head_sha_spec.bats
+lib/guard.sh|test/unit/verify_gate_spec.bats
+lib/guard.sh|test/unit/verify_diagram_spec.bats
+lib/guard.sh|test/unit/verify_ui_spec.bats
+lib/guard.sh|test/unit/verify_evidence_spec.bats
+lib/guard.sh|test/unit/config_backup_spec.bats
+lib/guard.sh|test/unit/config_backup_dangling_spec.bats
+lib/guard.sh|test/unit/config_backup_security_spec.bats
+lib/guard.sh|test/unit/config_backup_restore_integrity_spec.bats
+lib/guard.sh|test/unit/verify_config_backup_cache_spec.bats
+lib/config_backup.sh|test/unit/config_backup_spec.bats
+lib/config_backup.sh|test/unit/config_backup_dangling_spec.bats
+lib/config_backup.sh|test/unit/config_backup_security_spec.bats
+lib/config_backup.sh|test/unit/config_backup_restore_integrity_spec.bats
+lib/config_backup.sh|test/unit/verify_config_backup_cache_spec.bats
+script/verify/config_backup_paths.sh|test/unit/config_backup_restore_integrity_spec.bats
+script/verify/config_backup_paths.sh|test/unit/config_backup_spec.bats
+script/verify/config_backup_paths.sh|test/unit/config_backup_dangling_spec.bats
+script/verify/config_backup_paths.sh|test/unit/verify_config_backup_cache_spec.bats
 lib/manifest.sh|test/unit/manifest_spec.bats
+lib/manifest.sh|test/unit/verify_setup_spec.bats
+lib/manifest.sh|test/unit/verify_evidence_spec.bats
+box/dev.ini|test/unit/verify_evidence_spec.bats
 lib/home.sh|test/unit/assemble_spec.bats
 lib/home.sh|test/unit/setup_spec.bats
 lib/home.sh|test/unit/status_spec.bats
+lib/enter.sh|test/unit/box_tmux_env_spec.bats
+lib/enter.sh|test/unit/managed_block_spec.bats
+lib/enter.sh|test/unit/setup_spec.bats
+lib/enter.sh|test/unit/config_backup_spec.bats
+lib/enter.sh|test/unit/verify_realbox_spec.bats
 lib/enter.sh|test/unit/enter_spec.bats
+lib/enter.sh|test/unit/verify_setup_spec.bats
 lib/approval.sh|test/unit/approval_spec.bats
 lib/approval.sh|test/unit/hook/enforce_milestone_gate_approval_representative_spec.bats
 lib/approval.sh|test/unit/hook/approval_check_spec.bats
 lib/attribution.sh|test/unit/attribution_spec.bats
 lib/commit_attribution.sh|test/unit/commit_attribution_spec.bats
 lib/commit_email.sh|test/unit/commit_email_spec.bats
+lib/ci_prior_run.sh|test/unit/ci_prior_run_spec.bats
+lib/ci_prior_run.sh|test/unit/ci_yml_spec.bats
 script/box/assemble.sh|test/unit/assemble_spec.bats
 script/box/assemble.sh|test/integration/assemble_spec.bats
 script/box/assemble.sh|test/system/real_assemble_spec.bats
 script/box/bench.sh|test/unit/bench_spec.bats
+script/box/bench.sh|test/unit/acceptance_51_doc_spec.bats
 script/box/enter.sh|test/unit/enter_spec.bats
 script/box/enter.sh|test/integration/enter_spec.bats
 script/box/setup.sh|test/unit/setup_spec.bats
+script/box/setup.sh|test/unit/verify_setup_spec.bats
 script/box/setup.sh|test/integration/setup_spec.bats
 script/box/status.sh|test/unit/status_spec.bats
+script/box/status.sh|test/unit/verify_setup_spec.bats
 script/box/justfile.box|test/unit/justfile_spec.bats
+script/test/justfile.test|test/unit/manifest_doc_spec.bats
+test/helper/namespace_rules.jq|test/unit/justfile_spec.bats
+lib/verify_busy_latency.awk|test/unit/verify_busy_latency_spec.bats
+lib/verify_busy_latency.awk|test/unit/verify_gate_spec.bats
+lib/verify_ci_gate.sh|test/unit/verify_ci_gate_spec.bats
+lib/verify_ci_gate.sh|test/unit/verify_gate_spec.bats
+lib/verify_run.sh|test/unit/verify_run_signal_spec.bats
+lib/verify_run.sh|test/unit/verify_gate_spec.bats
+lib/verify_run.sh|test/unit/verify_ui_spec.bats
+justfile|test/unit/verify_list_spec.bats
+script/verify/justfile.verify|test/unit/verify_list_spec.bats
+script/verify/ui.sh|test/unit/verify_list_spec.bats
+script/verify/gate.sh|test/unit/verify_list_spec.bats
+script/verify/setup.sh|test/unit/verify_list_spec.bats
+script/verify/diagram.sh|test/unit/verify_list_spec.bats
+script/verify/realbox.sh|test/unit/verify_list_spec.bats
+script/verify/evidence.sh|test/unit/verify_list_spec.bats
+script/verify/all.sh|test/unit/verify_all_spec.bats
+script/verify/justfile.verify|test/unit/verify_all_spec.bats
+script/verify/gate.sh|test/unit/verify_gate_spec.bats
+script/verify/justfile.verify|test/unit/verify_gate_spec.bats
+script/verify/diagram.sh|test/unit/verify_diagram_spec.bats
+script/verify/ui.sh|test/unit/verify_ui_spec.bats
+script/verify/justfile.verify|test/unit/verify_ui_spec.bats
+script/verify/setup.sh|test/unit/verify_setup_spec.bats
+test/unit/fixture/verify_setup_just.sh|test/unit/verify_setup_spec.bats
+script/verify/justfile.verify|test/unit/verify_setup_spec.bats
+doc/acceptance.md|test/unit/evidence_doc_spec.bats
+doc/evidence/README.md|test/unit/evidence_doc_spec.bats
+doc/evidence/tdd.sh|test/unit/evidence_doc_spec.bats
+script/verify/evidence.sh|test/unit/verify_evidence_spec.bats
+doc/evidence/tdd.sh|test/unit/evidence_tdd_spec.bats
+doc/evidence/tdd.awk|test/unit/evidence_tdd_spec.bats
+doc/evidence/negative/*.md|test/unit/evidence_tdd_spec.bats
+lib/log.sh|test/unit/realbox_52_doc_spec.bats
+lib/manifest.sh|test/unit/realbox_52_doc_spec.bats
+lib/home.sh|test/unit/realbox_52_doc_spec.bats
+lib/link.sh|test/unit/realbox_52_doc_spec.bats
+lib/enter.sh|test/unit/realbox_52_doc_spec.bats
+lib/config.sh|test/unit/realbox_52_doc_spec.bats
+lib/guard.sh|test/unit/realbox_52_doc_spec.bats
+lib/config_backup.sh|test/unit/realbox_52_doc_spec.bats
+script/verify/config_backup_paths.sh|test/unit/realbox_52_doc_spec.bats
+lib/verify_run.sh|test/unit/realbox_52_doc_spec.bats
+lib/distrobox_manager.sh|test/unit/realbox_52_doc_spec.bats
+lib/realbox_interrupt.sh|test/unit/realbox_52_doc_spec.bats
+lib/head_sha.sh|test/unit/realbox_52_doc_spec.bats
+script/verify/realbox.sh|test/unit/realbox_52_doc_spec.bats
+test/helper/realbox_window.bash|test/unit/realbox_52_doc_spec.bats
+test/unit/fixture/realbox_shim.sh|test/unit/realbox_52_doc_spec.bats
+test/unit/fixture/realbox_tool.sh|test/unit/realbox_52_doc_spec.bats
+script/box/enter.sh|test/unit/realbox_52_doc_spec.bats
+script/box/setup.sh|test/unit/realbox_52_doc_spec.bats
+script/box/status.sh|test/unit/realbox_52_doc_spec.bats
+doc/acceptance.md|test/unit/realbox_52_doc_spec.bats
+lib/guard.sh|test/unit/verify_realbox_spec.bats
+lib/guard.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/config_backup.sh|test/unit/verify_realbox_spec.bats
+lib/config_backup.sh|test/unit/verify_realbox_matrix_spec.bats
+script/verify/config_backup_paths.sh|test/unit/verify_realbox_spec.bats
+script/verify/config_backup_paths.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/verify_run.sh|test/unit/verify_realbox_spec.bats
+lib/verify_run.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/distrobox_manager.sh|test/unit/verify_realbox_spec.bats
+lib/distrobox_manager.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/realbox_interrupt.sh|test/unit/verify_realbox_spec.bats
+lib/head_sha.sh|test/unit/verify_realbox_spec.bats
+lib/realbox_interrupt.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/head_sha.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/log.sh|test/unit/acceptance_51_doc_spec.bats
+lib/enter.sh|test/unit/acceptance_51_doc_spec.bats
+lib/config.sh|test/unit/acceptance_51_doc_spec.bats
+lib/guard.sh|test/unit/acceptance_51_doc_spec.bats
+lib/verify_run.sh|test/unit/acceptance_51_doc_spec.bats
+lib/manifest.sh|test/unit/acceptance_51_doc_spec.bats
+lib/distrobox_manager.sh|test/unit/acceptance_51_doc_spec.bats
+lib/realbox_interrupt.sh|test/unit/acceptance_51_doc_spec.bats
+lib/head_sha.sh|test/unit/acceptance_51_doc_spec.bats
+lib/config_backup.sh|test/unit/acceptance_51_doc_spec.bats
+script/verify/config_backup_paths.sh|test/unit/acceptance_51_doc_spec.bats
+script/verify/realbox.sh|test/unit/verify_realbox_spec.bats
+script/verify/realbox.sh|test/unit/acceptance_51_doc_spec.bats
+script/verify/realbox.sh|test/unit/verify_realbox_matrix_spec.bats
+script/verify/realbox.sh|test/system/real_assemble_spec.bats
+test/helper/interrupt_load.bash|test/unit/verify_stress_spec.bats
+test/unit/verify_run_signal_spec.bats|test/unit/verify_stress_spec.bats
+test/unit/verify_realbox_spec.bats|test/unit/verify_stress_spec.bats
+test/helper/cold_pty.bash|test/unit/cold_group_control_spec.bats
+test/helper/cold_pty.bash|test/unit/cold_pty_probe_spec.bats
+test/helper/cold_pty.bash|test/unit/enter_spec.bats
+test/helper/interrupt_load.bash|test/unit/verify_realbox_spec.bats
+test/helper/interrupt_load.bash|test/unit/verify_realbox_matrix_spec.bats
+test/helper/realbox_window.bash|test/unit/verify_realbox_spec.bats
+test/helper/realbox_window.bash|test/unit/verify_realbox_matrix_spec.bats
+test/unit/fixture/realbox_cold_tool.sh|test/unit/verify_realbox_spec.bats
+test/unit/fixture/realbox_cold_tool.sh|test/unit/verify_realbox_matrix_spec.bats
+test/unit/fixture/realbox_matrix_just.sh|test/unit/verify_realbox_spec.bats
+test/unit/fixture/realbox_matrix_just.sh|test/unit/verify_realbox_matrix_spec.bats
+test/unit/fixture/realbox_shim.sh|test/unit/verify_realbox_spec.bats
+test/unit/fixture/realbox_shim.sh|test/unit/verify_realbox_matrix_spec.bats
+test/unit/fixture/realbox_tool.sh|test/unit/verify_realbox_spec.bats
+test/unit/fixture/realbox_tool.sh|test/unit/acceptance_51_doc_spec.bats
+test/unit/fixture/realbox_tool.sh|test/unit/verify_realbox_matrix_spec.bats
+test/unit/fixture/verify_signal.js|test/unit/verify_realbox_spec.bats
+test/unit/fixture/verify_signal.js|test/unit/verify_realbox_matrix_spec.bats
+test/unit/fixture/verify_signal.js|test/unit/verify_run_signal_spec.bats
+test/unit/fixture/verify_signal_anchor.js|test/unit/verify_realbox_spec.bats
+test/unit/fixture/verify_signal_anchor.js|test/unit/verify_realbox_matrix_spec.bats
+test/unit/fixture/verify_signal_anchor.js|test/unit/verify_run_signal_spec.bats
+script/verify/justfile.verify|test/unit/justfile_spec.bats
 MAP
     _changed_hook_path_map
     _changed_doc_path_map
@@ -744,10 +1156,30 @@ doc/adr/*.md|test/unit/adr/0010_spec.bats
 doc/adr/*.md|test/unit/adr/0011_spec.bats
 doc/adr/*.md|test/unit/adr/0012_spec.bats
 doc/adr/*.md|test/unit/adr/0013_spec.bats
+doc/acceptance.md|test/unit/realbox_window_doc_spec.bats
+doc/acceptance.md|test/unit/acceptance_output_types_spec.bats
+doc/structure.md|test/unit/structure_tree_spec.bats
+doc/acceptance.md|test/unit/setup_acceptance_doc_spec.bats
+script/verify/setup.sh|test/unit/setup_acceptance_doc_spec.bats
+doc/acceptance.md|test/unit/gate_acceptance_doc_spec.bats
+script/verify/gate.sh|test/unit/gate_acceptance_doc_spec.bats
+doc/acceptance.md|test/unit/ownership_acceptance_doc_spec.bats
+script/verify/realbox.sh|test/unit/ownership_acceptance_doc_spec.bats
+lib/test_shard.sh|test/unit/acceptance_doc_spec.bats
+doc/acceptance.md|test/unit/acceptance_doc_spec.bats
+doc/structure.md|test/unit/acceptance_doc_spec.bats
+doc/adr/0016-ci-unit-shards-union-verdict.md|test/unit/acceptance_doc_spec.bats
 doc/*.md|test/unit/contract_spec.bats
 doc/*.md|test/unit/diagram_spec.bats
 doc/*.md|test/unit/justfile_spec.bats
+doc/acceptance.md|test/unit/m2_acceptance_warning_spec.bats
+box/dev.ini|test/unit/acceptance_51_doc_spec.bats
+script/verify/justfile.verify|test/unit/acceptance_51_doc_spec.bats
+doc/acceptance.md|test/unit/acceptance_51_doc_spec.bats
+doc/acceptance.md|test/unit/backup_acceptance_doc_spec.bats
+doc/acceptance.md|test/unit/verify_gate_spec.bats
 doc/structure.md|test/unit/adr/0007_spec.bats
+doc/manifest.md|test/unit/manifest_doc_spec.bats
 doc/manifest.md|test/unit/bench_spec.bats
 doc/manifest.md|test/unit/adr/0007_spec.bats
 doc/enter.md|test/unit/adr/0007_spec.bats
@@ -795,6 +1227,7 @@ _changed_hook_path_map() {
 .agents/script/job.sh|test/unit/script/job_spec.bats
 .agents/script/justfile.job|test/unit/script/job_spec.bats
 .agents/script/justfile.job|test/unit/justfile_spec.bats
+.agents/script/network/wait-ubuntu-dns.sh|test/unit/script/wait_ubuntu_dns_spec.bats
 .agents/script/monitor/wait-pr-ci.sh|test/unit/script/wait_pr_ci_spec.bats
 .agents/script/monitor/watch-user-replies.sh|test/unit/script/watch_user_replies_spec.bats
 MAP
@@ -846,8 +1279,8 @@ _add_changed_spec() {
 # Single source for repository-wide guards; optional files follow the checkout.
 _guard_specs() {
     local _spec
-    for _spec in config_owner config_mutation config_validate config_graph \
-        adr ci_gate justfile test_changed test_sh contract diagram agent_config script_layout; do
+    for _spec in config_owner config_mutation config_mutation_part2 config_mutation_part3 config_validate config_graph \
+        adr ci_gate justfile test_changed test_sh contract diagram verify_ui verify_all agent_config script_layout structure_tree acceptance_tools; do
         [[ ! -f "${REPO_ROOT}/test/unit/${_spec}_spec.bats" ]] \
             || printf 'test/unit/%s_spec.bats\n' "${_spec}"
     done
@@ -950,11 +1383,24 @@ _run_changed() {
             continue
         fi
         if _is_test_infrastructure "${_path}"; then
+            # Shared helpers still require CI's full coverage, but run their
+            # explicitly mapped specs locally as well.
+            _mapped="$(_mapped_specs "${_path}")"
+            while IFS= read -r _spec; do
+                [[ -n "${_spec}" ]] || continue
+                _add_changed_spec "${_spec}" 1 "${_path}"
+            done <<<"${_mapped}"
             _info "此改動由 CI 的 unit 驗證：${_path}（測試基礎設施變更；全部 tier 交給 CI）"
             _full_fallback=1
             continue
         fi
         if _add_changed_spec "${_path}"; then
+            # A spec can also be an input to another spec.
+            _mapped="$(_mapped_specs "${_path}")"
+            while IFS= read -r _spec; do
+                [[ -n "${_spec}" ]] || continue
+                _add_changed_spec "${_spec}" 1 "${_path}"
+            done <<<"${_mapped}"
             continue
         fi
         _mapped="$(_mapped_specs "${_path}")"
@@ -1004,6 +1450,11 @@ _parse_test_args() {
                 shift
                 _filter="$1"
                 ;;
+            --shard)
+                [[ $# -gt 1 ]] || _usage_error "option '--shard' requires a value"
+                shift
+                _shard="$1"
+                ;;
             --*) _usage_error "unknown option '$1'" ;;
             *) _paths+=("$1") ;;
         esac
@@ -1012,11 +1463,39 @@ _parse_test_args() {
 }
 
 main() {
-    _steps=() _paths=() _ci="" _step="" _help=0 _filter="" _tier=""
+    _steps=() _paths=() _ci="" _step="" _help=0 _filter="" _tier="" _shard=""
+    _shard_plan="" _shard_out=""
     _changed=0 _base="origin/main" _base_set=0
     [[ "${WORKTOOL_TEST_JOBS}" =~ ^[1-9][0-9]*$ ]] \
         || _usage_error "invalid WORKTOOL_TEST_JOBS '${WORKTOOL_TEST_JOBS}'"
+    [[ -z "${WORKTOOL_APT_CACHE_DIR}" || "${WORKTOOL_APT_CACHE_DIR}" =~ ^/[A-Za-z0-9._/-]*$ ]] \
+        || _usage_error "invalid WORKTOOL_APT_CACHE_DIR '${WORKTOOL_APT_CACHE_DIR}' (a plain absolute path)"
+    if [[ -n "${WORKTOOL_TEST_REPORT_DIR}" ]]; then
+        [[ "${WORKTOOL_TEST_REPORT_DIR}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ \
+            && "/${WORKTOOL_TEST_REPORT_DIR}/" != */../* \
+            && "/${WORKTOOL_TEST_REPORT_DIR}/" != */./* ]] \
+            || _usage_error "invalid WORKTOOL_TEST_REPORT_DIR '${WORKTOOL_TEST_REPORT_DIR}' (a repo-relative path)"
+    fi
+    if [[ -n "${WORKTOOL_SHARD_WEIGHTS}" ]]; then
+        [[ "${WORKTOOL_SHARD_WEIGHTS}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ \
+            && "/${WORKTOOL_SHARD_WEIGHTS}/" != */../* \
+            && "/${WORKTOOL_SHARD_WEIGHTS}/" != */./* ]] \
+            || _usage_error "invalid WORKTOOL_SHARD_WEIGHTS '${WORKTOOL_SHARD_WEIGHTS}' (a repo-relative path)"
+    fi
     _parse_test_args "$@"
+    if [[ -n "${_shard}" ]]; then
+        if [[ ! "${_shard}" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] \
+            || (( BASH_REMATCH[1] > BASH_REMATCH[2] )); then
+            _usage_error "invalid shard '${_shard}' (expected I/N with 1 <= I <= N)"
+        fi
+        case "${_ci:-${_steps[*]:-}}" in
+            unit|matrix|--ci-unit|--ci-matrix) ;;
+            *) _usage_error "option '--shard' requires exactly one of --unit or --matrix" ;;
+        esac
+        if [[ "${#_paths[@]}" -gt 0 || -n "${_filter}" ]]; then
+            _usage_error "option '--shard' takes no spec path or --filter"
+        fi
+    fi
     if [[ -n "${_ci}" && "${#_steps[@]}" -gt 0 ]]; then
         _usage_error "internal flag ${_ci} takes no other option"
     fi

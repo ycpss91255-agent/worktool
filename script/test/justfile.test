@@ -3,7 +3,7 @@
 # `mod?`d by the root justfile as `test`: `just test` (bare = everything CI
 # runs) and `just test <recipe> [args]` narrow to one step. Base model
 # (ycpss91255-docker/base ADR-00000005/10/11): every recipe is a thin
-# forwarder to ./script/test/test.sh (or selfcheck.sh) with the arguments
+# forwarder to ./script/test/test.sh (or selfcheck.sh / isolation.sh) with the arguments
 # passed VERBATIM - `set positional-arguments` + "$@" keeps argv boundaries
 # (a path with spaces stays one argument). Nothing is validated here and no
 # usage text lives here: `just test help` is `test.sh --help`, and an
@@ -72,6 +72,10 @@ acceptance *args:
 selfcheck *args:
     ./script/test/selfcheck.sh "$@"
 
+# Tier isolation guard: the bare just test stages and their specs in a seeded random order, failing on residue (--seed N reproduces).
+isolation *args:
+    ./script/test/isolation.sh "$@"
+
 alias h := help
 
 # Show the test runner help (test.sh --help): every flag, the default order, the environment knobs.
@@ -85,3 +89,7 @@ script-layout *args:
 # Build the acceptance image and check real host tools against a uid-1001 checkout.
 verify-env *args:
     ./script/test/verify-env.sh "$@"
+
+# Run just verify all in the acceptance container as CI does, from a clone or a linked worktree.
+verify-all *args:
+    ./script/test/verify-all.sh "$@"
