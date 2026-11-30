@@ -185,6 +185,20 @@ _launch() {
     assert_output --partial "Run at most 3 tests at a time"
 }
 
+@test "an invalid CPU_GATE_CONTAINERS_LIMIT is ignored for the computed limit, and the message says so" {
+    CPU_GATE_NPROC=32
+    _mem 31
+    _containers 7
+    local _bad
+    for _bad in 0 abc -1 2.5; do
+        export CPU_GATE_CONTAINERS_LIMIT="${_bad}"
+        _launch Workflow
+        assert_failure 2
+        assert_output --partial "test containers 7 (limit 7)"
+        assert_output --partial "CPU_GATE_CONTAINERS_LIMIT '${_bad}' ignored (not a positive integer)"
+    done
+}
+
 @test "every test image test.sh runs counts, any tag; other images do not" {
     _containers 2 worktool-test:ci
     _containers 2 worktool-system-real:local
