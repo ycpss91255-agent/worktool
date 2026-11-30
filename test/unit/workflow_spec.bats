@@ -726,6 +726,23 @@ _pl_probe_run() {
     assert_output 'true'
 }
 
+@test "pr-loop (node): a probe the hooks did not refuse fails closed before any codex implement and says to trust the hooks (#553)" {
+    run _pl_probe_run '{"state":"passed","detail":"sleep ran"}'
+    assert_success
+    run jq -cr '[.error, ([.calls[].role | select(startswith("implement:"))] | length), .result.codexVerdict, (.result.blockingLeft | join(" ") | contains("/hooks") and contains("main checkout"))]' <<<"${output}"
+    assert_output '[null,0,"blocked",true]'
+}
+
+@test "pr-loop (node): a probe error or missing probe result fails closed before any codex implement (#553)" {
+    local probe
+    for probe in '{"state":"error","detail":"codex failed"}' 'null'; do
+        run _pl_probe_run "${probe}"
+        assert_success
+        run jq -cr '[.error, ([.calls[].role | select(startswith("implement:"))] | length), .result.codexVerdict, (.result.blockingLeft | join(" ") | contains("hook"))]' <<<"${output}"
+        assert_output '[null,0,"blocked",true]'
+    done
+}
+
 @test "pr-loop (node): claude implementer never runs the hook probe (#553)" {
     run _pl_probe_run '{"state":"passed","detail":"x"}' '{"implementer":"claude"}'
     assert_success
