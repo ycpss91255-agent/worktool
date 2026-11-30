@@ -86,16 +86,19 @@ _mem_gib() {
     printf '%s\n' "$((_kb / 1048576))"
 }
 
-# _container_limit <nproc> - print the container limit for this host.
+# _container_limit <nproc> - print "<limit>|<how it was derived>" for this
+# host.
 _container_limit() {
-    local _lim=${CPU_GATE_CONTAINERS_FLOOR} _gib _by_cpu _by_mem
+    local _lim=${CPU_GATE_CONTAINERS_FLOOR} _gib _by_cpu _by_mem _basis
     if _gib="$(_mem_gib)"; then
         _by_cpu=$(($1 / CPU_GATE_CPUS_PER_CONTAINER))
         _by_mem=$((_gib / CPU_GATE_GIB_PER_CONTAINER))
         ((_by_mem < _by_cpu)) && _by_cpu=${_by_mem}
         ((_by_cpu > _lim)) && _lim=${_by_cpu}
+        _basis="max(${CPU_GATE_CONTAINERS_FLOOR}, min(nproc $1 / ${CPU_GATE_CPUS_PER_CONTAINER}"
+        _basis+=", MemTotal ${_gib} GiB / ${CPU_GATE_GIB_PER_CONTAINER}))"
     fi
-    printf '%s\n' "${_lim}"
+    printf '%s|container limit %s = %s\n' "${_lim}" "${_lim}" "${_basis}"
 }
 
 # _test_containers - print how many running containers use a test image;
@@ -124,9 +127,9 @@ _gated() {
 main() {
     hook_read_input
     _gated || hook_allow
-    local _psi _cnt _nproc _lim _over=0 _psi_txt _cnt_txt
+    local _psi _cnt _nproc _lim _basis _over=0 _psi_txt _cnt_txt
     _nproc="$(_nproc)"
-    _lim="$(_container_limit "${_nproc}")"
+    IFS='|' read -r _lim _basis <<<"$(_container_limit "${_nproc}")"
     if _psi="$(_psi_some_avg60)"; then
         _psi_txt="PSI some avg60 ${_psi} (limit ${CPU_GATE_PSI_LIMIT})"
         awk -v v="${_psi}" -v l="${CPU_GATE_PSI_LIMIT}" 'BEGIN { exit !(v > l) }' && _over=1
@@ -141,8 +144,8 @@ main() {
     fi
     ((_over)) || hook_allow
     hook_block "the CPU is saturated; starting more parallel work now slows everything down." \
-        "${_psi_txt}; loadavg $(_loadavg); nproc ${_nproc}; ${_cnt_txt}" \
-        "Run at most 2 tests at a time; wait for the running work to finish before starting another, or merge the items into one fanout."
+        "${_psi_txt}; loadavg $(_loadavg); nproc ${_nproc}; ${_cnt_txt}; ${_basis}" \
+        "Run at most ${_lim} tests at a time; wait for the running work to finish before starting another, or merge the items into one fanout."
 }
 
 main "$@"
