@@ -79,6 +79,7 @@ STUB
 
 _normalize_realbox_doc_output() {
     sed -E 's/m3-51-[0-9]{8}T[0-9]{6}Z-[0-9]+/<run>/g;
+        s/head=[0-9a-f]{40}$/head=<sha>/;
         s/comment=[0-9]+/comment=<id>/g;
         s/^(host-state baseline: present=)[0-9]+/\1<n>/;
         s/^(box-state before-cleanup: home=)[01]( tmux=)[01]$/\1<n>\2<n>/;
