@@ -298,6 +298,22 @@ _evaluate_stderr_only() {
     assert_output --partial 'eee5'
 }
 
+# --- the noreply ID belongs to the login (#515) -------------------------------
+
+@test "evaluate: an ID that is not the login's GitHub ID fails and names both IDs" {
+    run _evaluate_stderr_only < <(_rec aaa1 "${NR}" "${NR}"; _rec bbb2 '99999+someone@users.noreply.github.com' "${NR}")
+    assert_failure 1
+    assert_output --partial 'bbb2'
+    assert_output --partial '99999'
+    assert_output --partial '12345'
+    assert_output --partial '12345+someone@users.noreply.github.com'
+    assert_output --partial 'git commit --amend --no-edit --reset-author'
+    refute_output --partial 'aaa1'
+    run --separate-stderr commit_email_evaluate < <(_rec ccc3 "${NR}" '99999+someone@users.noreply.github.com')
+    assert_failure 1
+    assert_output ''
+}
+
 # --- commit_email_range: input-state matrix --------------------------------
 #
 # The inputs the event uses are validated: pull_request -> base, head and
