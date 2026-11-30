@@ -405,7 +405,7 @@ _readme_test_matrix_rows() {
     local -a options
     _just --list verify
     assert_success
-    for group in diagram ui setup evidence gate realbox all; do
+    for group in diagram ui setup evidence gate realbox publish all; do
         entry="$(printf '%s\n' "${output}" | awk -v group="${group}" '$1 == group { print }')"
         [[ -n "${entry}" ]]
         case "${group}" in
@@ -413,7 +413,8 @@ _readme_test_matrix_rows() {
             ui|gate|all) options=(--list --help) ;;
             setup) options=(--list --allow-real-box --help) ;;
             evidence) options=(--list --allow-realbox --help) ;;
-            realbox) options=(--list --allow-real-box --repo --issue --comment-tag --box --image --help) ;;
+            realbox) options=(--list --allow-real-box --record-dir --repo --issue --comment-tag --box --image --help) ;;
+            publish) options=(--repo --issue --comment-tag --help) ;;
         esac
         for option in "${options[@]}"; do
             printf '%s\n' "${entry}" | grep -Eq "(^|[[:space:],(])${option}([[:space:],)]|$)"

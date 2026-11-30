@@ -22,6 +22,7 @@ worktool/
 │   ├── guard.sh         失敗封閉的狀態原語，區分不存在與無法判定，避免失敗被當作通過
 │   ├── head_sha.sh      驗收紀錄的 commit：取完整 head SHA 與確認工作樹乾淨，失敗封閉(#1096)
 │   ├── realbox_interrupt.sh 實機驗收中斷清理
+│   ├── realbox_record.sh 實機項目（5.1/5.3/5.4）在測試機寫出的自包含紀錄檔：寫入、校驗碼檢查，以及開發機發佈用的發出並依留言 id 讀回 helper(#1102)
 │   ├── verify_run.sh    驗收程序執行與訊號處理
 │   ├── git_common_dir.sh linked worktree 的 Git common dir 唯讀掛載參數(test.sh 與 verify-all.sh 共用,#1097)
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)
@@ -44,7 +45,8 @@ worktool/
 │   │   ├── setup.sh     設定驗證
 │   │   ├── diagram.sh   圖面驗證
 │   │   ├── evidence.sh  外部證據驗證
-│   │   ├── realbox.sh   實機驗收
+│   │   ├── realbox.sh   實機驗收（測試機，不需要 gh，只寫紀錄檔）
+│   │   ├── publish.sh   開發機把實機紀錄檔發到 #22 並逐位元組讀回驗證(#1102)
 │   │   └── config_backup_paths.sh 備份路徑 helper
 │   └── box/             dev 盒生命週期(just box ...)
 │       ├── justfile.box         `box` 命名空間:薄轉發到 assemble.sh / bench.sh / setup.sh / status.sh / enter.sh
@@ -378,6 +380,7 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just verify gate [args]` | `./script/verify/gate.sh [args]`（檢查自動 gate 與 TDD 證據） |
 | `just verify evidence [args]` | `./script/verify/evidence.sh [args]`（查驗 M3 外部 CI 與流程證據） |
 | `just verify realbox [args]` | `./script/verify/realbox.sh [args]`（實機驗收；執行需 `--allow-real-box`） |
+| `just verify publish [args] <紀錄檔>` | `./script/verify/publish.sh [args] <紀錄檔>`（開發機發佈實機紀錄到 #22 並逐位元組讀回驗證；測試機不需要 gh） |
 | `just box` | 列出 box 的動詞(`just --justfile script/box/justfile.box --list`) |
 | `just box assemble [args]` | `./script/box/assemble.sh [args]`(`--dry-run`、`--file <清單>`、`--home <路徑>`、`--help`) |
 | `just box bench [args]` | `./script/box/bench.sh [args]`（效能量測） |
