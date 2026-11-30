@@ -333,6 +333,19 @@ _evaluate_stderr_only() {
     done
 }
 
+@test "evaluate: a login is looked up once per run, across commits and author and committer" {
+    printf '%s\n' 'other 678' >> "${GH_STUB_IDS}"
+    run commit_email_evaluate < <(_rec aaa1 "${NR}" "${NR}"; _rec bbb2 "${NR}" "${WEB}"
+        _rec ccc3 '678+other@users.noreply.github.com' "${NR}"; _rec ddd4 "${NR}" '678+other@users.noreply.github.com')
+    assert_success
+    run _gh_calls
+    assert_output '2'
+    run grep -c 'api users/someone ' "${GH_STUB_LOG}"
+    assert_output '1'
+    run grep -c 'api users/other ' "${GH_STUB_LOG}"
+    assert_output '1'
+}
+
 # --- commit_email_range: input-state matrix --------------------------------
 #
 # The inputs the event uses are validated: pull_request -> base, head and
