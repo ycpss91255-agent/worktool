@@ -99,8 +99,7 @@ _assert_closed() {
 }
 
 @test "every remaining hook blocks, never passes, without jq" {
-    local _h _name _bin
-    _bin="$(nojq_path)"
+    local _h _name
     for _h in "${HOOK_DIR}"/*.sh; do
         _name="${_h##*/}"
         _name="${_name%.sh}"
@@ -108,8 +107,7 @@ _assert_closed() {
             test-must-use-docker) continue ;;  # sed fallback, covered below
             agy_comment) continue ;;  # denies in JSON on stdout, covered below
         esac
-        run env PATH="${_bin}" bash -c 'printf "%s" "$1" | "$2"' _ \
-            "$(hook_json 'gh pr merge 12 -R ycpss91255/worktool --squash')" "${_h}"
+        run_hook_nojq "${_name}" "$(hook_json 'gh pr merge 12 -R ycpss91255/worktool --squash')"
         if [[ "${status}" -eq 0 ]]; then
             printf 'hook %s exited 0 without jq\n' "${_name}" >&2
             return 1
@@ -130,4 +128,9 @@ _assert_closed() {
     assert_output --partial 'deny'
     assert_output --partial 'jq'
     refute_output --partial 'command not found'
+}
+
+@test "test-must-use-docker: keeps blocking a host bats run through its sed fallback without jq" {
+    run_hook_nojq test-must-use-docker "$(hook_json 'bats test/unit/x_spec.bats')"
+    assert_failure 2
 }
