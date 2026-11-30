@@ -795,6 +795,16 @@ _leg_names() {
     assert_line "          DEFAULT_REF: refs/remotes/origin/\${{ github.event.repository.default_branch }}"
 }
 
+@test "commit-email gives the check a read-only token for the noreply ID lookup (#515)" {
+    run _job_block commit-email
+    assert_success
+    assert_line '    permissions:'
+    assert_line '      contents: read'
+    assert_line "          GH_TOKEN: \${{ github.token }}"
+    assert_line '          persist-credentials: false'
+    refute_output --partial 'write'
+}
+
 # --- commit-attribution: commit messages and PR body (#271) -----------------
 
 @test "commit-attribution checks full history without persisted credentials" {
