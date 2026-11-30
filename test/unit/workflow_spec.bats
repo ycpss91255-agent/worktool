@@ -5623,6 +5623,20 @@ _pl_804_run() {
     assert_success
 }
 
+@test "pr-loop preserves marker examples in human text and commit subjects (#681)" {
+    local root="$BATS_TEST_TMPDIR/auto"
+    mkdir -p "$root"
+    jq -n '{body:("[codex]\nExamples: `<!-- pr-loop:auto:start -->` and `<!-- pr-loop:auto:end -->`.\n" +
+        "<!-- pr-loop:auto:start -->\nold\n<!-- pr-loop:auto:end -->\nHuman tail"),
+        headRefOid:"aaaaaaa",baseRefOid:"abcdef"}' > "$root/pr.json"
+    printf '1111111 mention <!-- pr-loop:auto:end -->\n' > "$root/commits"
+    _pl_auto_body
+    run jq -e '.body == ("[codex]\nExamples: `<!-- pr-loop:auto:start -->` and `<!-- pr-loop:auto:end -->`.\n" +
+        "<!-- pr-loop:auto:start -->\nhead: aaaaaaa\n\n## commits\n" +
+        "- 1111111 mention <!-- pr-loop:auto:end -->\n\nCI: green\n<!-- pr-loop:auto:end -->\nHuman tail")' "$root/pr.json"
+    assert_success
+}
+
 # ciState describes CI on the reported head only: a head no CI stage judged is
 # never green (#810). Every case pins the (sha, ciState) pair: the judged head
 # keeps its verdict, and a head a pushing stage may have moved without a
