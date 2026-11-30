@@ -1127,3 +1127,17 @@ STUB
     done
     [ "${cells}" -eq 12 ]
 }
+
+@test "#1095: a read-back that differs from the posted record fails the matrix" {
+    _matrix_response_clock
+    local tamper
+    for tamper in '/^interrupt bench HUP: /d' "s/^head=${MATRIX_HEAD_SHA}\$/head=${MATRIX_HEAD_SHA%?}0/" \
+        's/^run=m3-54-/run=m3-51-/' '$a\'; do
+        MATRIX_RECORD_TAMPER="${tamper}" run "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_line --regexp '^interrupt-matrix-record: posted=0 comment=9054 run=m3-54-[^ ]+ head=[0-9a-f]{40}$'
+        assert_line 'interrupt-matrix: FAIL'
+        refute_output --partial 'posted=1 comment=9054'
+        refute_output --partial 'interrupt-matrix: PASS'
+    done
+}
