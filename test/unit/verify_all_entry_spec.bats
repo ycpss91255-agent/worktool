@@ -43,6 +43,12 @@ EOF
     assert_line "${FIXTURE_ROOT}/.git:${FIXTURE_ROOT}/.git:ro"
     assert_line 'worktool-verify:local'
     assert_line 'just verify all'
+    assert_line '/var/run/docker.sock:/var/run/docker.sock'
+    local name
+    for name in TEST_IMAGE_PREBUILT GH_TOKEN CI WORKTOOL_VERIFY_GATE_RUN \
+        WORKTOOL_VERIFY_GATE_SHA WORKTOOL_VERIFY_GATE_REPO; do
+        assert_line "${name}"
+    done
     run "${FIXTURE_ROOT}/script/test/verify-all.sh"
     assert_success
     run cat "${FAKE_DOCKER_ARGS}"
