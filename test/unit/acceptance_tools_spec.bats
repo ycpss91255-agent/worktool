@@ -67,7 +67,7 @@ ACCEPTANCE_UNANNOTATED_TOOLS=(docker just git bash sh distrobox ghostty awk grep
     [[ -n "${test_tools}" && -n "${dev_tools}" ]] || return 1
     # No GitHub tool is annotated as required by anything on the test machine,
     # and realbox itself never asks for one.
-    run grep -E '`(gh|jq)`' <<<"${test_tools}"
+    run grep -E "\`(gh|jq)\`" <<<"${test_tools}"
     assert_failure 1
     run grep -nE 'guard_require .*\<(gh|jq)\>' "${REPO_ROOT}/script/verify/realbox.sh" \
         "${REPO_ROOT}/lib/realbox_interrupt.sh" "${REPO_ROOT}/lib/realbox_record.sh"
@@ -79,7 +79,7 @@ ACCEPTANCE_UNANNOTATED_TOOLS=(docker just git bash sh distrobox ghostty awk grep
         [[ "${dev_tools}" == *"\`${tool}\`"* || " ${ACCEPTANCE_UNANNOTATED_TOOLS[*]} " == *" ${tool} "* ]] \
             || { echo "publish.sh requires ${tool}, which the dev-machine tool list does not name" >&2; return 1; }
     done
-    [[ "${dev_tools}" == *'`gh`(已登入'* && "${dev_tools}" == *'just verify publish'* ]]
+    [[ "${dev_tools}" == *"\`gh\`(已登入"* && "${dev_tools}" == *'just verify publish'* ]]
 }
 
 @test "the tool derivation follows an item's call closure and fails closed (#771)" {
