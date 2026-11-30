@@ -13,7 +13,8 @@
 2. **例外只有驅動與 GUI app**：驅動（nvidia、kvm）與 GUI app 需要裝在 host，各自是獨立的 host install script，不在「一個指令建好環境」之內（#200 定案 3、5）。例外不擴大：新的 host 依賴不能以「方便」為由加入。
 3. **不在 host 用 apt 裝 CLI／TUI 工具**（#200 定案 5）：這是本條在安裝方式上的直接結果。
 4. **適用範圍**：所有經 `just` 觸發的使用者動作，以及開發者跑的測試（`just test ...`，測試只在 Docker 內跑）。
-5. 本條只規定性質；host 上的 `docker` 與 `just` 怎麼裝、盒子怎麼建由各機制自己的 ADR 或文件決定。對照 vendor_kit 不變量 5。
+5. **agent 工具鏈（`.claude/workflows/`、`.agents/script/`）同樣適用**：這些由維護者與 agent 在 host 上直接執行的腳本，host 只能假設有 `docker`、`just`、`gh`、`git`，不得依賴 `jq` 等其他工具（#1104）。資料來自 gh 時用 `gh --jq`（gh 內建 jq）；自行組 JSON 時以純 bash／`printf` 並做跳脫。需要 jq 的測試與腳本留在測試映像內執行。
+6. 本條只規定性質；host 上的 `docker` 與 `just` 怎麼裝、盒子怎麼建由各機制自己的 ADR 或文件決定。對照 vendor_kit 不變量 5。
 
 ## 為什麼固定
 
