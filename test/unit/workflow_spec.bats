@@ -2190,6 +2190,40 @@ _pl_stage_run() {
     done
 }
 
+# Mirror every PATH command except jq into one directory: a run under it
+# proves agent tooling needs no host jq (#1104, ADR-0011).
+_path_without_jq() {
+    local dir="${BATS_TEST_TMPDIR}/no-jq" entry tool
+    local -a entries
+    mkdir -p "${dir}"
+    IFS=: read -ra entries <<<"${PATH}"
+    for entry in "${entries[@]}"; do
+        for tool in "${entry}"/*; do
+            [[ -f "${tool}" && -x "${tool}" && "${tool##*/}" != jq ]] || continue
+            [[ -e "${dir}/${tool##*/}" ]] || ln -s "${tool}" "${dir}/${tool##*/}"
+        done
+    done
+    printf '%s\n' "${dir}"
+}
+
+@test "pr-loop (node): stage-check evidence needs no host jq and escapes git status (#1104)" {
+    _pl_stage_setup
+    local root="${BATS_TEST_TMPDIR}" replies args nojq
+    printf 'x\n' > "${root}/worktree/n/a\"b\\c"
+    replies="$(jq -cn --arg sha "${PL_BEFORE}" '{"implement:":{status:"ready",reason:""},"locate:":{pr:7,sha:$sha},
+        "review:":{verdict:"mergeable",defects:[],limitations:[],suggestions:[],answer:"ok"},
+        "ci:":{state:"green",sha:$sha,detail:""},"stage-check:":{evidence:"<stdout>"},"push-check:":{status:"pushed"}}')"
+    args="$(jq -cn --arg d "${root}/src" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:1104,branch:"b",name:"n",task:"t",implementer:"claude"}')"
+    nojq="$(_path_without_jq)"
+    PL_STAGE=Implement PL_ACTION=dirty PATH="${root}/bin:${nojq}" run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
+        "${args}" "${replies}" exec-stage-checks
+    assert_success
+    run jq -r '.result.blockingLeft | join("\n")' <<<"${output}"
+    assert_output --partial 'Implement check failed: git status: ?? "a\"b\\c"'
+    assert_output --partial '?? pending.txt'
+    assert_output --partial "local HEAD: ${PL_BEFORE}; remote HEAD: ${PL_BEFORE}; PR head: ${PL_BEFORE}"
+}
+
 @test "pr-loop (node): a missing worktree stops the stage script (#331)" {
     run node "${REPO_ROOT}/test/unit/fixture/workflow_run.mjs" "${PR_LOOP}" \
         "$(jq -cn --arg d "${BATS_TEST_TMPDIR}/missing" '{runTag:"test-run",repo:"o/r",repoDir:$d,issue:331,branch:"b",name:"n",task:"t"}')" \
