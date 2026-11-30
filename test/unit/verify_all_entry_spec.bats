@@ -49,3 +49,13 @@ EOF
     assert_line "${FIXTURE_ROOT}:${FIXTURE_ROOT}"
     refute_output --partial ':ro'
 }
+
+@test "verify-all fails with a reason and starts no container when the common Git directory cannot be resolved" {
+    local linked="${BATS_TEST_TMPDIR}/linked repo"
+    git -C "${FIXTURE_ROOT}" worktree add -q -b linked "${linked}"
+    printf 'gitdir: %s\n' "${BATS_TEST_TMPDIR}/missing gitdir" >"${linked}/.git"
+    run "${linked}/script/test/verify-all.sh"
+    assert_failure 1
+    assert_output --partial 'verify-all.sh: cannot resolve the common Git directory of'
+    assert [ ! -e "${FAKE_DOCKER_ARGS}" ]
+}
