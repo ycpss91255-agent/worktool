@@ -209,7 +209,7 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
 
 ## milestone-fanout
 
-用途：讓多個彼此獨立的 sub-issue 各跑一遍 `pr-loop`。每批最多 `concurrency` 個 `pr-loop` 子 workflow 並行（預設 10）；一批結束才開始下一批。`concurrency` 限制同時進行的實作工作數；CPU 閘門（#279／#288）另外限制同時執行的測試容器數，上限仍為 2。每個結果完成後都會寫入 log，workflow 本身不 merge。
+用途：讓多個彼此獨立的 sub-issue 各跑一遍 `pr-loop`。每批最多 `concurrency` 個 `pr-loop` 子 workflow 並行（預設 10）；一批結束才開始下一批。`concurrency` 限制同時進行的實作工作數；CPU 閘門（#279／#288）另外限制同時執行的測試容器數；上限依主機容量推算（`max(2, min(nproc / 4, MemTotal GiB / 4))`，下限 2，可用 `CPU_GATE_CONTAINERS_LIMIT` 覆寫，#1100）。每個結果完成後都會寫入 log，workflow 本身不 merge。
 
 | 參數 | 必要 | 說明 |
 |------|------|------|
