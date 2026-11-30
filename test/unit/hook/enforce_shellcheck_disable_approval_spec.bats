@@ -8,6 +8,9 @@
 # message in the session transcript says `approve SC<code>`. Driven as a
 # subprocess (stdin JSON) the way Claude Code invokes it; the function-level
 # contracts live in approval_check / disable_diff / transcript_reader specs.
+# A latest user message that approves a code and then runs on for far more
+# than the pipe capacity gets the same decision as the short one: the
+# approval match reads the whole message (issue #409).
 
 load "${BATS_TEST_DIRNAME}/../../helper/common"
 load "${BATS_TEST_DIRNAME}/../../helper/hook"
@@ -116,6 +119,15 @@ _decision() { jq -r '.hookSpecificOutput.permissionDecision' <<<"${output}"; }
     local _pre="${FIXTURE_DIR}/already.sh"
     printf '#!/usr/bin/env bash\n%s\nsource x.sh\n' "$(disable_line SC1091)" >"${_pre}"
     _check "$(_edit "${_pre}" "$(cat "${_pre}")")"
+    assert_success
+    assert_output ""
+}
+
+@test "a long approving message (approve line + ~1 MiB of text) -> allow, like the short one (#409)" {
+    # Built on stdin: a ~1 MiB message is past the per-argument limit.
+    { printf 'approve SC2034\n'; yes 'more context line for the maintainer reply' | head -n 25000; } \
+        | jq -Rsc '{type:"user", message:{role:"user", content:.}}' >"${TRANSCRIPT}"
+    _check "$(_edit "${TARGET_SH}" "$(disable_line SC2034)"$'\nfoo=baz')"
     assert_success
     assert_output ""
 }
