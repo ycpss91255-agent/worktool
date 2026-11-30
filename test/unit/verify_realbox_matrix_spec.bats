@@ -11,17 +11,8 @@ setup() {
     export FAKE_STATE_DIR="${MATRIX_STATE}"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/distrobox"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/bin/just"
-    cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1 $2" == 'issue view' ]]; then
-    echo '[]'
-else
-    echo posted >>"${MATRIX_STATE}/comments"
-    exit 1
-fi
-STUB
-    chmod +x "${MATRIX_STATE}/bin/gh"
+    _matrix_record_gh
+    export MATRIX_HEAD_SHA=0123456789abcdef0123456789abcdef01234567
     export PATH="${MATRIX_STATE}/bin:${PATH}"
     unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
     _copy_matrix_repo
@@ -1052,4 +1043,45 @@ STUB
     assert_success
     _matrix_assert_recovery "${stderr}"
     [[ "${stderr}" != *'child reap wait deadline exceeded'* ]]
+}
+
+# Inner 5.1 posts stay recorded as an unexpected comment. The outer 5.4
+# record is the only body naming the matrix; it is kept for read-back.
+_matrix_record_gh() {
+    cat >"${MATRIX_STATE}/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"${MATRIX_STATE}/gh-calls"
+if [[ "$1 $2" == 'issue view' ]]; then
+    echo '[]'
+elif [[ "$1 $2" == 'issue comment' && "$4 $5" == "--repo ycpss91255/worktool" ]] \
+    && grep -q 'M3 5.4 interrupt matrix' "$7"; then
+    [[ "${MATRIX_RECORD_FAIL:-}" != post ]] || exit 1
+    cp -- "$7" "${MATRIX_STATE}/record-body"
+    echo "https://github.com/ycpss91255/worktool/issues/$3#issuecomment-9054"
+elif [[ "$1 $2" == 'api repos/ycpss91255/worktool/issues/comments/9054' ]]; then
+    [[ "${MATRIX_RECORD_FAIL:-}" != read ]] || exit 1
+    sed -e "${MATRIX_RECORD_TAMPER:-}" "${MATRIX_STATE}/record-body" >"${MATRIX_STATE}/record-read"
+    jq -n --rawfile body "${MATRIX_STATE}/record-read" \
+        '{issue_url: "https://api.github.com/repos/ycpss91255/worktool/issues/22", body: $body}'
+else
+    echo posted >>"${MATRIX_STATE}/comments"
+    exit 1
+fi
+STUB
+    chmod +x "${MATRIX_STATE}/bin/gh"
+}
+
+@test "#1095: a failed record post or read-back never passes the matrix" {
+    _matrix_response_clock
+    local mode
+    for mode in post read; do
+        rm -f "${MATRIX_STATE}/gh-calls"
+        MATRIX_RECORD_FAIL="${mode}" run "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_line 'interrupt-matrix: FAIL'
+        refute_output --partial 'interrupt-matrix: PASS'
+        run grep -c '^issue comment 22 ' "${MATRIX_STATE}/gh-calls"
+        assert_output 1
+    done
 }
