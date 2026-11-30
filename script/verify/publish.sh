@@ -17,8 +17,9 @@
 #      #22) with `gh issue comment`; --comment-tag prefixes the first line
 #      (a record already carrying a different tag is refused);
 #   3. THAT comment is re-read by id with `gh api`, must sit on the issue,
-#      and its body must equal the posted text byte for byte, so the head
-#      SHA, the run id and every measured line are the ones in the record;
+#      and its body must equal the posted text ignoring trailing newlines
+#      (GitHub stores a comment without them), so the head SHA, the run id
+#      and every measured line are the ones in the record;
 #   4. the re-read body is itself checked as a record.
 #
 # Output: `publish: posted=<0|1> comment=<id> item=<item> run=<run id> head=<SHA>`.
@@ -52,7 +53,7 @@ Usage: publish.sh [options] <record>
 
 Publish a record written by a realbox item (5.1 / 5.3 / 5.4) to the
 acceptance issue, read the comment back by id and compare it with the record
-byte for byte. Run on the development machine (needs a logged-in gh); the
+ignoring trailing newlines. Run on the development machine (needs a logged-in gh); the
 test machine only writes the record.
 
 Options:
@@ -131,7 +132,7 @@ _publish() {
     fi
     printf 'publish: posted=%s comment=%s item=%s run=%s head=%s\n' "${_posted}" "${_cid}" "${_item}" "${_run}" "${_head}"
     [[ "${_posted}" -eq 1 ]] \
-        || { guard_fail "comment ${_cid} on ${REPO}#${ISSUE} is not the record of run ${_run} (head ${_head}), byte for byte"; return 1; }
+        || { guard_fail "comment ${_cid} on ${REPO}#${ISSUE} is not the record of run ${_run} (head ${_head}), ignoring trailing newlines"; return 1; }
     # The read-back is itself a valid record of the same run and head.
     realbox_record_check "${_W}/read.md" || return 1
     [[ "$(realbox_record_field "${_W}/read.md" run)" == "${_run}" && "$(realbox_record_field "${_W}/read.md" head)" == "${_head}" ]] \
