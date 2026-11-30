@@ -864,18 +864,19 @@ EOF
         assert_success
         assert_line --regexp "^ +tier: ${_tier}$"
     done
-    run grep -E '^ +run: just |^ +worktool-verify:local -c ' "${_yml}"
+    run grep -E '^ +run: just ' "${_yml}"
     assert_success
     # A gate leg runs each of its tiers as `just test <tier>` (#841).
     run grep -E 'just test "\$\{tier\}"' "${_yml}"
     assert_success
-    run grep -E '^ +run: just |^ +worktool-verify:local -c |just test "\$\{tier\}"' "${_yml}"
+    run grep -E '^ +run: just |just test "\$\{tier\}"' "${_yml}"
     assert_success
     assert_line --regexp '^ +run: just test system-real$'
     # The unit tier runs as weighted shards of the same recipe (#831).
     assert_line --regexp '^ +run: just test unit --shard \$\{\{ matrix\.shard \}\}/\$\{\{ matrix\.shards \}\}$'
-    # Milestone acceptance drives just verify inside the real-tool container.
-    assert_line --regexp "^ +worktool-verify:local -c 'just verify all'$"
+    # Milestone acceptance runs just verify all in the real-tool container
+    # through the same entry a local run uses (#1097).
+    assert_line --regexp '^ +run: just test verify-all$'
     assert_line --regexp '^ +run: just test verify-env$'
     # Exactly those five invocations: no gate bypasses the grammar.
     assert_equal "${#lines[@]}" 5

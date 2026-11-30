@@ -20,8 +20,10 @@ worktool/
 │   ├── config_backup.sh 驗收設定檔備份與還原
 │   ├── distrobox_manager.sh 容器管理器解析
 │   ├── guard.sh         失敗封閉的狀態原語，區分不存在與無法判定，避免失敗被當作通過
+│   ├── head_sha.sh      驗收紀錄的 commit：取完整 head SHA 與確認工作樹乾淨，失敗封閉(#1096)
 │   ├── realbox_interrupt.sh 實機驗收中斷清理
 │   ├── verify_run.sh    驗收程序執行與訊號處理
+│   ├── git_common_dir.sh linked worktree 的 Git common dir 唯讀掛載參數(test.sh 與 verify-all.sh 共用,#1097)
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)
 ├── box/                 distrobox 盒子清單
 │   └── dev.ini          共用 dev 盒清單(distrobox-assemble 格式;M2 最小工具集)
@@ -32,6 +34,7 @@ worktool/
 │   │   ├── test.sh              測試執行器:host 端旗標 --lint/--unit/.../--system-real
 │   │   │                        (無旗標 = 全部依序跑);容器內以 --ci-* 跑真正的 gate
 │   │   ├── selfcheck.sh         一鍵自檢(使用者 clone 後執行;dry-run 契約 + 無效清單拒絕)
+│   │   ├── verify-all.sh        CI 與本機共用的 verify-all 容器入口(just test verify-all,#1097)
 │   │   └── system-real-entry.sh DinD runner 入口:起巢狀 dockerd、等就緒、跑 real-engine 組、清理
 │   ├── verify/          驗收指令與共用 helper(just verify ...)
 │   │   ├── justfile.verify 驗收命令轉發
@@ -352,6 +355,7 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（headless 無 gh 憑證啟動；`--` 後原樣轉發） |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
+| `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just verify all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
 | `just test build [args]` | `./script/test/test.sh --build [args]` |
 | `just test lint [args]` | `./script/test/test.sh --lint [args]` |
 | `just test script-layout [args]` | `./script/test/check-script-layout.sh [args]`（檢查腳本版面） |
@@ -539,7 +543,8 @@ exit 2 拒絕。設定 `WORKTOOL_TEST_REPORT_DIR`(checkout 內的相對路徑,�
 映像的 matrix)、unit tier 的分片 job(`test-unit I/N (<runner>)`)與其聯集 verdict
 `test-unit-verdict`,以及獨立的 `test-system-real` job(自建 DinD runner 映像、
 `docker run --rm --privileged`,上限 40 分鐘)。貼有 `milestone-gate` 標籤的 PR
-另跑 `verify-all` job(上限 180 分鐘),以 `just verify all` 執行非實機驗收,
+另跑 `verify-all` job(上限 180 分鐘),以 `just test verify-all` 在驗收容器內執行 `just verify all`
+(本機從一般 clone 或 linked worktree 都用同一入口,#1097),執行非實機驗收,
 不傳 `--allow-real-box`,第 5 節留給實機驗收。CI 的 2.1／2.3 等待並判讀同一次
 run、同一 PR head SHA 的必要 gate job；2.3 另檢查 integration 與 system-real 日誌。
 `test-system-real` 前置 job 以 `--privileged` 實跑；CI 模式的 `verify-all` 對 2.1／2.3 只判讀

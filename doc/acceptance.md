@@ -586,6 +586,8 @@ prereq-ok
 
 執行 `just verify all` 依序驗證 ui、gate、setup、diagram 與 evidence；任一群組失敗即停止並列出已通過和未執行的群組。全部通過回 0，失敗回 1，無法驗證或結果未定回 3。此指令不執行需使用實機的 realbox。裸 `just verify` 只列清單，不執行驗證。
 
+要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`，再執行 `just test verify-all`：它與 CI 使用同一個入口，在該映像內執行 `just verify all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
+
 ### 自動測試驗收
 
 - [ ] 2. 自動測試:七個階段全綠(含 300 ms 進盒延遲 gate)
@@ -1028,9 +1030,9 @@ prereq-ok
   - 5.2 套用（含 5.2.2）在任何套用副作用前先檢查 live 設定仍與備份一致，並驗證完整備份可還原；備份損壞或缺少可驗證的路徑 metadata 時拒絕套用並保留備份。檢查期間及其後不支援並發修改備份。
   - 快取隔離（#511）：5.1 的 assemble、首次初始化與 bench 都將 `XDG_CACHE_HOME` 指向本輪 scratch 的 `cache/`；5.2 由 realbox 執行的 assemble 指向本輪備份目錄的 `cache/`；5.3 decoy 的 create 指向本輪 scratch 的 `cache/`。5.2 的 setup、status 與還原時的 setup 不呼叫產品 enter.sh，不寫初始化 log。這些隔離呼叫及其子行程寫入的初始化 log 都落在本輪目錄，成功清理時隨 scratch／備份一起移除；清理失敗則沿用保留目錄供檢查與重試的規則。realbox 自己的這些呼叫不改動真實 `${XDG_CACHE_HOME:-~/.cache}/worktool`（預設 `~/.cache/worktool`）：原本不存在時仍不存在，既有內容與 mtime 不變，也不以備份後覆寫再還原代替隔離。
   - 盒名由交付的 `box/dev.ini` manifest 決定（目前為 `[dev]`），不支援自訂 manifest。省略 `--box` 時沿用該盒名；`--box <name>` 只能指定相同名稱。若不一致（例如 `--box work`），在任何副作用前以 exit 2 拒絕，stderr 的 `realbox.sh: ...` 訊息會說明 manifest 決定盒名；不呼叫 assemble、distrobox 或 gh。5.3 的 decoy 仍使用 manifest 的盒名。
-  - [ ] 5.1 進盒延遲 ≤ 300 ms(以 fish 為準);由 `script/verify/realbox.sh` 自己把三行數字發到 #22,再依留言 id 讀回來比對本輪識別碼與三行數字;中斷(Ctrl-C)與正常結束都會清掉自己建立的盒子,清不掉就失敗。中斷仍為失敗：SIGINT 回 130、SIGTERM 回 143、SIGHUP 回 129，不以清理成功當作驗收通過。assemble、首次初始化或 bench 中斷時，腳本先停止本輪子行程群組，再自行清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理失敗優先，以 exit 1 結束。
+  - [ ] 5.1 進盒延遲 ≤ 300 ms(以 fish 為準);由 `script/verify/realbox.sh` 自己把三行數字連同被驗 checkout 的完整 head SHA 發到 #22,再依留言 id 讀回來比對本輪識別碼、head SHA 與三行數字;中斷(Ctrl-C)與正常結束都會清掉自己建立的盒子,清不掉就失敗。中斷仍為失敗：SIGINT 回 130、SIGTERM 回 143、SIGHUP 回 129，不以清理成功當作驗收通過。assemble、首次初始化或 bench 中斷時，腳本先停止本輪子行程群組，再自行清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理失敗優先，以 exit 1 結束。
     - assemble 完成後先以 `just box enter --box dev -- true` 完成首次啟動與初始化（沿用本輪 data／cache／config 隔離，stdin 關閉以避免失敗等待互動確認），再呼叫 bench，讓既有 quiet-wait 等待主機安靜後才量測。stderr 依序印 `phase=first-start`、產品首次初始化進度、`phase=bench` 與 bench 診斷；初始化失敗回 1、清理且不執行 bench、不發留言。ADR 0003 的 2.00 門檻、連續 5 秒、warmup 檢查、300 ms 與 exit 3 語意不變。
-    - 預期看到資訊（實機正常路徑的 stdout 如下；assemble 的輸出略；數字是實測值，host baseline 的項目數依環境而異，`comment` 與 `run` 每次不同；最後一行是 `echo rc=$?`）。清理狀態行出現在 `posted=1` 之後、`cleanup-rc=0` 之前，依序回報盒 HOME／tmux 清理前後與 host 狀態清理前、保留未知項目數、清理後。
+    - 預期看到資訊（實機正常路徑的 stdout 如下；assemble 的輸出略；數字是實測值，host baseline 的項目數依環境而異，`comment` 與 `run` 每次不同，`head` 是本輪 checkout 的完整 40 字元 SHA；最後一行是 `echo rc=$?`）。清理狀態行出現在 `posted=1` 之後、`cleanup-rc=0` 之前，依序回報盒 HOME／tmux 清理前後與 host 狀態清理前、保留未知項目數、清理後。
       輸出類型：動態示例；路徑、識別碼與實測數值依本輪，明列的順序、狀態與結束碼為固定判準。
       ````text
       preexisting-dev=0
@@ -1039,7 +1041,7 @@ prereq-ok
       shell: min=143.8 median=176.9 max=215.5 ms
       inbox: min=14.9 median=17.5 max=25.4 ms
       rc=0
-      posted=1 comment=<id> run=<run>
+      posted=1 comment=<id> run=<run> head=<sha>
       box-state before-cleanup: home=1 tmux=1
       box-state after-cleanup: home=0 tmux=0
       host-state before-cleanup: new=0
@@ -1056,7 +1058,8 @@ prereq-ok
       [INFO] shell median 176.9 ms within --max-ms 300
       ````
       (三行數字本身也在判準內,不只是形狀:每個指標都要 `min <= median <= max`,而且 `shell` 的 median 要小於或等於這一輪真的傳給 `bench` 的 `--max-ms`(300;剛好等於門檻算通過,與 `bench` 及 #181 一致)。只比形狀的話,`min=500 median=400 max=1` 是三個合法的數字、卻不是任何東西的量測,而且 median 還超過它自己的門檻,照樣會過。
-      `posted=1` 的判準有三個,缺一不可:那則留言在 #22 上、帶本輪 `run` 識別碼、而且**逐字**含本輪量到的三行。舊留言再像也命不中(#176 item 3);上一版用 `?per_page=100` 不翻頁,#22 留言超過 100 則之後會無故變紅,改成依 id 直接取那一則就沒有這個問題。`cleanup-rc` 在盒子、獨立 HOME、host 狀態與 scratch 清理結果都確定後只印一次；任何一步失敗都印 `cleanup-rc=1` 並讓本項 exit 非 0。盒子仍在時需手動移除；HOME 或 host 狀態清理失敗時保留 scratch 與未知資料供檢查，scratch 刪除失敗時也回報 1，不能將盒子已移除讀成整體清理成功。所有權須以 assemble 前確認盒子不存在、執行後合法列表確認盒子存在為證據，才把該盒的 container ID 寫入 `created-box`。清理前必須以合法列表比對本輪記錄的 ID；ID 不同或取不到時拒絕刪盒、回非零並保留證據。ID 相符的盒子照常清理；空表仍代表盒子不存在。`assemble-started` 只記錄已確認不存在後的 assemble 嘗試，不授予所有權；正常成功另記 `assemble-success`，仍須再次查到盒子。中斷後 assemble 回非零時，先停止本輪子行程群組，再於本次 realbox 執行內以合法列表確認盒子存在並記下 ID（assemble 子 shell 被中斷時，由已停止子行程的父行程在還原與互動前完成最後一次確認，隨即取消補記權限），才取得清理所有權；因此 Ctrl-C 跑到一半仍可清掉本輪已確認 ID 的盒。若本次執行結束時仍未記下 ID，後續獨立執行 5.2.3 不得只憑名稱補取得所有權。失敗且確認盒子不存在時不取得所有權、不呼叫刪盒，並清除嘗試紀錄，避免日後還原誤認使用者新建的同名盒；列表失敗或無法解析時拒絕刪盒、回非零並保留證據；assemble 失敗且確認列表無法解析（列表狀態 2）時，必須保留 `assemble-started`、印 `cleanup-rc=1`，且不呼叫 `distrobox rm`。取得所有權後清理只看最後盒子是否確定不存在，`distrobox rm` 沒東西可刪不算失敗。)
+      `posted=1` 的判準有四個,缺一不可:那則留言在 #22 上、帶本輪 `run` 識別碼、第一行帶本輪 checkout 的 `head <sha>`、而且**逐字**含本輪量到的三行;留言缺 SHA 或 SHA 與本輪 checkout 不符時印 `posted=0` 並回 1(#1096)。舊留言再像也命不中(#176 item 3);上一版用 `?per_page=100` 不翻頁,#22 留言超過 100 則之後會無故變紅,改成依 id 直接取那一則就沒有這個問題。`cleanup-rc` 在盒子、獨立 HOME、host 狀態與 scratch 清理結果都確定後只印一次；任何一步失敗都印 `cleanup-rc=1` 並讓本項 exit 非 0。盒子仍在時需手動移除；HOME 或 host 狀態清理失敗時保留 scratch 與未知資料供檢查，scratch 刪除失敗時也回報 1，不能將盒子已移除讀成整體清理成功。所有權須以 assemble 前確認盒子不存在、執行後合法列表確認盒子存在為證據，才把該盒的 container ID 寫入 `created-box`。清理前必須以合法列表比對本輪記錄的 ID；ID 不同或取不到時拒絕刪盒、回非零並保留證據。ID 相符的盒子照常清理；空表仍代表盒子不存在。`assemble-started` 只記錄已確認不存在後的 assemble 嘗試，不授予所有權；正常成功另記 `assemble-success`，仍須再次查到盒子。中斷後 assemble 回非零時，先停止本輪子行程群組，再於本次 realbox 執行內以合法列表確認盒子存在並記下 ID（assemble 子 shell 被中斷時，由已停止子行程的父行程在還原與互動前完成最後一次確認，隨即取消補記權限），才取得清理所有權；因此 Ctrl-C 跑到一半仍可清掉本輪已確認 ID 的盒。若本次執行結束時仍未記下 ID，後續獨立執行 5.2.3 不得只憑名稱補取得所有權。失敗且確認盒子不存在時不取得所有權、不呼叫刪盒，並清除嘗試紀錄，避免日後還原誤認使用者新建的同名盒；列表失敗或無法解析時拒絕刪盒、回非零並保留證據；assemble 失敗且確認列表無法解析（列表狀態 2）時，必須保留 `assemble-started`、印 `cleanup-rc=1`，且不呼叫 `distrobox rm`。取得所有權後清理只看最後盒子是否確定不存在，`distrobox rm` 沒東西可刪不算失敗。)
+    - head SHA（#1096）：5.1 在工具檢查之後、建立 scratch 與盒子之前，以 `git rev-parse --verify HEAD` 取得 realbox 所在 checkout 的完整 40 字元 SHA（`lib/head_sha.sh`）。留言第一行格式為 `[<標記> ]M3 5.1 real-machine bench (<uname -sm>, run m3-51-<UTC 時間戳>-<pid>, head <40 字元 SHA>)`，例如 `M3 5.1 real-machine bench (Linux x86_64, run m3-51-20261201T080000Z-4242, head 0123456789abcdef0123456789abcdef01234567)`。PATH 上沒有 `git` 時印 `[UNAVAILABLE] realbox.sh: git not found on PATH` 並回 3；不是 git 目錄、`git rev-parse` 失敗或輸出不是完整 SHA 時印 `[FAIL] cannot resolve the head commit ...` 並回 1，不退回空字串、不發留言。工作樹有未提交變更（tracked 變更或未被 ignore 的未追蹤檔）時一律拒絕，印 `[FAIL] the checkout ... does not match head <sha>; commit or stash, then re-run` 並回 1；`git status` 失敗也同樣拒絕，不當成乾淨。拒絕時不建立 scratch、不建盒、不發留言。
     - assemble 的暫存檔以本輪 scratch 下的 `assemble-tmp` 為 TMPDIR。distrobox 1.8.2.5 的 `distrobox-assemble` 在解析前以 `expanded_file=$(mktemp -u)` 建立展開的 manifest，卻未將它列入 EXIT trap；realbox 因此將建立步驟的暫存目錄納入本輪所有權，成功、失敗與 INT／TERM／HUP 後均隨 scratch 清除，不刪外層 TMPDIR 的其他檔案。5.4 每格也核對本輪 scratch 已不存在。
     - 主機忙碌時，bench 依 ADR 0003 回 3，代表未判定。本項仍清理本輪建立的盒子，不發 #22 留言；清理成功時不印 `[FAIL]`，整項 exit 3。預期輸出包含以下各行（清理的狀態行照常穿插，最後一行為 `echo rc=$?`）：
       輸出類型：動態示例；壓力與等待時間依本輪，未判定、結束碼與清理條件固定。
@@ -1073,6 +1076,7 @@ prereq-ok
       ```
   - [ ] 5.2 開終端即在盒內 fish，主觀無明顯延遲；一次呼叫依序備份、建盒、首次初始化、套用、確認新視窗、還原。套用期間收到 SIGINT／SIGTERM／SIGHUP 時先停止本輪子行程群組，再自行還原、清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理成功時回 130／143／129，還原或清理失敗時回 1、保留備份，單獨跑 5.2.3 重試還原。
     - 完整的 `just verify realbox --allow-real-box 5.2` 在建盒、備份與 setup 套用前先檢查桌面（#529）：以 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=LockedHint --value` 查詢呼叫者的 session，查詢有 timeout。成功回 `yes` 時，stderr 印 `[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed, unlock and re-run`，exit 3；不建盒、不建立備份、不改設定。成功回 `no` 時維持原流程；有呼叫者 session 時，loginctl 缺少、查詢失敗（即使 stdout 是 `yes`）、空值或非 yes/no 時，stderr 印 `[WARN] item 5.2: cannot determine session lock state; proceeding` 並繼續，但仍須通過 display 檢查。此方法只偵測 logind 的 LockedHint；未向 logind 回報的鎖定方式無法偵測，也無法保證檢查後桌面不再鎖定。
+    - session active 檢查（#1112）：鎖定檢查之後，另以有 timeout 的 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=Active --property=State` 查詢；回報 `Active` 不是 `yes` 或 `State` 不是 `active`（例如被 GDM greeter 切走、`Active=no State=online`，但 `LockedHint=no`）時，stderr 印 `[INCONCLUSIVE] item 5.2: graphical session <id> is not active (Active=... State=...); switch back to it and re-run`，exit 3，不建盒、不備份、不改設定；5.2.2 與 5.2.3 在開窗前同樣檢查（5.2.3 的磁碟還原仍先完成）。鎖定優先：已鎖定時仍印既有鎖定訊息。查詢失敗或無 Active／State 值時不阻擋（沿用既有警告後繼續的行為）。沒有呼叫者 session 的分支本來就要求 `Active=yes`。5.3 不使用此桌面 preflight，行為不變。
     - 沒有 `XDG_SESSION_ID` 且 `self` 查不到 yes/no 時（#545），改以有 timeout 的 `loginctl list-sessions --no-legend --no-pager` 列出 session，只查 `id -u` 對應使用者的 session，再以 `show-session` 取得 `User`、`Type`、`Active`、`LockedHint`。所有查詢成功且至少一個 session 的 User 是目前 uid、Type 是 wayland／x11、Active=yes、LockedHint=no，才繼續；其他使用者的 session 不算。列表或任一同使用者 session 查詢失敗（即使有看似有效的 stdout）、找不到合格 session、鎖定或未知狀態都印 `[INCONCLUSIVE] item 5.2: cannot confirm an unlocked graphical session for this user; unlock the desktop and re-run`，exit 3，不建盒、不備份、不改設定。有一個合格 session 即可，不判斷使用者實際看的是哪個；LockedHint 仍依桌面回報，沒有回報鎖定時無法偵測。
     - 首次初始化（#691）：assemble 成功後、setup 與 apply 開窗前，以 `just box enter --box dev -- true </dev/null` 完成首次啟動；`XDG_DATA_HOME` 與 `XDG_CACHE_HOME` 分別沿用本輪備份目錄的 `data`／`cache`，不覆寫使用者的 distrobox config。stderr 先印 `phase=first-start`，再由真實 enter.sh 印首次啟動通知、log 路徑、進度與完成訊息。enter 預設初始化期限 900 秒（可由 WORKTOOL_INIT_TIMEOUT 調整），外層 verify_run 另有 1800 秒整體上限，因此不依賴 distrobox-enter 無期限的初始化迴圈。失敗一律 rc=1；完整 5.2 與獨立 5.2.2 都先還原設定，再清理盒子與本輪 HOME，此時尚未開窗。成功後才開始原本的 10 秒新 shell 搜尋；期限仍有穩定非 fish shell 回 1，沒有候選或候選已消失回 3。
     - assemble 暫存目錄（#562）：5.2 以 `TMPDIR=<本輪 5.2 備份目錄>/assemble-tmp` 執行 assemble，展開後的 manifest 留在該目錄；成功清理時隨備份目錄一起移除，清理失敗時隨備份目錄保留，供 5.2.3 重試。
@@ -1237,13 +1241,17 @@ prereq-ok
       interrupt bench TERM: rc=143 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS
       interrupt bench HUP: signal-phase=bench signal-after-ms=<ms>
       interrupt bench HUP: rc=129 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 posted=0 PASS
+      interrupt-matrix-record: posted=1 comment=<id> run=m3-54-<UTC 時間>-<pid> head=<40 字元 SHA>
       interrupt-matrix: PASS (6/6)
       ```
+    - 矩陣紀錄（#1095）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都以 `gh issue comment` 發一則機器產生的紀錄留言到 `--repo`／`--issue`（預設 #22），與 5.1 共用同一個發出後依留言 id 讀回的 helper。留言第一行為 `M3 5.4 interrupt matrix (<uname -sm>, run <run id>, head <SHA>)`，指定 `--comment-tag` 時前綴該 tag；其後的 text 區塊依序為 `run=<run id>`、`head=<SHA>`，以及本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`tmux`、`host-new`、`posted` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），內容與 stdout 逐字相同。run id 格式為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`。
+      讀回的留言必須位於指定 issue，且 body 與發出的內容逐位元組相同，才印 `interrupt-matrix-record: posted=1 comment=<id> run=<run id> head=<SHA>`；不符時印 `posted=0`。發出失敗、讀回失敗或內容不符一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄讀回驗證通過後才印。FAIL 的矩陣同樣發紀錄，紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不發紀錄。
+      各格的「#22 留言集合不變」檢查只比對該格送訊號前後內層 5.1 的留言，外層紀錄在全部格結束後才發出，不在任何一格的比對窗口內，檢查語意不變。成功收尾仍刪除證據目錄，逐格原始結果改由這則留言保存。
     - 驗收方式：
       ```bash
       just verify realbox --allow-real-box 5.4; echo rc=$?
       ```
-      預期 `rc=0`。無參數的 realbox 現在依序執行 5.1–5.4；5.4 本身不發留言。
+      預期 `rc=0`，且 `interrupt-matrix-record:` 行為 `posted=1`，該 comment id 的留言即本輪 5.4 的外部紀錄。無參數的 realbox 現在依序執行 5.1–5.4。
 
   realbox 監督的命令收到中斷後，若停止行程群組失敗，或停止函式回報成功但群組仍有存活成員，會回報 `configuration restore refused`、exit 1，並嘗試以 KILL 清除存活成員；即使補救成功，也不會進入會改動設定的還原或清理。保留本輪備份、scratch 與診斷中的 `wt-verify-guard.*` 目錄，供人工確認行程已停止後再復原。停止成功時，原有訊號退出碼、容器清理與還原流程維持不變。驗證：`test/unit/verify_realbox_spec.bats` 的 `5.2: failed group stop after real TERM refuses config restore and kills survivors`，`5.2: surviving group after successful stop report refuses config restore`，以及既有 realbox／verify_run 中斷案例。
 

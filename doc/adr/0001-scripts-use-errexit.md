@@ -26,6 +26,7 @@
   - 單獨一行的 `(( x++ ))` 在結果為 0 時回 1；`read -r ... <<<` 讀到 EOF 回 1。
   - EXIT trap 裡的函式若以非零結束，會在 `-e` 下把整支腳本的退出碼換成它自己的（`selfcheck.sh` 的 `_cleanup` 因此改寫成 `if`）。
   - 用 `| head` 提早關閉的管線在 `pipefail` 下可能以 SIGPIPE 失敗；`test.sh` 讀 TAP plan 改成單一 `awk`。
+  - `| grep -q` 這類提早結束的讀端同理：讀端要讀完輸入（去掉 `-q` 改把輸出導向 `/dev/null`，或改用 here-string），否則存在的項目會被誤判為不存在（#409）。
 - source 可執行腳本的測試替身（`test/unit/fixture/entry_driver.sh`）會一併繼承 `-e`，因此也改成 `set -euo pipefail` 並明確處理它自己的預期非零（被 SIGKILL 的子行程、要交給 `_cleanup` 的待決退出碼）。
 - 範圍是 `script/` 下的可執行腳本。`test/` 底下獨立執行的測試替身（`fake_container_manager.sh`、`ghostty_single_instance.sh`）不在本決策內；PR #157 分支上的 `script/verify/*.sh` 在 M3 恢復後另行套用；`.agents/` 的 hook 與腳本（#189）待其 PR 合併後再套用。
 

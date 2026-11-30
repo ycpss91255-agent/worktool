@@ -319,11 +319,14 @@ _run_in_container() {
         fi
         _layout_env=(-e "WORKTOOL_LAYOUT_PATHS=/source/.agents/state/${_layout_paths##*/}")
     elif [[ -f "${REPO_ROOT}/.git" ]]; then
-        local _git_common_dir
-        _git_common_dir="$(git -c "safe.directory=${REPO_ROOT}" -C "${REPO_ROOT}" \
-            rev-parse --path-format=absolute --git-common-dir)" \
+        # Linked worktree: the mount is shared with verify-all.sh (#1097).
+        # shellcheck source-path=SCRIPTDIR/../../lib
+        # shellcheck source=git_common_dir.sh
+        source "${REPO_ROOT}/lib/git_common_dir.sh"
+        local _git_spec
+        _git_spec="$(git_common_dir_mount "${REPO_ROOT}")" \
             || _die "cannot resolve Git common directory"
-        _git_mount=(-v "${_git_common_dir}:${_git_common_dir}:ro")
+        _git_mount=(-v "${_git_spec}")
     fi
     docker run --rm "${TEST_RUN_LABEL[@]}" -e WORKTOOL_TEST_JOBS -e WORKTOOL_STRESS -e WORKTOOL_TEST_REPORT_DIR -e WORKTOOL_SHARD_WEIGHTS -e WORKTOOL_FULL_CHECK "${_layout_env[@]}" \
         -v "${REPO_ROOT}:/source" "${_git_mount[@]}" \
@@ -968,6 +971,7 @@ lib/log.sh|test/unit/verify_run_signal_spec.bats
 lib/log.sh|test/unit/verify_evidence_spec.bats
 lib/log.sh|test/unit/verify_ui_spec.bats
 lib/guard.sh|test/unit/guard_spec.bats
+lib/head_sha.sh|test/unit/head_sha_spec.bats
 lib/guard.sh|test/unit/verify_gate_spec.bats
 lib/guard.sh|test/unit/verify_diagram_spec.bats
 lib/guard.sh|test/unit/verify_ui_spec.bats
@@ -1067,6 +1071,7 @@ script/verify/config_backup_paths.sh|test/unit/realbox_52_doc_spec.bats
 lib/verify_run.sh|test/unit/realbox_52_doc_spec.bats
 lib/distrobox_manager.sh|test/unit/realbox_52_doc_spec.bats
 lib/realbox_interrupt.sh|test/unit/realbox_52_doc_spec.bats
+lib/head_sha.sh|test/unit/realbox_52_doc_spec.bats
 script/verify/realbox.sh|test/unit/realbox_52_doc_spec.bats
 test/helper/realbox_window.bash|test/unit/realbox_52_doc_spec.bats
 test/unit/fixture/realbox_shim.sh|test/unit/realbox_52_doc_spec.bats
@@ -1086,7 +1091,9 @@ lib/verify_run.sh|test/unit/verify_realbox_matrix_spec.bats
 lib/distrobox_manager.sh|test/unit/verify_realbox_spec.bats
 lib/distrobox_manager.sh|test/unit/verify_realbox_matrix_spec.bats
 lib/realbox_interrupt.sh|test/unit/verify_realbox_spec.bats
+lib/head_sha.sh|test/unit/verify_realbox_spec.bats
 lib/realbox_interrupt.sh|test/unit/verify_realbox_matrix_spec.bats
+lib/head_sha.sh|test/unit/verify_realbox_matrix_spec.bats
 lib/log.sh|test/unit/acceptance_51_doc_spec.bats
 lib/enter.sh|test/unit/acceptance_51_doc_spec.bats
 lib/config.sh|test/unit/acceptance_51_doc_spec.bats
@@ -1095,6 +1102,7 @@ lib/verify_run.sh|test/unit/acceptance_51_doc_spec.bats
 lib/manifest.sh|test/unit/acceptance_51_doc_spec.bats
 lib/distrobox_manager.sh|test/unit/acceptance_51_doc_spec.bats
 lib/realbox_interrupt.sh|test/unit/acceptance_51_doc_spec.bats
+lib/head_sha.sh|test/unit/acceptance_51_doc_spec.bats
 lib/config_backup.sh|test/unit/acceptance_51_doc_spec.bats
 script/verify/config_backup_paths.sh|test/unit/acceptance_51_doc_spec.bats
 script/verify/realbox.sh|test/unit/verify_realbox_spec.bats

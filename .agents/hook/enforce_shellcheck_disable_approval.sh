@@ -82,18 +82,21 @@ new_shellcheck_disables() {
 }
 
 # is_disable_approved <SC_code> <user_msg> - see header. PCRE for `\b` and
-# a cross-line match; an ERE on the flattened message as the fallback.
+# a cross-line match; an ERE on the flattened message as the fallback. The
+# message goes in as a here-string, not a pipe: `grep -q` exits at the first
+# match, which would SIGPIPE a still-writing printf and, under pipefail,
+# turn an approval into a deny for a long message (#409).
 is_disable_approved() {
     local _code="${1:-}" _msg="${2:-}" _flat
     [[ -n "${_code}" && -n "${_msg}" ]] || return 1
     _msg="$(printf '%s' "${_msg}" | tr '[:upper:]' '[:lower:]')"
     _code="$(printf '%s' "${_code}" | tr '[:upper:]' '[:lower:]')"
-    if printf '%s' "${_msg}" | grep -qP "\\bapprove\\b(?s).*\\b${_code}\\b" 2>/dev/null; then
+    if grep -qP "\\bapprove\\b(?s).*\\b${_code}\\b" 2>/dev/null <<<"${_msg}"; then
         return 0
     fi
     _flat="$(printf '%s' "${_msg}" | tr '\n' ' ')"
-    printf '%s' "${_flat}" \
-        | grep -qE "(^|[^[:alnum:]_])approve([^[:alnum:]_]|\$).*(^|[^[:alnum:]_])${_code}([^[:alnum:]_]|\$)"
+    grep -qE "(^|[^[:alnum:]_])approve([^[:alnum:]_]|\$).*(^|[^[:alnum:]_])${_code}([^[:alnum:]_]|\$)" \
+        <<<"${_flat}"
 }
 
 # _extract_edits <payload> - one `<file_path>\t<base64 new content>` line per
