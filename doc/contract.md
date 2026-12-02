@@ -62,6 +62,7 @@
   - 驗證：`test/unit/justfile_spec.bats`（ci.yml 的每個 gate 都以 `just test <tier>` 執行）；本文件的「驗證：」行由 `test/unit/contract_spec.bats` 檢查存在且引用的測試檔存在。「每條承諾都從 `just` 驗」：待驗（見上方各條的「待驗」）；`test/acceptance/m2_selfcheck_spec.bats` 直接執行 `script/test/selfcheck.sh`、不經 `just`，所以不算這條的檢查。
 - **host 依賴最小。** 除了驅動與 GUI app，host 只需要 `docker` 與 `just`；其餘一切在盒內（不變量 8）。
   - 驗證：人類驗收見 `doc/acceptance.md` M2「通用指令」前提（只檢查 `just` 與 `docker`）。自動檢查：待驗。
+  - agent 例外情形：`just agent codex` 把 codex 放進 docker 容器（`dockerfile/Dockerfile.agent`，內含 jq 等 hooks 工具），host 只需 `docker`、`git` 與 `just`（#1163）。驗證：`test/unit/script/agent_codex_spec.bats`。
 - **正確性不綁單一平台。** 同一版 repo 在每個支援平台（amd64、arm64；Ubuntu 26.04，之後追加 24.04）得到等價結果（不變量 9）。
   - 驗證：`test/unit/ci_yml_spec.bats`（CI 每個 gate 都同時跑 amd64 與 arm64 兩種 runner，`ci-passed` 要求兩者都綠）。24.04：待驗（#148）。
 
