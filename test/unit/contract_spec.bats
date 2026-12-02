@@ -258,3 +258,14 @@ _latency_index_is_settled() {
     assert_output --partial 'test/unit/verify_all_spec.bats'
     assert_output --partial 'test/unit/verify_gate_spec.bats'
 }
+
+@test "the contract documents the codex container defaults (#1176)" {
+    run grep -F -e '--no-daemon' -e 'danger-full-access' -e 'on-request' "${CONTRACT}"
+    assert_success
+    run grep -c -F -e '--no-daemon' "${CONTRACT}"
+    assert_output --regexp '^[1-9]'
+    run grep -c -F -e 'danger-full-access' "${CONTRACT}"
+    assert_output --regexp '^[1-9]'
+    run grep -c -F -e 'on-request' "${CONTRACT}"
+    assert_output --regexp '^[1-9]'
+}
