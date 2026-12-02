@@ -9,8 +9,8 @@
 # and is executable; since issue #179, whether distrobox.conf holds the
 # isolation block. That block keeps a host herdr pane's socket path and
 # context out of the box (#1131, following the mechanism from PR #232).
-# Read-only: it never writes. Since issue #179 there is no tmux line:
-# worktool does not manage tmux, and never looks at ~/.tmux.conf.
+# Read-only: it never writes. Multiplexer preferences and the host's
+# ~/.config/herdr are outside the auto-enter report.
 # The user-config link states and the recorded box HOME follow the entry
 # report (issues #199 and #198).
 #
