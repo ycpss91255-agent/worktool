@@ -316,3 +316,24 @@ STUB
     run grep -A1 -Fx -- '-w' "${LOG}"
     assert_output "-w"$'\n'"${REPO_ROOT}/script"
 }
+
+@test "a repo owned by another uid still resolves the git dir without a global git config" {
+    [[ "$(id -u)" -eq 0 ]] || skip "needs root to create a foreign-owned repo"
+    _fake_repo
+    git init -q "${FAKE}"
+    chown -R 12345:12345 "${FAKE}"
+    run env -u HOME GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null CODEX_HOME="${BATS_TEST_TMPDIR}/ch" \
+        PATH="${BIN}:${PATH}" bash "${FAKE}/script/agent/codex.sh" -- exec hello
+    assert_success
+    refute_output --partial 'dubious ownership'
+}
+
+@test "an early failure after the scratch dir exists neither trips nounset nor leaves the dir behind" {
+    _fake_repo
+    printf 'gitdir: /nonexistent/nowhere\n' >"${FAKE}/.git"
+    _run_fake
+    assert_failure 1
+    refute_output --partial 'unbound variable'
+    run find "${FAKE}/.agents/state" -maxdepth 1 -name 'codex-no-gh.*'
+    assert_output ''
+}
