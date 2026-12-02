@@ -33,3 +33,10 @@ _adr_0006_section() {
     assert_output --partial "--tmux host"
     assert_output --partial "#179"
 }
+
+@test "#1125: ADR 0006 mechanism section cites ADR 0026 for the box multiplexer isolation" {
+    run _adr_0006_section 目前由哪些機制或測試守住
+    assert_success
+    assert_output --partial "0026-box-multiplexer-herdr.md"
+    refute_output --partial "ADR 0002 決策 4，尚未實作"
+}
