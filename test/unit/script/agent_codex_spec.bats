@@ -5,6 +5,13 @@ load "${BATS_TEST_DIRNAME}/../../helper/common"
 
 DOCKERFILE="${REPO_ROOT}/dockerfile/Dockerfile.agent"
 
+# A real unix socket file (codex.sh checks -S): node binds it, then is killed
+# so the socket inode stays behind without a listener.
+_mk_sock() {
+    bash -c 'node -e "require(\"net\").createServer().listen(process.argv[1], () => process.kill(process.pid, \"SIGKILL\"))" "$1"' _ "$1" 2>/dev/null || true
+    [ -S "$1" ]
+}
+
 setup() {
     BIN="${BATS_TEST_TMPDIR}/bin"
     LOG="${BATS_TEST_TMPDIR}/docker.log"
@@ -27,8 +34,8 @@ STUB
     chmod +x "${BIN}/gh"
     export GH_LOG="${BATS_TEST_TMPDIR}/gh.log"
     export DOCKER_LOG="${LOG}"
-    # a rootful engine stats the socket, so default to an existing file
-    : >"${BATS_TEST_TMPDIR}/default.sock"
+    # the launcher requires the docker socket to exist and be a socket (#1170)
+    _mk_sock "${BATS_TEST_TMPDIR}/default.sock"
     export DOCKER_HOST="unix://${BATS_TEST_TMPDIR}/default.sock"
 }
 
@@ -236,7 +243,7 @@ _run_fake() {
 
 @test "a rootful engine adds the docker socket group so the container can use the socket" {
     local _sock="${BATS_TEST_TMPDIR}/docker.sock"
-    : >"${_sock}"
+    _mk_sock "${_sock}"
     _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${_sock}"
     assert_success
     run grep -A1 -Fx -- '--group-add' "${LOG}"
@@ -246,7 +253,7 @@ _run_fake() {
 
 @test "a rootless engine does not add a socket group" {
     local _sock="${BATS_TEST_TMPDIR}/docker.sock"
-    : >"${_sock}"
+    _mk_sock "${_sock}"
     _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${_sock}" \
         DOCKER_INFO_OUT='[name=seccomp,profile=builtin name=rootless]'
     assert_success
@@ -259,6 +266,65 @@ _run_fake() {
     assert_failure 1
     assert_output --partial 'docker socket'
     run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "a rootless engine with a missing socket stops with exit 1 and creates nothing at that path" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${BATS_TEST_TMPDIR}/absent.sock" \
+        DOCKER_INFO_OUT='[name=seccomp,profile=builtin name=rootless]'
+    assert_failure 1
+    assert_output --partial 'docker socket'
+    [ ! -e "${BATS_TEST_TMPDIR}/absent.sock" ]
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "a docker socket path that is a regular file or a directory stops with exit 1 before docker run" {
+    : >"${BATS_TEST_TMPDIR}/plain.sock"
+    mkdir "${BATS_TEST_TMPDIR}/dir.sock"
+    local _p
+    for _p in plain.sock dir.sock; do
+        : >"${LOG}"
+        _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${BATS_TEST_TMPDIR}/${_p}" \
+            DOCKER_INFO_OUT='[name=rootless]'
+        assert_failure 1
+        assert_output --partial 'not a socket'
+        run grep -Fx 'CALL run' "${LOG}"
+        assert_failure
+    done
+}
+
+@test "a failing docker info stops with exit 1 and a clear message before docker run" {
+    cat >"${BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "CALL $1" >>"${DOCKER_LOG}"
+[[ "$1" == info ]] && { echo 'daemon down' >&2; exit 1; }
+exit 0
+STUB
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_failure 1
+    assert_output --partial 'docker info failed'
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "rootless detection survives a long docker info output (no SIGPIPE misread as rootful)" {
+    cat >"${BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "CALL $1" >>"${DOCKER_LOG}"
+printf '%s\n' "$@" >>"${DOCKER_LOG}"
+if [[ "$1" == info ]]; then
+    printf '%s\n' '[name=seccomp name=rootless]'
+    head -c 2000000 /dev/zero | tr '\0' 'x'
+    printf '\n'
+fi
+exit 0
+STUB
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx '0:0' "${LOG}"
+    assert_success
+    run grep -Fx -- '--group-add' "${LOG}"
     assert_failure
 }
 
