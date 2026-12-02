@@ -628,3 +628,14 @@ _has_nonzero_init_progress() {
         fi
     done < <(ps -eo pid=,comm=)
 }
+
+@test "#1131: the managed distrobox.conf removes the host herdr socket from the target box" {
+    local _conf="${BATS_TEST_TMPDIR}/distrobox.conf"
+    bash -c 'source "$1"; enter_distrobox_conf_body dev' _ "${REPO_ROOT}/lib/enter.sh" >"${_conf}"
+    run env HERDR_SOCKET_PATH=/host/herdr.sock sh -uc 'file="$1"; shift; . "${file}"; printenv HERDR_SOCKET_PATH' sh "${_conf}" dev
+    assert_failure 1
+    assert_output ""
+    run env HERDR_SOCKET_PATH=/host/herdr.sock sh -uc 'file="$1"; shift; . "${file}"; printenv HERDR_SOCKET_PATH' sh "${_conf}" other
+    assert_success
+    assert_output "/host/herdr.sock"
+}
