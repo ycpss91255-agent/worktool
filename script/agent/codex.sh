@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Launch Codex without the caller's GitHub authentication (issue #242).
+# Launch Codex inside a docker container without the caller's GitHub
+# authentication (issues #242, #1163). The host needs only docker, git and
+# just: the container (dockerfile/Dockerfile.agent) carries bash, jq, git,
+# just, the docker CLI and a pinned Codex.
 set -euo pipefail
 
 main() {
-    local _help=0 _root _scratch _rc=0
-    local -a _args=()
+    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common
+    local -a _args=() _mounts=() _tty=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h|--help) _help=1; shift ;;
@@ -14,17 +17,42 @@ main() {
     done
     if [[ "${_help}" -eq 1 ]]; then
         printf 'Usage: just agent codex [--help] -- <codex arguments...>\n'
-        printf 'Launch Codex without GitHub tokens or the caller gh config.\n'
+        printf 'Run Codex in a docker container (dockerfile/Dockerfile.agent) without\n'
+        printf 'GitHub tokens or the caller gh config. The worktree is mounted at the\n'
+        printf 'same path, the caller uid:gid is used, the host docker socket and\n'
+        printf 'CODEX_HOME are mounted. The host needs only docker, git and just.\n'
         return 0
     fi
+    command -v docker >/dev/null 2>&1 \
+        || { printf 'codex.sh: docker not found on host - required (codex runs in a container)\n' >&2; return 1; }
     _root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+    _image="${WORKTOOL_AGENT_IMAGE:-worktool-agent:local}"
+    _codex_home="${CODEX_HOME:-${HOME}/.codex}"
+    mkdir -p "${_codex_home}"
+    _docker_host="${DOCKER_HOST:-unix:///var/run/docker.sock}"
+    case "${_docker_host}" in
+        unix://*) _sock="${_docker_host#unix://}" ;;
+        *) printf 'codex.sh: DOCKER_HOST must be a unix:// socket, got %s\n' "${_docker_host}" >&2; return 1 ;;
+    esac
+    docker build -q -t "${_image}" -f "${_root}/dockerfile/Dockerfile.agent" "${_root}" >/dev/null \
+        || { printf 'codex.sh: docker build of the agent image failed\n' >&2; return 1; }
     mkdir -p "${_root}/.agents/state"
     _scratch="$(mktemp -d "${_root}/.agents/state/codex-no-gh.XXXXXX")"
     trap 'rm -rf -- "${_scratch}"' EXIT
-    env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
-        CODEX_HOME="${CODEX_HOME:-${HOME}/.codex}" HOME="${_scratch}" \
-        GH_CONFIG_DIR="${_scratch}/gh" XDG_CONFIG_HOME="${_scratch}/config" \
-        codex "${_args[@]}" || _rc=$?
+    _mounts=(-v "${_root}:${_root}" -v "${_codex_home}:${_codex_home}" -v "${_sock}:${_sock}")
+    # A linked worktree keeps its git data in the main clone: mount it at the
+    # same path too so git inside the container resolves the same repository.
+    _common="$(git -C "${_root}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    if [[ -n "${_common}" && -d "${_common}" && "${_common}" != "${_root}"/* ]]; then
+        _mounts+=(-v "${_common}:${_common}")
+    fi
+    [[ -t 0 && -t 1 ]] && _tty=(-t)
+    docker run --rm -i "${_tty[@]}" \
+        --user "$(id -u):$(id -g)" \
+        "${_mounts[@]}" -w "${PWD}" \
+        -e "HOME=${_scratch}" -e "CODEX_HOME=${_codex_home}" -e "DOCKER_HOST=unix://${_sock}" \
+        -e "GH_CONFIG_DIR=${_scratch}/gh" -e "XDG_CONFIG_HOME=${_scratch}/config" \
+        "${_image}" codex "${_args[@]}" || _rc=$?
     rm -rf -- "${_scratch}"
     trap - EXIT
     return "${_rc}"

@@ -1,0 +1,31 @@
+# Dockerfile.agent - container that runs Codex for `just agent codex` (#1163)
+#
+# The host only needs docker, git and just (ADR 0011); everything Codex and
+# the repo hooks need lives here: bash, git and jq (the hooks parse their
+# payload with jq and fail closed without it, #1103), just and the docker CLI
+# (so `just test` inside the container reaches the HOST docker daemon through
+# the mounted socket: docker-outside-of-docker, never docker-in-docker), and
+# a pinned Codex CLI.
+#
+# script/agent/codex.sh builds it and runs it with the worktree mounted at the
+# same path, the caller's uid:gid, the docker socket and CODEX_HOME.
+#
+# Usage:
+#   docker build -t worktool-agent:local -f dockerfile/Dockerfile.agent .
+
+# Single source of truth for the Codex CLI release; never `latest`.
+ARG CODEX_VERSION=0.173.0
+
+FROM node:22-alpine
+
+ARG CODEX_VERSION
+
+# hadolint ignore=DL3018
+RUN apk add --no-cache bash git jq just docker-cli coreutils && \
+    npm install -g "@openai/codex@${CODEX_VERSION}" && \
+    npm cache clean --force && \
+    codex --version >/dev/null && \
+    jq --version >/dev/null && just --version >/dev/null
+
+ENV CODEX_VERSION=${CODEX_VERSION}
+ENTRYPOINT []
