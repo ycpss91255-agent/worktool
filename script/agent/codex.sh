@@ -6,7 +6,7 @@
 set -euo pipefail
 
 main() {
-    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common _user _gid
+    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common _user _gid _workdir
     local -a _args=() _mounts=() _tty=() _group=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -64,9 +64,14 @@ main() {
         fi
         _group=(--group-add "${_gid}")
     fi
+    # -w must be a mounted path: the caller PWD only when it is under the root.
+    _workdir="${_root}"
+    if [[ "${PWD}" == "${_root}" || "${PWD}" == "${_root}"/* ]]; then
+        _workdir="${PWD}"
+    fi
     docker run --rm -i "${_tty[@]}" \
         --user "${_user}" "${_group[@]}" \
-        "${_mounts[@]}" -w "${PWD}" \
+        "${_mounts[@]}" -w "${_workdir}" \
         -e "HOME=${_scratch}" -e "CODEX_HOME=${_codex_home}" -e "DOCKER_HOST=unix://${_sock}" \
         -e "GH_CONFIG_DIR=${_scratch}/gh" -e "XDG_CONFIG_HOME=${_scratch}/config" \
         "${_image}" codex "${_args[@]}" || _rc=$?
