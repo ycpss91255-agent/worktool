@@ -302,13 +302,11 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
 # M3 (issue #160): fish is the shell #5 wants behind the terminal, and tmux
 # is what the user starts inside the box (issue #179: the terminal itself
 # starts no tmux). Their versions go into the TAP stream as evidence.
-@test "real engine: distrobox enter dev -- tmux -V prints a tmux version (auto-enter prerequisite)" {
+@test "real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)" {
     cd "${REPO_ROOT}"
-    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- tmux -V </dev/null
-    [[ "${status}" -eq 0 ]] || _diag
-    assert_success
-    assert_line --regexp '^tmux [0-9]+\.[0-9]+'
-    diagnostic_lines tmux "${lines[@]}"
+    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- sh -c 'command -v tmux' </dev/null
+    assert_failure
+    assert_output ""
 }
 
 @test "real engine: distrobox enter dev -- fish --version prints a fish version (auto-enter prerequisite)" {
