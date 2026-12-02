@@ -239,7 +239,7 @@ _sorted_set() {
 
 # Print the pull_request trigger types, one per line, sorted.
 _pull_request_types() {
-    sed -nE '/^  pull_request:$/,/^permissions:$/ s/^    types: \[(.*)\]$/\1/p' "${CI_YML}" \
+    sed -nE '/^  pull_request:$/,/^  merge_group:$/ s/^    types: \[(.*)\]$/\1/p' "${CI_YML}" \
         | tr ',' '\n' \
         | sed -E 's/^ +//; s/ +$//' \
         | sort
