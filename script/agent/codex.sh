@@ -38,11 +38,11 @@ main() {
         || { printf 'codex.sh: docker build of the agent image failed\n' >&2; return 1; }
     mkdir -p "${_root}/.agents/state"
     _scratch="$(mktemp -d "${_root}/.agents/state/codex-no-gh.XXXXXX")"
-    trap 'rm -rf -- "${_scratch}"' EXIT
+    trap "rm -rf -- ${_scratch@Q}" EXIT
     _mounts=(-v "${_root}:${_root}" -v "${_codex_home}:${_codex_home}" -v "${_sock}:${_sock}")
     # A linked worktree keeps its git data in the main clone: mount it at the
     # same path too so git inside the container resolves the same repository.
-    if ! _common="$(git -C "${_root}" rev-parse --path-format=absolute --git-common-dir)"; then
+    if ! _common="$(git -c "safe.directory=${_root}" -C "${_root}" rev-parse --path-format=absolute --git-common-dir)"; then
         printf 'codex.sh: cannot resolve the git dir of %s (git rev-parse failed)\n' "${_root}" >&2
         return 1
     fi
