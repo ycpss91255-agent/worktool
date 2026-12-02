@@ -13,6 +13,8 @@ setup() {
 #!/usr/bin/env bash
 printf '%s\n' "CALL $1" >>"${DOCKER_LOG}"
 printf '%s\n' "$@" >>"${DOCKER_LOG}"
+[[ "$1" == info ]] && printf '%s\n' "${DOCKER_INFO_OUT:-[name=seccomp,profile=builtin]}"
+exit 0
 STUB
     chmod +x "${BIN}/docker"
     export DOCKER_LOG="${LOG}"
@@ -50,6 +52,22 @@ _run_agent() {
     run grep -Fx "$(id -u):$(id -g)" "${LOG}"
     assert_success
     run grep -Fx -- '--user' "${LOG}"
+    assert_success
+}
+
+@test "a rootless docker engine runs the container as 0:0 so files map to the caller on the host" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_INFO_OUT='[name=seccomp,profile=builtin name=rootless name=cgroupns]'
+    assert_success
+    run grep -Fx '0:0' "${LOG}"
+    assert_success
+    run grep -Fx 'CALL info' "${LOG}"
+    assert_success
+}
+
+@test "a rootful docker engine runs the container as the caller uid:gid" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx "$(id -u):$(id -g)" "${LOG}"
     assert_success
 }
 
