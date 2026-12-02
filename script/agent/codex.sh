@@ -42,8 +42,11 @@ main() {
     _mounts=(-v "${_root}:${_root}" -v "${_codex_home}:${_codex_home}" -v "${_sock}:${_sock}")
     # A linked worktree keeps its git data in the main clone: mount it at the
     # same path too so git inside the container resolves the same repository.
-    _common="$(git -C "${_root}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-    if [[ -n "${_common}" && -d "${_common}" && "${_common}" != "${_root}"/* ]]; then
+    if ! _common="$(git -C "${_root}" rev-parse --path-format=absolute --git-common-dir)"; then
+        printf 'codex.sh: cannot resolve the git dir of %s (git rev-parse failed)\n' "${_root}" >&2
+        return 1
+    fi
+    if [[ -d "${_common}" && "${_common}" != "${_root}"/* ]]; then
         _mounts+=(-v "${_common}:${_common}")
     fi
     [[ -t 0 && -t 1 ]] && _tty=(-t)
