@@ -59,17 +59,16 @@ setup() {
     assert_output "0"
 }
 
-# --- the box's TMUX_TMPDIR: owner and mode enforced, not only on create ----
+# --- #1129: the TMUX_TMPDIR flag and its directory hook are gone --------------
 
-# `mkdir -p -m 0700` sets the mode only of a directory it creates; an
-# existing one keeps a wider mode or another owner (codex rounds 1-4 on
-# PR #232). test/system/real_engine_spec.bats restarts a real box over a
-# wrong-mode, wrong-owner directory.
-@test "the TMUX_TMPDIR hook creates the directory as the box user, then sets its owner and mode 0700 explicitly" {
-    # The variables are distrobox-init's, expanded in the box: literal here.
-    local _uid="\${container_user_uid}" _gid="\${container_user_gid}" _dir="\${TMUX_TMPDIR}"
-    run grep -xF "init_hooks=setpriv --reuid=\"${_uid}\" --regid=\"${_gid}\" --clear-groups mkdir -p -m 0700 \"${_dir}\" && chown \"${_uid}:${_gid}\" \"${_dir}\" && chmod 0700 \"${_dir}\"" "${MANIFEST}"
+# herdr's socket lives in the box HOME's config dir, not the shared /tmp, so
+# box/dev.ini pins HERDR_SOCKET_PATH (assemble supplies the value) instead of
+# TMUX_TMPDIR, and no init hook creates a tmux socket directory any more.
+@test "#1129: box/dev.ini forwards HERDR_SOCKET_PATH, not TMUX_TMPDIR, and has no hook that creates the tmux socket directory" {
+    run grep -xF 'additional_flags="--env HERDR_SOCKET_PATH"' "${MANIFEST}"
     assert_success
+    run grep -E '^(additional_flags|init_hooks)=.*TMUX_TMPDIR' "${MANIFEST}"
+    assert_failure
 }
 
 # --- (1) the distrobox.conf line: drops TMUX / TMUX_PANE for the box only ----

@@ -37,8 +37,9 @@
 # DBX_CONTAINER_CUSTOM_HOME (distrobox-create's documented variable, so the
 # dry-run command line stays the same), and recorded in
 # the state file (lib/config.sh) after a successful run. The same resolved
-# HOME supplies TMUX_TMPDIR=<box HOME>/.cache/tmux to the create environment;
-# the manifest forwards it into the container with --env (#361).
+# HOME supplies HERDR_SOCKET_PATH=<box HOME>/.config/herdr/herdr.sock to the
+# create environment; the manifest forwards it into the container with --env
+# (#1129, ADR-0026; it replaced TMUX_TMPDIR, #361).
 # An EXISTING box whose
 # HOME differs is refused - exit 1, nothing changed, the remove-and-recreate
 # commands printed - because only a new box can take a new HOME; worktool
@@ -293,7 +294,7 @@ _assemble_exec() {
     local _rc=0
     # distrobox-create records SHELL's basename; init resolves fish in-box.
     SHELL=/usr/bin/fish DBX_CONTAINER_CUSTOM_HOME="${BOX_HOME}" \
-        TMUX_TMPDIR="${BOX_HOME}/.cache/tmux" "${_cmd[@]}" || _rc=$?
+        HERDR_SOCKET_PATH="${BOX_HOME}/.config/herdr/herdr.sock" "${_cmd[@]}" || _rc=$?
     [[ "${_rc}" -eq 0 ]] || return "${_rc}"
     if ! home_record "${BOX_HOME}" "${BOX_HOME_SRC}"; then
         config_log error "failed to record the box home in "
