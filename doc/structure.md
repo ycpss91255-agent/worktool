@@ -177,7 +177,7 @@ worktool/
 ├── AGENTS.md            給 agent 的 repo 約定(Agent skills、決議流程、git 慣例、shell 慣例);CLAUDE.md 是指向它的 symlink
 ├── justfile             使用者介面入口:六個 `mod?`(test / box / verify / agent / worktree / job)+ `default`(= just --list)
 └── .github/workflows/
-    ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總；只改 PR 說明／標題／標籤時走 meta 路徑,跳過測試 tier、改要求同一 head sha 最新 code run 全綠(#688)
+    ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總；merge_group(merge queue)事件走 code 路徑(#1145);只改 PR 說明／標題／標籤時走 meta 路徑,跳過測試 tier、改要求同一 head sha 最新 code run 全綠(#688)
     └── milestone-gate.yml  PR / PR 留言事件時以 lib/approval.sh 判斷,設 commit status `milestone-gate-approval`(#187)
 ```
 
@@ -713,6 +713,13 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
 
 - **規則**:最後一段至少一行 `Refs: #<數字>`，多個 issue 各一行。
   merge commit 與 committer email 為 `noreply@github.com` 的 GitHub 網頁 commit 豁免。
+- **合併佇列(#1146)**:`commit_email_range`／`commit_refs_range`／`commit_attribution_range`
+  接受 `merge_group` 事件，範圍為 merge_group payload 的 `base_sha..head_sha`
+  (呼叫端把兩者放在 PR base／head 欄位)；缺漏、全零或格式錯誤一律失敗封閉。
+  佇列產生的 merge commit(標題為 GitHub 預設 `Merge pull request #N from owner/branch`、
+  committer `noreply@github.com`)屬 merge commit 與 GitHub 產生的 commit，豁免 Refs 規則，
+  且符合 committer email 規則；PR 內的實際 commit 規則不放寬。push 到 main 的
+  before..after 含佇列 merge commit 時同樣通過。ci.yml 的 `merge_group:` 觸發不在此範圍。
 - **引入邊界**:從 checkout 的 Git 歷史以
   `git log --format=%H --reverse --diff-filter=A -- lib/commit_refs.sh`
   取第一個 SHA，作為首次引入 footer 檢查的 commit；規則併入 main 後仍由歷史推導，
