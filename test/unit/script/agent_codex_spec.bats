@@ -259,9 +259,23 @@ _run_fake() {
     assert_success
 }
 
-@test "Dockerfile.agent pins just to an exact version" {
-    run grep -E 'just=[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+' "${DOCKERFILE}"
+@test "Dockerfile.agent installs just 1.59.0 from the upstream release with a sha256 per arch" {
+    run grep -F 'github.com/casey/just/releases/download/${JUST_VERSION}' "${DOCKERFILE}"
     assert_success
+    run grep -E '^ARG JUST_VERSION=1\.59\.0$' "${DOCKERFILE}"
+    assert_success
+    run grep -F 'unknown-linux-musl' "${DOCKERFILE}"
+    assert_success
+    run grep -F 'TARGETARCH' "${DOCKERFILE}"
+    assert_success
+    run grep -F '409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e' "${DOCKERFILE}"
+    assert_success
+    run grep -F '23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d' "${DOCKERFILE}"
+    assert_success
+    run grep -F 'sha256sum -c' "${DOCKERFILE}"
+    assert_success
+    run grep -F 'edge' "${DOCKERFILE}"
+    assert_failure
 }
 
 @test "the image build uses the dockerfile directory as its context, not the repo root" {
