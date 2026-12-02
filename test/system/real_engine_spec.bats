@@ -927,27 +927,39 @@ teardown() {
 # have nothing to run. The "no tmux in the box" proof is the case in section
 # (c); the leftover-server hazard is covered by the #179 chain case above.
 
-# The box's TMUX_TMPDIR is created by an init hook on every box start
-# (box/dev.ini). `mkdir -p -m 0700` only sets the mode of a directory it
-# CREATES: one that already exists with a wider mode or another owner kept
-# them (codex rounds 1-4 on PR #232). The hook now sets owner and mode
-# explicitly after mkdir, so a restart repairs them.
-@test "#179: a box restart resets an existing TMUX_TMPDIR to the box user and mode 0700" {
-    local _dir="${BOX_HOME}/.cache/tmux"
-    assert [ -d "${_dir}" ]
-    chmod 0755 "${_dir}"
-    chown 1:1 "${_dir}"
-    run stat -c '%a %u:%g' "${_dir}"
-    assert_output "755 1:1"
-    run timeout -k 5 "${RM_TIMEOUT}" distrobox stop -Y dev </dev/null
+# Issue #1129 (ADR-0026): assemble pins HERDR_SOCKET_PATH to the box's own
+# HOME (<box HOME>/.config/herdr/herdr.sock), whatever the caller exports,
+# and passes no TMUX_TMPDIR.
+@test "real engine (#1129): distrobox enter dev -- printenv HERDR_SOCKET_PATH is the socket under the box HOME" {
+    cd "${REPO_ROOT}"
+    run env -u HERDR_SOCKET_PATH -u HERDR_SESSION timeout "${ENTER_TIMEOUT}" \
+        distrobox enter dev -- printenv HERDR_SOCKET_PATH </dev/null
     [[ "${status}" -eq 0 ]] || _diag
     assert_success
-    run timeout -k 5 "${FIRST_ENTER_TIMEOUT}" distrobox enter dev -- true </dev/null
-    [[ "${status}" -eq 0 ]] || _diag
-    assert_success
-    run stat -c '%a %u:%g' "${_dir}"
-    diagnostic_lines tmux-tmpdir-after-restart "${output}"
-    assert_output "700 $(id -u):$(id -g)"
+    assert_output "${BOX_HOME}/.config/herdr/herdr.sock"
+    run env -u TMUX_TMPDIR timeout "${ENTER_TIMEOUT}" \
+        distrobox enter dev -- sh -c 'printenv TMUX_TMPDIR' </dev/null
+    assert_failure
+    assert_output ""
+}
+
+# Probe: a host herdr leaves its socket and sessions under the HOST HOME's
+# config dir. Even with host-shared entries in the box's config dir (#1137),
+# the box's herdr talks to its own socket and lists none of the host sessions.
+@test "real engine (#1129): host herdr state does not reach the box's herdr (status / session list see only the box)" {
+    cd "${REPO_ROOT}"
+    local _host_cfg="${HOME}/.config/herdr"
+    mkdir -p "${_host_cfg}/sessions/host-probe-session"
+    : >"${_host_cfg}/herdr.sock"
+    printf '# shared from the host\n' >"${_host_cfg}/config.toml"
+    mkdir -p "${BOX_HOME}/.config/herdr"
+    cp "${_host_cfg}/config.toml" "${BOX_HOME}/.config/herdr/config.toml"
+    run env -u HERDR_SOCKET_PATH -u HERDR_SESSION timeout "${ENTER_TIMEOUT}" \
+        distrobox enter dev -- sh -c 'herdr status 2>&1; herdr session list 2>&1; printenv HERDR_SOCKET_PATH' </dev/null
+    diagnostic_lines herdr-isolation "${lines[@]}"
+    refute_output --partial "host-probe-session"
+    refute_output --partial "${_host_cfg}"
+    assert_line "${BOX_HOME}/.config/herdr/herdr.sock"
 }
 
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
