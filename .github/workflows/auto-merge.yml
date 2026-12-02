@@ -1,0 +1,106 @@
+name: auto-merge
+
+# Bot merge (issue #1149): after an agent's independent verification marks a
+# PR with the label `ready-to-merge`, this workflow enables GitHub
+# auto-merge (`gh pr merge --auto --merge`) as github-actions[bot]. GitHub
+# then merges (or enqueues) once the required checks, `ci-passed` on
+# pull_request and merge_group, are green; the bot never polls CI.
+#
+#   - label path (pull_request_target `labeled`, label `ready-to-merge`):
+#     enable, unless the PR is draft, from a fork or carries `milestone-gate`;
+#   - `synchronize`, `reopened`, `converted_to_draft`: a new head needs a new
+#     independent review, so auto-merge is disabled and the label removed
+#     (done with the workflow token, which triggers no other workflow);
+#   - milestone path (issue_comment on a `milestone-gate` PR): enable only
+#     when lib/approval.sh finds the maintainer's approval comment; with no
+#     approval nothing happens. Agents never label a milestone-gate PR, and
+#     a label on one is ignored by the label path.
+#
+# The decision is lib/auto_merge.sh (auto_merge_decide, unit tested); this
+# file only reads PR data with gh api and acts on the decision.
+#
+# Limitation: events created with the workflow token (GITHUB_TOKEN) do not
+# start other workflows. So the label is added by the agent's own account
+# token, never by this workflow, and nothing here relies on its own events
+# to trigger a later run.
+#
+# Trusted code only: both triggers run the default branch's workflow file
+# and the checkout is pinned to the default branch with no persisted
+# credentials, so no PR code ever runs with write permissions. The PR is
+# read only as API data. Never switch to pull_request or check out the PR.
+# Operational prerequisite: repository setting allow_auto_merge=true.
+
+on:
+  pull_request_target:
+    types: [labeled, synchronize, reopened, converted_to_draft]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  decide:
+    name: decide-auto-merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # issue_comment also fires for plain issues; only PR comments matter.
+    if: github.event_name == 'pull_request_target' || github.event.issue.pull_request
+    steps:
+      - name: Checkout the default branch (trusted code, never the PR head)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Decide and act
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -uo pipefail
+          source lib/auto_merge.sh
+          source lib/approval.sh
+          api_retry() {
+            local try
+            for try in 1 2 3; do
+              gh api "$@" && return 0
+              sleep 2
+            done
+            return 1
+          }
+          pr="$(api_retry "repos/${REPO}/pulls/${PR_NUMBER}" \
+            --jq '[.head.sha, .draft, (.head.repo.full_name != .base.repo.full_name)] | @tsv')" || {
+            echo "PR #${PR_NUMBER}: API read failed, doing nothing" >&2
+            exit 1
+          }
+          IFS=$'\t' read -r head_sha draft fork <<< "${pr}"
+          labels="$(api_retry --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name')" || exit 1
+          approved=no
+          if [ "${EVENT_NAME}" = issue_comment ]; then
+            records="${RUNNER_TEMP}/comments"
+            api_retry --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              | jq -j '.[] | .author_association + "\t" + (.body // "") + "\u0000"' \
+              > "${records}" || exit 1
+            if approval_evaluate "${labels}" < "${records}" > /dev/null; then
+              approved=yes
+            fi
+          fi
+          decision="$(auto_merge_decide "${EVENT_NAME}" "${EVENT_ACTION}" "${EVENT_LABEL}" \
+            "${draft}" "${fork}" "${labels}" "${approved}")"
+          action="$(head -n 1 <<< "${decision}")"
+          echo "PR #${PR_NUMBER} ${head_sha}: ${decision//$'\n'/ - }"
+          case "${action}" in
+            enable)
+              gh pr merge "${PR_NUMBER}" -R "${REPO}" --auto --merge --match-head-commit "${head_sha}"
+              ;;
+            disable)
+              gh pr merge "${PR_NUMBER}" -R "${REPO}" --disable-auto || true
+              gh pr edit "${PR_NUMBER}" -R "${REPO}" --remove-label ready-to-merge || true
+              ;;
+          esac

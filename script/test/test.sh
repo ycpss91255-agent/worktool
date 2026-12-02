@@ -169,6 +169,7 @@ _required_specs() {
                 unit/workflow_spec.bats \
                 unit/approval_spec.bats \
                 unit/auto_merge_spec.bats \
+                unit/auto_merge_yml_spec.bats \
                 unit/ci_prior_run_spec.bats \
                 unit/commit_attribution_spec.bats \
                 unit/commit_email_spec.bats \
