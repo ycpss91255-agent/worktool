@@ -107,20 +107,29 @@ _run_agent() {
 }
 
 @test "the host docker socket from DOCKER_HOST is mounted and exported (docker-outside-of-docker)" {
-    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST=unix:///run/user/4242/docker.sock \
+    local _sock="${BATS_TEST_TMPDIR}/rootless.sock"
+    _mk_sock "${_sock}"
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${_sock}" \
         DOCKER_INFO_OUT='[name=rootless]'
     assert_success
-    run grep -Fx '/run/user/4242/docker.sock:/run/user/4242/docker.sock' "${LOG}"
+    run grep -Fx "${_sock}:${_sock}" "${LOG}"
     assert_success
-    run grep -Fx 'DOCKER_HOST=unix:///run/user/4242/docker.sock' "${LOG}"
+    run grep -Fx "DOCKER_HOST=unix://${_sock}" "${LOG}"
     assert_success
 }
 
 @test "without DOCKER_HOST the default /var/run/docker.sock is mounted" {
     _run_agent -u DOCKER_HOST CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_INFO_OUT='[name=rootless]'
-    assert_success
-    run grep -Fx '/var/run/docker.sock:/var/run/docker.sock' "${LOG}"
-    assert_success
+    # the default path is only mounted when it is a socket on this machine;
+    # otherwise the launcher names that exact path in its error (#1170)
+    if [[ -S /var/run/docker.sock ]]; then
+        assert_success
+        run grep -Fx '/var/run/docker.sock:/var/run/docker.sock' "${LOG}"
+        assert_success
+    else
+        assert_failure 1
+        assert_output --partial '/var/run/docker.sock'
+    fi
 }
 
 @test "GitHub credentials of the caller never reach the container" {

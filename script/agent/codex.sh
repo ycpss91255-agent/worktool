@@ -12,7 +12,7 @@ set -euo pipefail
 _scratch=""
 
 main() {
-    local _help=0 _ghuser _token _root _rc=0 _image _codex_home _sock _docker_host _common _user _gid _workdir
+    local _help=0 _info _ghuser _token _root _rc=0 _image _codex_home _sock _docker_host _common _user _gid _workdir
     local -a _args=() _mounts=() _tty=() _group=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -49,6 +49,16 @@ main() {
         unix://*) _sock="${_docker_host#unix://}" ;;
         *) printf 'codex.sh: DOCKER_HOST must be a unix:// socket, got %s\n' "${_docker_host}" >&2; return 1 ;;
     esac
+    # Never let docker create the mount source: a missing path would become a
+    # directory on the host (#1170).
+    if [[ ! -e "${_sock}" ]]; then
+        printf 'codex.sh: docker socket %s does not exist (set DOCKER_HOST to a running engine socket)\n' "${_sock}" >&2
+        return 1
+    fi
+    if [[ ! -S "${_sock}" ]]; then
+        printf 'codex.sh: docker socket path %s is not a socket\n' "${_sock}" >&2
+        return 1
+    fi
     docker build -q -t "${_image}" -f "${_root}/dockerfile/Dockerfile.agent" "${_root}/dockerfile" >/dev/null \
         || { printf 'codex.sh: docker build of the agent image failed\n' >&2; return 1; }
     mkdir -p "${_root}/.agents/state"
@@ -73,7 +83,13 @@ main() {
     # Rootless engine: the caller maps to container root, so 0:0 is what makes
     # created files belong to the caller on the host. Rootful: use uid:gid.
     _user="$(id -u):$(id -g)"
-    if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q 'name=rootless'; then
+    # Capture first: piping into grep -q under pipefail lets docker take a
+    # SIGPIPE and the engine would be misread as rootful (#1170).
+    if ! _info="$(docker info --format '{{.SecurityOptions}}' 2>&1)"; then
+        printf 'codex.sh: docker info failed (is the engine running?): %s\n' "${_info}" >&2
+        return 1
+    fi
+    if [[ "${_info}" == *name=rootless* ]]; then
         _user="0:0"
     else
         # Rootful: the socket is group-owned (e.g. docker); the caller uid:gid
