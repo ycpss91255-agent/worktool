@@ -179,8 +179,8 @@ The selected file and reason are logged. A host Ghostty below 1.3.0 warns
 when config.ghostty is selected; no executable means no version check.
   $XDG_CONFIG_HOME/distrobox/distrobox.conf
                                      managed block, on every run: drops
-                                     TMUX / TMUX_PANE from `distrobox enter
-                                     <box>`, so a host tmux pane's socket
+                                     HERDR_* variables from `distrobox enter
+                                     <box>`, so a host herdr pane's socket
                                      never reaches the box
 No tmux is started and no host tmux config is touched: a tmux started in
 the box gets the box's own server (TMUX_TMPDIR, set by box/dev.ini).
