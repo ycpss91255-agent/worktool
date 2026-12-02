@@ -26,8 +26,7 @@ worktool 的盒子清單**就是一個原生的 distrobox-assemble 檔案**(INI 
 [dev]
 image=ubuntu:26.04
 additional_packages="ripgrep fzf fish"
-additional_flags="--env TMUX_TMPDIR"
-init_hooks=setpriv --reuid="${container_user_uid}" --regid="${container_user_gid}" --clear-groups mkdir -p -m 0700 "${TMUX_TMPDIR}" && chown "${container_user_uid}:${container_user_gid}" "${TMUX_TMPDIR}" && chmod 0700 "${TMUX_TMPDIR}"
+additional_flags="--env HERDR_SOCKET_PATH"
 init_hooks=echo <box/tmux-env.sh 的 base64> | base64 -d >/etc/profile.d/worktool-tmux.sh && chmod 0644 /etc/profile.d/worktool-tmux.sh
 init_hooks=mkdir -p /etc/fish/conf.d && echo <box/tmux-env.fish 的 base64> | base64 -d >/etc/fish/conf.d/worktool-tmux.fish && chmod 0644 /etc/fish/conf.d/worktool-tmux.fish
 ```
@@ -37,26 +36,28 @@ init_hooks=mkdir -p /etc/fish/conf.d && echo <box/tmux-env.fish 的 base64> | ba
 終端指到 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,#5 的驗收要求「開終端即盒內 fish」。
 **tmux 套件已移除(issue #1128,ADR-0026)**:盒內多工器是 herdr,由映像預烘(#1126),
 `additional_packages` 不含 tmux,也不加下載 herdr 的 init_hook。fish 的**設定**(dotfiles、主題、
-plugin)留在 M5。`TMUX_TMPDIR` 與下列 init_hooks 的移除屬 E1~E3。
+plugin)留在 M5。`TMUX_TMPDIR` 及其建目錄 init_hook 已於 #1129(E1)移除;下列兩個 tmux-env init_hooks 屬 E3。
 
-`additional_flags` 與 `init_hooks` 是 **M3(issue #179)** 加的**盒內 tmux 隔離**:
-distrobox 把 host 的 `/tmp` 掛進盒內,tmux 的預設 socket(`/tmp/tmux-<uid>/default`)
-因此盒內外共用,盒內打 `tmux` 會連到 host 的 server。`additional_flags` 以
-`--env TMUX_TMPDIR` 設**容器環境變數**,由引擎繼承 assemble 傳入的值。
-assemble 依實際盒子 HOME 決定 `TMUX_TMPDIR=<盒子 HOME>/.cache/tmux`(#361),
-與 `DBX_CONTAINER_CUSTOM_HOME` 使用同一個解析結果;自訂 `--home` 或已記錄的 HOME
-都跟著變。路徑只在 assemble 決定,清單不另寫盒名或 HOME,也不產生第二份清單
-(ADR 0005)。請經 `just box assemble` 建盒,讓這兩個環境值一起傳入。
-盒內任何方式啟動的 tmux 都繼承;`init_hooks` 在每次
-盒子啟動時以盒內使用者身分(`setpriv` 切到 distrobox-init 收到的 `--user` /
-`--group`,即 `container_user_uid` / `container_user_gid`)建立該目錄、mode 0700
-—— tmux 不會自己建它,目錄不存在時會**無聲**退回 `/tmp`;`mkdir -p -m 0700` 只管它**新建**的目錄,所以之後再明確 `chown` 成盒內使用者、`chmod 0700`,已存在但權限或擁有者不對的目錄在下次盒子啟動時會被改正(codex 第 1–4 輪的非阻擋項)。從 host 的 tmux pane
+`additional_flags` 是 **#1129(ADR-0026)** 的**盒內 herdr socket 釘定**,取代 M3(issue #179)
+的 `TMUX_TMPDIR`:herdr 的 socket 在所跑 HOME 的 config 目錄(預設
+`~/.config/herdr/herdr.sock`),不在與 host 共用的 `/tmp`,所以不需要 tmux 那套
+隔離目錄與建目錄 hook(已移除)。但 host 的 herdr pane 會匯出
+`HERDR_SOCKET_PATH`,`distrobox enter` 又會把呼叫端環境帶進盒內,所以明確以
+`--env HERDR_SOCKET_PATH` 設**容器環境變數**,由引擎繼承 assemble 傳入的值。
+assemble 依實際盒子 HOME 決定 `HERDR_SOCKET_PATH=<盒子 HOME>/.config/herdr/herdr.sock`
+(比照 #361),與 `DBX_CONTAINER_CUSTOM_HOME` 使用同一個解析結果;自訂 `--home` 或已
+記錄的 HOME 都跟著變,`XDG_CONFIG_HOME` 改道或 host 的 herdr 設定被共享進盒(#1137)
+都不影響:socket 與 `sessions/` 永遠在盒子私有的 HOME 內。路徑只在 assemble 決定,
+清單不另寫盒名或 HOME,也不產生第二份清單(ADR 0005)。請經 `just box assemble`
+建盒,讓這個環境值一起傳入。以下兩個 `init_hooks` 仍是 M3(issue #179)的 tmux 環境
+洩漏防線,E3 才會換成 `HERDR_*` 處理。
+從 host 的 tmux pane
 進盒時,`distrobox enter` 會把呼叫端的 `TMUX`(指向 host server 的 socket)與
 `TMUX_PANE` 帶進盒內,而 tmux 先看 `TMUX`;這是**環境**的洩漏,包 tmux 執行檔擋不住
 (直接執行真執行檔就繞過,codex 第 1–4 輪,PR #232),所以盒內不包 tmux,改在環境
 建立處拿掉:第一道在 host 端,`just box setup` 在 distrobox 自己的
 `distrobox.conf` 維護受管區塊,`distrobox-enter` 組 `exec` 請求前 source 它,進
-該盒時 `unset TMUX TMUX_PANE`(見 [`enter.md`](enter.md));第二道是第二、三個
+該盒時 `unset TMUX TMUX_PANE`(見 [`enter.md`](enter.md));第二道是這兩個
 `init_hooks`:把 [`box/tmux-env.sh`](../box/tmux-env.sh) 裝到
 `/etc/profile.d/worktool-tmux.sh`(sh / bash 登入 shell)、
 [`box/tmux-env.fish`](../box/tmux-env.fish) 裝到
@@ -488,8 +489,8 @@ issue #129),不再延後到 M5。
     優先於預設而 default 紀錄會重新推導;缺參數 / 相對路徑 / 空字串 / `/` / 含換行
     皆 exit 2 且什麼都不跑;設定檔裡壞掉的 `home` 與清單自帶 `home=` 皆 exit 1;
     dry-run 的 STDOUT 指令行不變、不寫設定檔。#361 再驗證自訂 HOME(含空白)
-    的 create 環境帶 `TMUX_TMPDIR=<盒子 HOME>/.cache/tmux`,覆蓋 host 傳入的值;
-    清單只宣告 `--env TMUX_TMPDIR`。
+    的 create 環境帶 `HERDR_SOCKET_PATH=<盒子 HOME>/.config/herdr/herdr.sock`,覆蓋 host
+    傳入的值,且不帶 `TMUX_TMPDIR`(#1129);清單只宣告 `--env HERDR_SOCKET_PATH`。
   - **不證明什麼**:distrobox 是否真的會被呼叫、以及它如何解讀清單 —— 那是整合層與
     系統層的事;bench 的數字是否真實 —— 那是 real-engine 組的事。
 - 整合(`test/integration/assemble_spec.bats`):
