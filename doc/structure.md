@@ -123,6 +123,7 @@ worktool/
 │       └── hook.bash    hook spec 共用:hook_json / run_hook / disable_line
 ├── dockerfile/
 │   ├── Dockerfile.box   box 映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
+│   ├── Dockerfile.agent  `just agent codex` 的 docker 容器映像:bash + git + jq + just + docker CLI + 鎖定版 codex(#1163)
 │   ├── Dockerfile.test  測試映像(bash + bats + shellcheck + just + jq + 鎖定版 distrobox)
 │   └── Dockerfile.system-real  DinD runner 映像(docker:29.8.0-dind + bash + bats 1.14.0 + 同一鎖定版 distrobox)
 ├── doc/
@@ -250,9 +251,15 @@ agy 出口契約見[官方文件](https://antigravity.google/docs/hooks)。
 與 [agy 拒絕格式更正及實機驗證](https://github.com/ycpss91255/worktool/issues/242#issuecomment-5928827779)。
 Codex 在 worktree 子路徑下，即使加 bypass 與 `--no-daemon`，仍未證明本
 worktree 的新版留言 hook 被載入；不能只憑 PreToolUse 事件存在判定安全。
-因此 headless 啟動使用 `just agent codex -- <Codex 參數...>`：清掉四種
-GitHub token，使用 `.agents/state/` 下的空 HOME、GH_CONFIG_DIR 與
-XDG_CONFIG_HOME，退出刪除暫存目錄。CODEX_HOME 保留供 Codex 自己登入，
+因此 headless 啟動使用 `just agent codex -- <Codex 參數...>`：codex 跑在
+docker 容器內（`dockerfile/Dockerfile.agent`，host 只需 docker、git、just；
+repo hooks 要的 jq 在容器內，host 不必有，#1163）。容器以相同路徑掛載
+worktree（與連結 worktree 所屬的主 clone .git），以呼叫者的 uid:gid 執行，
+掛載 host 的 docker socket（`DOCKER_HOST`，預設 `/var/run/docker.sock`；
+docker-outside-of-docker，容器內 `just test` 啟動的測試容器由 host 的
+docker 管理），並掛載 CODEX_HOME（預設 `~/.codex`）沿用登入狀態與 hooks 信任設定。
+GitHub token 四種都不傳入容器，使用 `.agents/state/` 下的空 HOME、
+GH_CONFIG_DIR 與 XDG_CONFIG_HOME，退出刪除暫存目錄。
 沒有建立使用者層級設定。這隔離預設 gh 認證，仍保留網路；不是阻止同一使用者
 刻意指定原始憑證絕對路徑的 sandbox，沿用 #242／#190 的已知限制。
 原始 Codex read-only sandbox 在此主機遭 bubblewrap 拒絕，agy sandbox
@@ -363,7 +370,7 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just worktree` | 列出 worktree 動作 |
 | `just worktree prune-merged [args]` | 清理已合併的 linked worktree，預設預覽 |
 | `just agent` | 列出 agent 啟動動作 |
-| `just agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（headless 無 gh 憑證啟動；`--` 後原樣轉發） |
+| `just agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（在 docker 容器內以無 gh 憑證啟動 codex；`--` 後原樣轉發） |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
 | `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just verify all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
