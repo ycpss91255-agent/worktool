@@ -1,21 +1,164 @@
 #!/usr/bin/env bats
+# just agent codex runs Codex inside a docker container (#1163): host needs only
+# docker, git and just. docker is a PATH stub that records every call.
 load "${BATS_TEST_DIRNAME}/../../helper/common"
 
-@test "just agent codex launches without GitHub credentials when headless hooks are unavailable" {
-    local _bin="${BATS_TEST_TMPDIR}/bin"
-    mkdir -p "${_bin}"
-    cat >"${_bin}/codex" <<'STUB'
+DOCKERFILE="${REPO_ROOT}/dockerfile/Dockerfile.agent"
+
+setup() {
+    BIN="${BATS_TEST_TMPDIR}/bin"
+    LOG="${BATS_TEST_TMPDIR}/docker.log"
+    mkdir -p "${BIN}"
+    cat >"${BIN}/docker" <<'STUB'
 #!/usr/bin/env bash
-set -euo pipefail
-[[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}" ]]
-[[ ! -e "${HOME}/.config/gh/hosts.yml" ]]
-[[ ! -e "${GH_CONFIG_DIR}/hosts.yml" ]]
-printf '%s\n' "$*"
+printf '%s\n' "CALL $1" >>"${DOCKER_LOG}"
+printf '%s\n' "$@" >>"${DOCKER_LOG}"
 STUB
-    chmod +x "${_bin}/codex"
-    run env PATH="${_bin}:${PATH}" GH_TOKEN=sentinel GITHUB_TOKEN=sentinel \
-        GH_ENTERPRISE_TOKEN=sentinel GITHUB_ENTERPRISE_TOKEN=sentinel \
+    chmod +x "${BIN}/docker"
+    export DOCKER_LOG="${LOG}"
+}
+
+_run_agent() {
+    run env "$@" PATH="${BIN}:${PATH}" \
         just -f "${REPO_ROOT}/justfile" agent codex -- exec hello
+}
+
+@test "just agent codex builds the agent image from dockerfile/Dockerfile.agent" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
     assert_success
-    assert_output 'exec hello'
+    run grep -Fx 'CALL build' "${LOG}"
+    assert_success
+    run grep -Fx "${REPO_ROOT}/dockerfile/Dockerfile.agent" "${LOG}"
+    assert_success
+}
+
+@test "just agent codex needs no codex binary on the host and runs it in docker run" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_success
+    # codex and its arguments come last, after the image name
+    run tail -n 3 "${LOG}"
+    assert_output $'codex\nexec\nhello'
+}
+
+@test "the container mounts the repo root at the same path and runs as the caller uid:gid" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx "${REPO_ROOT}:${REPO_ROOT}" "${LOG}"
+    assert_success
+    run grep -Fx "$(id -u):$(id -g)" "${LOG}"
+    assert_success
+    run grep -Fx -- '--user' "${LOG}"
+    assert_success
+}
+
+@test "the container mounts CODEX_HOME at the same path and passes it through" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx "${BATS_TEST_TMPDIR}/ch:${BATS_TEST_TMPDIR}/ch" "${LOG}"
+    assert_success
+    run grep -Fx "CODEX_HOME=${BATS_TEST_TMPDIR}/ch" "${LOG}"
+    assert_success
+}
+
+@test "CODEX_HOME defaults to ~/.codex" {
+    _run_agent -u CODEX_HOME HOME="${BATS_TEST_TMPDIR}/home"
+    assert_success
+    run grep -Fx "${BATS_TEST_TMPDIR}/home/.codex:${BATS_TEST_TMPDIR}/home/.codex" "${LOG}"
+    assert_success
+}
+
+@test "the host docker socket from DOCKER_HOST is mounted and exported (docker-outside-of-docker)" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST=unix:///run/user/4242/docker.sock
+    assert_success
+    run grep -Fx '/run/user/4242/docker.sock:/run/user/4242/docker.sock' "${LOG}"
+    assert_success
+    run grep -Fx 'DOCKER_HOST=unix:///run/user/4242/docker.sock' "${LOG}"
+    assert_success
+}
+
+@test "without DOCKER_HOST the default /var/run/docker.sock is mounted" {
+    _run_agent -u DOCKER_HOST CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx '/var/run/docker.sock:/var/run/docker.sock' "${LOG}"
+    assert_success
+}
+
+@test "GitHub credentials of the caller never reach the container" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" GH_TOKEN=sentinel GITHUB_TOKEN=sentinel \
+        GH_ENTERPRISE_TOKEN=sentinel GITHUB_ENTERPRISE_TOKEN=sentinel
+    assert_success
+    run grep -E 'sentinel|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN' "${LOG}"
+    assert_failure
+    run grep -E '^GH_CONFIG_DIR=' "${LOG}"
+    assert_success
+}
+
+@test "a scratch HOME under .agents/state is used and removed on exit" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -E "^HOME=${REPO_ROOT}/.agents/state/codex-no-gh\." "${LOG}"
+    assert_success
+    run bash -c "compgen -G '${REPO_ROOT}/.agents/state/codex-no-gh.*'"
+    assert_failure
+}
+
+@test "the docker exit status of codex is propagated" {
+    cat >"${BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == run ]] && exit 7
+exit 0
+STUB
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_failure 7
+}
+
+@test "a failed image build stops before docker run" {
+    cat >"${BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "CALL $1" >>"${DOCKER_LOG}"
+[[ "$1" == build ]] && exit 1
+exit 0
+STUB
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_failure
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "missing docker on the host stops with a clear message" {
+    run env PATH="$(dirname "$(command -v just)")" /usr/bin/env bash "${REPO_ROOT}/script/agent/codex.sh" -- exec x
+    assert_failure
+    assert_output --partial 'docker not found'
+}
+
+@test "codex.sh --help documents the container launch" {
+    run "${REPO_ROOT}/script/agent/codex.sh" --help
+    assert_success
+    assert_output --partial 'docker'
+}
+
+@test "Dockerfile.agent carries the hook tools, docker CLI and a pinned codex" {
+    [ -f "${DOCKERFILE}" ]
+    run grep -E '\bjq\b' "${DOCKERFILE}";    assert_success
+    run grep -E '\bbash\b' "${DOCKERFILE}";   assert_success
+    run grep -E '\bgit\b' "${DOCKERFILE}";    assert_success
+    run grep -E '\bjust\b' "${DOCKERFILE}";   assert_success
+    run grep -Ei 'docker(-cli|\.io|-ce-cli)' "${DOCKERFILE}"; assert_success
+    run grep -E '^ARG CODEX_VERSION=[0-9]+\.[0-9]+\.[0-9]+' "${DOCKERFILE}"
+    assert_success
+    run grep -Ei '@openai/codex@\$\{CODEX_VERSION\}' "${DOCKERFILE}"
+    assert_success
+    run grep -Ei ':latest|@latest' "${DOCKERFILE}"
+    assert_failure
+}
+
+@test "doc/structure.md and doc/contract.md describe the container launch" {
+    run grep -F 'Dockerfile.agent' "${REPO_ROOT}/doc/structure.md"
+    assert_success
+    run grep -F 'docker 容器' "${REPO_ROOT}/doc/structure.md"
+    assert_success
+    run grep -F 'Dockerfile.agent' "${REPO_ROOT}/doc/contract.md"
+    assert_success
 }
