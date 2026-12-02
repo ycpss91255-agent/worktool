@@ -263,3 +263,42 @@ _run_fake() {
     run grep -E 'just=[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+' "${DOCKERFILE}"
     assert_success
 }
+
+@test "the image build uses the dockerfile directory as its context, not the repo root" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx "${REPO_ROOT}/dockerfile" "${LOG}"
+    assert_success
+    run grep -Fx "${REPO_ROOT}" "${LOG}"
+    assert_failure
+}
+
+@test "a failed image build shows the docker build error to the user" {
+    cat >"${BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1" == build ]]; then
+    echo 'BUILD-ERR-SENTINEL' >&2
+    exit 1
+fi
+exit 0
+STUB
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_failure
+    assert_output --partial 'BUILD-ERR-SENTINEL'
+}
+
+@test "the working directory is the repo root when the caller PWD is outside it" {
+    run env CODEX_HOME="${BATS_TEST_TMPDIR}/ch" PATH="${BIN}:${PATH}" bash -c \
+        "cd '${BATS_TEST_TMPDIR}' && bash '${REPO_ROOT}/script/agent/codex.sh' -- exec x"
+    assert_success
+    run grep -A1 -Fx -- '-w' "${LOG}"
+    assert_output "-w"$'\n'"${REPO_ROOT}"
+}
+
+@test "the working directory is the caller PWD when it is under the repo root" {
+    run env CODEX_HOME="${BATS_TEST_TMPDIR}/ch" PATH="${BIN}:${PATH}" bash -c \
+        "cd '${REPO_ROOT}/script' && bash '${REPO_ROOT}/script/agent/codex.sh' -- exec x"
+    assert_success
+    run grep -A1 -Fx -- '-w' "${LOG}"
+    assert_output "-w"$'\n'"${REPO_ROOT}/script"
+}
