@@ -20,6 +20,8 @@ load "${BATS_TEST_DIRNAME}/../helper/common"
 setup() {
     # shellcheck source=../../lib/approval.sh
     source "${LIB_DIR}/approval.sh"
+    # shellcheck source=../../lib/approval_gate.sh
+    source "${LIB_DIR}/approval_gate.sh"
     PHRASE='允許合併'
     MISSING='需要維護者留言:允許合併'
 }

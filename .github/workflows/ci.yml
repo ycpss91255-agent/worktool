@@ -916,12 +916,43 @@ jobs:
     if: always()
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      # Milestone approval gate (issue #1148). The rule is lib/approval.sh of
+      # the DEFAULT branch, checked out apart, so a PR that edits the rule
+      # cannot loosen its own gate; a change to it takes effect after it
+      # merges. A PR labelled milestone-gate needs an OWNER approval comment
+      # on pull_request AND on merge_group (the queue reports ci-passed on
+      # its temporary commit, where a status on the PR head cannot count).
+      # The PR number of a merge_group run is parsed from head_ref; a ref
+      # that does not parse, or any failed read, fails the check. Other
+      # events (push) have no PR and pass. milestone-gate.yml re-runs this
+      # job when a comment changes; labeled/unlabeled re-run ci.yml itself.
+      - name: Checkout the default branch (trusted approval rule)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .trusted
+          sparse-checkout: lib
+          persist-credentials: false
+
+      - name: Milestone approval gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          set -uo pipefail
+          source .trusted/lib/approval_gate.sh
+          approval_gate_run "${EVENT}" "${PR_NUMBER}" "${MERGE_GROUP_REF}" "${REPO}"
 
       - name: Re-check the live pull request body
         if: github.event_name == 'pull_request'

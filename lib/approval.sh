@@ -9,7 +9,7 @@
 # A PR without the label is not an acceptance PR and always passes.
 #
 # The predicate is pure: it takes plain data and makes no GitHub API call,
-# so the CI workflow (.github/workflows/milestone-gate.yml) and an
+# so the CI workflow (.github/workflows/ci.yml, job ci-passed) and an
 # agent-side hook (issue #190) can share it; fetching the data is the
 # caller's job.
 #
@@ -28,6 +28,11 @@
 #       terminator may be missing). Read only when the label is present.
 #       -> exit 0 = pass, 1 = fail; one zh-TW reason line on stdout either
 #       way (fit for a commit status description).
+#
+#   approval_pr_from_merge_group_ref <head_ref>      (issue #1148)
+#       <head_ref>: github.event.merge_group.head_ref, i.e.
+#       refs/heads/gh-readonly-queue/<base>/pr-<N>-<40 hex>.
+#       -> prints N and exits 0; anything else prints nothing, exits 1.
 #
 # This is a library: it defines functions and must be sourced, not
 # executed. It sets no shell options and prints nothing at source time.
@@ -84,4 +89,15 @@ approval_has_agent_marker() {
     case "${_agent}" in claude|codex|agy|gemini) ;; *) return 1 ;; esac
     _body="${_body#"${_body%%[![:space:]]*}"}"
     [[ "${_body}" == "[${_agent}]"* ]]
+}
+
+# approval_pr_from_merge_group_ref <head_ref> - PR number of a queue ref.
+approval_pr_from_merge_group_ref() {
+    local _ref="$1"
+    local _re='^refs/heads/gh-readonly-queue/.+/pr-([1-9][0-9]*)-[0-9a-f]{40}$'
+    if [[ "${_ref}" =~ ${_re} ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+        return 0
+    fi
+    return 1
 }

@@ -1115,8 +1115,8 @@ _ci_passed_step() {
     assert_line --partial 'persist-credentials: false'
     assert_line --partial 'path: .trusted'
     run _ci_passed_step 'Milestone approval gate'
-    assert_line --partial 'source .trusted/lib/approval.sh'
-    refute_line --partial 'source lib/approval.sh'
+    assert_line --partial 'source .trusted/lib/approval_gate.sh'
+    refute_line --partial 'source lib/approval_gate.sh'
 }
 
 @test "the gate step reads the merge_group ref and the live PR, with fail-closed inputs (#1148)" {
