@@ -455,3 +455,18 @@ STUB
     run grep -F '各用自己的 GitHub 帳號' "${REPO_ROOT}/AGENTS.md"
     assert_success
 }
+
+@test "Dockerfile.agent installs a pinned docker buildx plugin with a sha256 per arch (#1175)" {
+    run grep -E '^ARG BUILDX_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' "${DOCKERFILE}"
+    assert_success
+    run grep -F 'github.com/docker/buildx/releases/download/' "${DOCKERFILE}"
+    assert_success
+    run grep -F '/usr/libexec/docker/cli-plugins/docker-buildx' "${DOCKERFILE}"
+    assert_success
+    run grep -F 'e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4' "${DOCKERFILE}"
+    assert_success
+    run grep -F '3b83b3731916ba433feccaaa689fe5bcdc81c641d92c8e6c2ea865dfa141c97a' "${DOCKERFILE}"
+    assert_success
+    run grep -F 'docker buildx version' "${DOCKERFILE}"
+    assert_success
+}
