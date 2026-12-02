@@ -52,7 +52,7 @@ install script 形式)與容器框架。盒子有自己的 HOME(見 `doc/adr/000
 
 1. distrobox 作為 base 框架。
 2. 一個共用「dev」盒裝所有容器化 CLI/TUI 工具。
-3. 活在盒裡:終端自動進盒;fish/tmux/zoxide/fzf/thefuck + 所有編輯器/CLI/TUI/
+3. 活在盒裡:終端自動進盒;fish/herdr/zoxide/fzf/thefuck + 所有編輯器/CLI/TUI/
    監控/AI 工具都在盒內。
 4. ~~設定留共用 HOME~~ 已被取代:盒子使用獨立 HOME,見
    `doc/adr/0002-box-owns-its-home.md`(#197)。
@@ -300,13 +300,15 @@ as the task runner」),M1 建骨架時直接沿用了 `justfile` + `justfile.ci`
   一個含 1-2 個工具的盒 + 冒煙測試(含 CI 內 docker-in-docker 的真實引擎冒煙,
   2026-09-16 由 M5 提前;見「測試策略」)。
   Checkpoint:一鍵 assemble 出可用盒。Exit:人類審核。
-- M3 終端自動進盒 + 效能:進盒機制 + 量測達標(≤ 300 ms)。盒內先裝 tmux、fish
-  (issue #160,`box/dev.ini` 的 `additional_packages`):終端 profile 執行
+- M3 終端自動進盒 + 效能:進盒機制 + 量測達標(≤ 300 ms)。盒內先裝 herdr、fish
+  (issue #160,fish 在 `box/dev.ini` 的 `additional_packages`;herdr 無 apt 套件,
+  以固定版本與 sha256 預烘進映像,見 `doc/adr/0026-box-multiplexer-herdr.md`):終端 profile 執行
   `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`；兩個
-  路徑都是已引用的絕對路徑（#175），wrapper 進入盒內 fish；不自動開 tmux(issue #179:
+  路徑都是已引用的絕對路徑（#175），wrapper 進入盒內 fish；不自動開多工器(issue #179:
   distrobox 與 host 共用 /tmp,舊的 `-- tmux new -A -s main` 會附著到 host 的 tmux
-  server)。盒內自己開的 tmux 由 `box/dev.ini` 設的 `TMUX_TMPDIR` 得到盒子自己的
-  server;只裝套件,設定留 M5。
+  server;tmux 已由 herdr 取代,ADR-0026)。盒內自己開的 herdr 由盒子 HOME 與釘死的
+  `HERDR_SOCKET_PATH` 得到盒子自己的 server,並在 host 側與盒內兩道清除 `HERDR_*`
+  (`doc/adr/0026-box-multiplexer-herdr.md`);只裝套件,設定留 M5。
   Checkpoint:開終端即在盒內、達效能目標。Exit:人類審核。
 - M4 host bootstrap:install.sh 在 host 裝 docker+distrobox+`just`(冪等、
   可重跑;`just` 在此之前為前置需求,見「決策」)。
@@ -316,7 +318,7 @@ as the task runner」),M1 建骨架時直接沿用了 `justfile` + `justfile.ci`
 
 盒子工具(由最日常關鍵往下):
 
-- M5 shell 核心:fish + tmux(+ 盒子 HOME 裡的 tool config)。最重要,日常骨幹。
+- M5 shell 核心:fish + herdr(+ 盒子 HOME 裡的 tool config)。最重要,日常骨幹。
   套件本身已在 M3 裝進盒(#160);M5 做的是 tool config、主題、plugin(放在盒子
   HOME,見 `doc/adr/0002-box-owns-its-home.md`)。
 - M6 導覽/檔案:ripgrep、fd、eza、bat、yazi、zoxide、fzf、tree、ncdu、lnav。
