@@ -383,10 +383,11 @@ STUB
 
 @test "gh missing on the host stops with exit 1 and a clear message" {
     rm -f "${BIN}/gh"
-    run env CODEX_HOME="${BATS_TEST_TMPDIR}/ch" PATH="${BIN}:$(dirname "$(command -v bash)"):$(dirname "$(command -v just)")" \
-        just -f "${REPO_ROOT}/justfile" agent codex -- exec hello
+    # PATH holds only the stub dir, so no real gh can be found; bash by absolute path
+    run env CODEX_HOME="${BATS_TEST_TMPDIR}/ch" PATH="${BIN}" \
+        "$(command -v bash)" "${REPO_ROOT}/script/agent/codex.sh" -- exec hello
     assert_failure 1
-    assert_output --partial 'gh'
+    assert_output --partial 'gh not found on host'
     run grep -Fx 'CALL run' "${LOG}"
     assert_failure
 }
