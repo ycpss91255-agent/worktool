@@ -1089,3 +1089,56 @@ _run_aggregator() {
     assert [ "${_g}" -lt "${_p}" ]
     assert [ "${_p}" -lt "${_s}" ]
 }
+
+# --- milestone approval gate inside ci-passed (issue #1148) -------------------
+
+# Print the lines of the named step of ci-passed (comment lines dropped).
+_ci_passed_step() {
+    _job_block ci-passed | awk -v n="      - name: $1" '
+        /^      - name: / { on = ($0 == n) }
+        on { print }
+    '
+}
+
+@test "ci-passed has a milestone approval gate step on every event (#1148)" {
+    run _ci_passed_step 'Milestone approval gate'
+    assert_success
+    assert_output --partial 'approval_gate_run'
+    # Not guarded by `if:`: the step decides per event itself (PR, merge_group, other).
+    refute_line --regexp '^        if:'
+}
+
+@test "the gate rule comes from a trusted default-branch checkout, never the PR's lib (#1148)" {
+    run _ci_passed_step 'Checkout the default branch (trusted approval rule)'
+    assert_success
+    assert_line --partial "ref: \${{ github.event.repository.default_branch }}"
+    assert_line --partial 'persist-credentials: false'
+    assert_line --partial 'path: .trusted'
+    run _ci_passed_step 'Milestone approval gate'
+    assert_line --partial 'source .trusted/lib/approval.sh'
+    refute_line --partial 'source lib/approval.sh'
+}
+
+@test "the gate step reads the merge_group ref and the live PR, with fail-closed inputs (#1148)" {
+    run _ci_passed_step 'Milestone approval gate'
+    assert_line --partial 'github.event.merge_group.head_ref'
+    assert_line --partial 'github.event.pull_request.number'
+    assert_line --partial 'github.event_name'
+    # Event text reaches the script only through env, never inline.
+    refute_line --regexp 'run: .*\$\{\{'
+}
+
+@test "ci-passed may read issues and pull requests for the gate (#1148)" {
+    run _job_block ci-passed
+    assert_line '      issues: read'
+    assert_line '      pull-requests: read'
+}
+
+@test "the gate step runs before the leg verdict so a failing gate is always reported (#1148)" {
+    run _job_block ci-passed
+    local _gate _verdict
+    _gate="$(grep -n 'name: Milestone approval gate' <<<"${output}" | head -1 | cut -d: -f1)"
+    _verdict="$(grep -n 'name: Verify every leg succeeded' <<<"${output}" | head -1 | cut -d: -f1)"
+    [[ -n "${_gate}" && -n "${_verdict}" ]]
+    (( _gate < _verdict ))
+}

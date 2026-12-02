@@ -172,3 +172,170 @@ _rec() {
         assert_failure 1
     done
 }
+
+# --- merge queue ref parsing (issue #1148) ------------------------------------
+
+SHA40='0123456789abcdef0123456789abcdef01234567'
+
+@test "approval_pr_from_merge_group_ref prints N from a valid queue ref (#1148)" {
+    run approval_pr_from_merge_group_ref "refs/heads/gh-readonly-queue/main/pr-1148-${SHA40}"
+    assert_success
+    assert_output 1148
+    run approval_pr_from_merge_group_ref "refs/heads/gh-readonly-queue/main/pr-7-${SHA40}"
+    assert_success
+    assert_output 7
+}
+
+@test "approval_pr_from_merge_group_ref accepts a base branch containing slashes (#1148)" {
+    run approval_pr_from_merge_group_ref "refs/heads/gh-readonly-queue/m3/x-acceptance/pr-42-${SHA40}"
+    assert_success
+    assert_output 42
+}
+
+@test "approval_pr_from_merge_group_ref fails closed on a malformed ref (#1148)" {
+    local _ref
+    for _ref in \
+        '' \
+        'main' \
+        "refs/heads/main" \
+        "refs/heads/gh-readonly-queue/main/pr--${SHA40}" \
+        "refs/heads/gh-readonly-queue/main/pr-${SHA40}" \
+        "refs/heads/gh-readonly-queue/main/pr-abc-${SHA40}" \
+        "refs/heads/gh-readonly-queue/main/pr-0-${SHA40}" \
+        "refs/heads/gh-readonly-queue/main/pr-12" \
+        'refs/heads/gh-readonly-queue/main/pr-12-nothex' \
+        "refs/heads/feature/pr-12-${SHA40}" \
+        "refs/heads/gh-readonly-queue/main/pr-12-${SHA40}-extra" \
+        "refs/heads/gh-readonly-queue/main/pr-12x-${SHA40}"; do
+        run approval_pr_from_merge_group_ref "${_ref}"
+        assert_failure
+        assert_output ''
+    done
+}
+
+# --- gate decision over the GitHub data (issue #1148) -------------------------
+#
+# approval_gate_run <event> <pr_number> <merge_group_ref> <repo> reads the
+# PR's labels and comments through `gh api` and decides with
+# approval_evaluate. A `gh` function stands in for the network.
+
+_comments_json() {
+    # $1 = author_association, $2 = body
+    jq -nc --arg a "$1" --arg b "$2" '[{author_association: $a, body: $b}]'
+}
+
+_stub_gh() {
+    STUB_LOG="${BATS_TEST_TMPDIR}/gh.log"
+    : > "${STUB_LOG}"
+    export APPROVAL_RETRY_DELAY=0
+    gh() {
+        printf '%s\n' "$*" >> "${STUB_LOG}"
+        [[ -z "${STUB_GH_FAIL:-}" ]] || return 1
+        case "$*" in
+            *'/labels'*) printf '%s' "${STUB_LABELS-}" ;;
+            *'/comments'*) printf '%s' "${STUB_COMMENTS-[]}" ;;
+            *) return 1 ;;
+        esac
+    }
+}
+
+@test "gate: a PR without the milestone-gate label passes (#1148)" {
+    _stub_gh
+    STUB_LABELS=$'bug\nenhancement'
+    run approval_gate_run pull_request 5 '' o/r
+    assert_success
+}
+
+@test "gate: milestone-gate label and no approval fails (#1148)" {
+    _stub_gh
+    STUB_LABELS='milestone-gate'
+    STUB_COMMENTS='[]'
+    run approval_gate_run pull_request 5 '' o/r
+    assert_failure
+    assert_output --partial "${MISSING}"
+}
+
+@test "gate: milestone-gate label and an OWNER approval passes (#1148)" {
+    _stub_gh
+    STUB_LABELS='milestone-gate'
+    STUB_COMMENTS="$(_comments_json OWNER "${PHRASE}")"
+    run approval_gate_run pull_request 5 '' o/r
+    assert_success
+}
+
+@test "gate: an agent-marked OWNER comment does not approve (#1148)" {
+    _stub_gh
+    STUB_LABELS='milestone-gate'
+    STUB_COMMENTS="$(_comments_json OWNER "[claude] ${PHRASE}")"
+    run approval_gate_run pull_request 5 '' o/r
+    assert_failure
+}
+
+@test "gate: a non-OWNER comment with the phrase does not approve (#1148)" {
+    _stub_gh
+    STUB_LABELS='milestone-gate'
+    local _assoc
+    for _assoc in MEMBER COLLABORATOR CONTRIBUTOR NONE; do
+        STUB_COMMENTS="$(_comments_json "${_assoc}" "${PHRASE}")"
+        run approval_gate_run pull_request 5 '' o/r
+        assert_failure
+    done
+}
+
+@test "gate: merge_group parses the PR number from the queue ref and queries that PR (#1148)" {
+    _stub_gh
+    STUB_LABELS='milestone-gate'
+    STUB_COMMENTS="$(_comments_json OWNER "${PHRASE}")"
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    assert_success
+    run grep -c 'repos/o/r/issues/77/' "${STUB_LOG}"
+    assert_output 2
+}
+
+@test "gate: merge_group with a gate label and no approval fails (#1148)" {
+    _stub_gh
+    STUB_LABELS='milestone-gate'
+    STUB_COMMENTS='[]'
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    assert_failure
+}
+
+@test "gate: merge_group without the label passes (#1148)" {
+    _stub_gh
+    STUB_LABELS='bug'
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    assert_success
+}
+
+@test "gate: merge_group with an unparsable ref fails closed and queries nothing (#1148)" {
+    _stub_gh
+    STUB_LABELS='bug'
+    run approval_gate_run merge_group '' 'refs/heads/gh-readonly-queue/main/pr-x' o/r
+    assert_failure
+    [[ ! -s "${STUB_LOG}" ]]
+}
+
+@test "gate: an unreadable PR fails closed on both events (#1148)" {
+    _stub_gh
+    STUB_GH_FAIL=1
+    run approval_gate_run pull_request 5 '' o/r
+    assert_failure
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    assert_failure
+}
+
+@test "gate: a pull_request event with a missing or non-numeric PR number fails closed (#1148)" {
+    _stub_gh
+    STUB_LABELS='bug'
+    run approval_gate_run pull_request '' '' o/r
+    assert_failure
+    run approval_gate_run pull_request 'x;1' '' o/r
+    assert_failure
+}
+
+@test "gate: other events (push) have no PR and pass without querying (#1148)" {
+    _stub_gh
+    run approval_gate_run push '' '' o/r
+    assert_success
+    [[ ! -s "${STUB_LOG}" ]]
+}
