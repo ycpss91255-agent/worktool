@@ -44,15 +44,16 @@ permissions:
   pull-requests: read
   issues: read
 
-concurrency:
-  group: milestone-gate-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+# No concurrency group (issue #1120). Any group cancels a still-pending run
+# when a newer one arrives, even with cancel-in-progress: false, and a
+# cancelled run leaves a cancelled check run on the head that makes the PR
+# UNSTABLE. Runs therefore all complete; the evaluate step re-reads the PR
+# after posting so the last status posted always reflects the latest state.
 
 jobs:
   # The job id and name must never equal the status context
   # `milestone-gate-approval` (issue #258): a same-named check run would also
-  # satisfy or block the required check, and when concurrency cancels an
-  # older run its cancelled check run blocks an already approved PR.
+  # satisfy or block the required check.
   evaluate:
     name: evaluate-approval
     runs-on: ubuntu-latest
@@ -71,25 +72,74 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail
           source lib/approval.sh
-          sha="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')" || exit 1
-          labels="$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name')" || exit 1
-          records="${RUNNER_TEMP}/comments"
-          # One NUL-terminated `<author_association>\t<body>` record per comment.
-          gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
-            | jq -j '.[] | .author_association + "\t" + (.body // "") + "\u0000"' \
-            > "${records}" || exit 1
-          if reason="$(approval_evaluate "${labels}" < "${records}")"; then
-            state=success
-          else
-            state=failure
+          # Read through a short retry so one transient API error is not
+          # taken for a failed read.
+          api_retry() {
+            local try
+            for try in 1 2 3; do
+              gh api "$@" && return 0
+              sleep 2
+            done
+            return 1
+          }
+          known_sha="${EVENT_HEAD_SHA:-}"
+          # Fail closed (issue #1120): when the PR cannot be read, an old
+          # `success` must not survive, so post `failure` on the last known
+          # head SHA, then fail the run. An issue_comment event carries no
+          # head SHA; if even the first read of it fails there is nothing to
+          # post to and only the red run remains.
+          fail_closed() {
+            echo "PR #${PR_NUMBER}: API read failed" >&2
+            if [ -n "${known_sha}" ]; then
+              gh api -X POST "repos/${REPO}/statuses/${known_sha}" \
+                -f state=failure \
+                -f context=milestone-gate-approval \
+                -f description="無法讀取 PR 狀態,保守視為未核准" \
+                -f target_url="${RUN_URL}" > /dev/null || true
+            fi
+            exit 1
+          }
+          evaluate() {
+            sha="$(api_retry "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')" || return 1
+            known_sha="${sha}"
+            labels="$(api_retry --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name')" || return 1
+            records="${RUNNER_TEMP}/comments"
+            # One NUL-terminated `<author_association>\t<body>` record per comment.
+            api_retry --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              | jq -j '.[] | .author_association + "\t" + (.body // "") + "\u0000"' \
+              > "${records}" || return 1
+            if reason="$(approval_evaluate "${labels}" < "${records}")"; then
+              state=success
+            else
+              state=failure
+            fi
+          }
+          # Runs are not serialised (issue #1120), so a slower, older run can
+          # post after a newer one. Post, then re-read the PR; repeat until
+          # two reads agree, so the last status posted is always the answer
+          # for the latest PR state.
+          last=""
+          converged=0
+          for attempt in 1 2 3 4; do
+            evaluate || fail_closed
+            if [ "${sha}:${state}:${reason}" = "${last}" ]; then
+              converged=1
+              break
+            fi
+            echo "PR #${PR_NUMBER} ${sha}: ${state} - ${reason}"
+            gh api -X POST "repos/${REPO}/statuses/${sha}" \
+              -f state="${state}" \
+              -f context=milestone-gate-approval \
+              -f description="${reason}" \
+              -f target_url="${RUN_URL}" > /dev/null || exit 1
+            last="${sha}:${state}:${reason}"
+          done
+          if [ "${converged}" -ne 1 ]; then
+            echo "PR #${PR_NUMBER}: status did not settle after 4 attempts" >&2
+            exit 1
           fi
-          echo "PR #${PR_NUMBER} ${sha}: ${state} - ${reason}"
-          gh api -X POST "repos/${REPO}/statuses/${sha}" \
-            -f state="${state}" \
-            -f context=milestone-gate-approval \
-            -f description="${reason}" \
-            -f target_url="${RUN_URL}" > /dev/null || exit 1

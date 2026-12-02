@@ -23,12 +23,20 @@
 #     the PR head SHA, success or failure;
 #   - ci.yml is untouched by it: ci.yml does not mention the context;
 #   - no job id or job `name:` equals the status context (issue #258): a job
-#     named `milestone-gate-approval` creates a check run of that name, and
-#     when concurrency cancels an older run the cancelled check run is taken
-#     as the required check's result and blocks an approved PR. The required
-#     check must map only to the commit status this workflow sets. (ci.yml's
-#     `ci-passed` is the opposite on purpose: there the job itself IS the
-#     required check, so its job name equals the check name.)
+#     named `milestone-gate-approval` creates a check run of that name that
+#     could satisfy or block the required check. The required check must map
+#     only to the commit status this workflow sets. For the same reason
+#     there is no concurrency group (issue #1120): any group cancels a
+#     pending older run and leaves a cancelled check run that makes the PR
+#     UNSTABLE; runs all complete and re-read the PR after posting until the
+#     status is stable (ci.yml's `ci-passed` is the opposite on purpose:
+#     there the job itself IS the required check, so its job name equals
+#     the check name);
+#   - it fails closed (issue #1120): reads are retried, and when the PR
+#     still cannot be read a `failure` status is posted on the last known
+#     head SHA, so an old `success` never outlives an unreadable state;
+#   - untrusted event text (comment bodies, titles, branch names) is never
+#     interpolated into the script; it is read as API data only.
 #
 # HOW
 #   Textual assertions on the checked-in YAML (the test image has no YAML
@@ -172,4 +180,39 @@ _permissions() {
     refute_line 'milestone-gate-approval'
     refute_line "'milestone-gate-approval'"
     refute_line '"milestone-gate-approval"'
+}
+
+@test "a run re-reads the PR after posting and re-posts until the answer is stable (issue #1120)" {
+    run _body
+    assert_line --partial 'for attempt in'
+    assert_line --partial 'converged'
+}
+
+@test "there is no concurrency block, so no run is ever cancelled (issue #1120)" {
+    run _body
+    refute_line --regexp '^concurrency:'
+    refute_line --partial 'cancel-in-progress'
+}
+
+@test "a failed API read posts a failure status instead of leaving the old one (fail closed, issue #1120)" {
+    run _body
+    assert_line --partial 'fail_closed'
+    assert_line --partial 'EVENT_HEAD_SHA'
+    refute_line --partial 'evaluate || exit 1'
+}
+
+@test "every gh api read goes through the retrying helper (issue #1120)" {
+    run _body
+    assert_line --partial 'api_retry()'
+    refute_line --regexp '(sha|labels)="\$\(gh api'
+    refute_line --regexp '^ *gh api --paginate'
+}
+
+@test "untrusted event text (comment body, titles, branch names) is never interpolated into the script" {
+    run _body
+    refute_line --partial 'github.event.comment'
+    refute_line --partial 'github.event.issue.title'
+    refute_line --partial 'github.event.pull_request.title'
+    refute_line --partial 'github.head_ref'
+    refute_line --partial 'github.event.pull_request.head.ref'
 }

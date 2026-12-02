@@ -111,7 +111,7 @@ _same_text() {
 }
 
 _publish() {
-    local _record="$1" _body="$1" _cid _on_issue _posted=0 _item _run _head
+    local _record="$1" _body="$1" _cid _url _text _on_issue=false _posted=0 _item _run _head
     realbox_record_check "${_record}" || return 1
     _item="$(realbox_record_field "${_record}" item)" || { guard_fail "no item in ${_record}"; return 1; }
     _run="$(realbox_record_field "${_record}" run)" || { guard_fail "no run in ${_record}"; return 1; }
@@ -122,11 +122,15 @@ _publish() {
         _expected_body "${_record}" "${_W}/body.md" || return 1
         _body="${_W}/body.md"
     fi
-    _cid="$(_comment_post_readback "${_body}" "${_W}/posted.json")" || return 1
-    _on_issue="$(jq -r --arg iss "${ISSUE}" '.issue_url | endswith("/issues/" + $iss)' "${_W}/posted.json")" \
-        || { guard_fail "judging comment ${_cid} failed"; return 1; }
-    jq -j '.body' "${_W}/posted.json" >"${_W}/read.md" \
-        || { guard_fail "reading the body of comment ${_cid} failed"; return 1; }
+    _cid="$(_comment_post_readback "${_body}" "${_W}/posted.txt")" || return 1
+    # posted.txt is gh --jq output: the issue_url line, then the comment body.
+    {
+        IFS= read -r _url || { guard_fail "reading the issue of comment ${_cid} failed"; return 1; }
+        [[ "${_url}" == */issues/"${ISSUE}" ]] && _on_issue=true
+        # gh --jq ends the body with one newline of its own; GitHub keeps none.
+        _text="$(cat)" || { guard_fail "reading the body of comment ${_cid} failed"; return 1; }
+        printf '%s\n' "${_text}" >"${_W}/read.md" || { guard_fail "saving the body of comment ${_cid} failed"; return 1; }
+    } <"${_W}/posted.txt"
     if [[ "${_on_issue}" == true ]] && _same_text "${_body}" "${_W}/read.md"; then
         _posted=1
     fi
@@ -166,7 +170,7 @@ main() {
         return 0
     fi
     [[ -n "${_record}" ]] || { _usage_error "a record file is required"; return 2; }
-    guard_require gh jq sha256sum cmp mktemp timeout rm cat mkdir mv || return $?
+    guard_require gh sha256sum cmp mktemp timeout rm cat mkdir mv || return $?
     trap _cleanup EXIT
     _publish "${_record}"
 }

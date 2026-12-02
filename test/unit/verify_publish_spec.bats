@@ -35,6 +35,13 @@ elif [[ "$1" == api ]]; then
         printf '%s' "$(<"${FAKE_GH_STATE}/read")" >"${FAKE_GH_STATE}/read.trim"
         mv -- "${FAKE_GH_STATE}/read.trim" "${FAKE_GH_STATE}/read"
     fi
+    if [[ "$*" == *'--jq .issue_url, .body'* ]]; then
+        # gh's built-in jq: a string result is printed raw, one result per line.
+        printf '%s\n' "${FAKE_GH_ISSUE_URL:-https://api.github.com/repos/ycpss91255/worktool/issues/22}"
+        cat -- "${FAKE_GH_STATE}/read"
+        printf '\n'
+        exit 0
+    fi
     jq -n --rawfile body "${FAKE_GH_STATE}/read" --arg url "${FAKE_GH_ISSUE_URL:-https://api.github.com/repos/ycpss91255/worktool/issues/22}" \
         '{issue_url: $url, body: $body}'
 else
@@ -61,7 +68,7 @@ STUB
     assert_success
     run cat "${FAKE_GH_STATE}/calls"
     assert_line --index 0 "issue comment 22 --repo ycpss91255/worktool --body-file ${REC}"
-    assert_line --index 1 'api repos/ycpss91255/worktool/issues/comments/9001'
+    assert_line --index 1 'api repos/ycpss91255/worktool/issues/comments/9001 --jq .issue_url, .body'
 }
 
 @test "#1102: publish succeeds when GitHub trims the trailing newline of the stored body" {
@@ -157,10 +164,64 @@ STUB
 @test "#1102: a missing gh is unavailable (exit 3)" {
     local p="${BATS_TEST_TMPDIR}/nogh" t
     mkdir -p "${p}"
-    for t in bash dirname jq sha256sum cmp mktemp timeout rm cat mkdir mv sed; do
+    for t in bash dirname sha256sum cmp mktemp timeout rm cat mkdir mv sed; do
         ln -s "$(command -v "${t}")" "${p}/${t}"
     done
     run --separate-stderr env PATH="${p}" "${PUBLISH}" "${REC}"
     assert_failure 3
     [[ "${stderr:?}" == *'gh not found on PATH'* ]]
+}
+
+# ADR-0011: the development machine has docker, just, gh and git only. The
+# fake gh below emulates `--jq` itself, so no jq exists anywhere on this PATH.
+_path_without_jq() {
+    local p="${BATS_TEST_TMPDIR}/nojq" t
+    mkdir -p "${p}"
+    for t in bash dirname sha256sum cmp mktemp timeout rm cat mkdir mv sed cp head tr date; do
+        ln -sf "$(command -v "${t}")" "${p}/${t}"
+    done
+    ln -sf "${BIN}/gh" "${p}/gh"
+    printf '%s' "${p}"
+}
+
+@test "#1122: publish succeeds with no jq on PATH (gh --jq supplies issue_url and body)" {
+    local p
+    p="$(_path_without_jq)"
+    [ ! -e "${p}/jq" ]
+    run --separate-stderr env PATH="${p}" "${PUBLISH}" "${REC}"
+    assert_success
+    assert_line "publish: posted=1 comment=9001 item=5.1 run=${RID} head=${SHA}"
+    run cmp -- "${REC}" "${FAKE_GH_STATE}/posted"
+    assert_success
+}
+
+@test "#1122: with no jq on PATH a trimmed body still succeeds and a differing read-back fails" {
+    local p
+    p="$(_path_without_jq)"
+    FAKE_GH_TRIM=1 run --separate-stderr env PATH="${p}" FAKE_GH_TRIM=1 "${PUBLISH}" "${REC}"
+    assert_success
+    run --separate-stderr env PATH="${p}" FAKE_GH_TAMPER='s|median=2.0 max=3.0|median=9.0 max=3.0|' "${PUBLISH}" "${REC}"
+    assert_failure 1
+    assert_line "publish: posted=0 comment=9001 item=5.1 run=${RID} head=${SHA}"
+    refute_line --partial 'posted=1'
+    run --separate-stderr env PATH="${p}" FAKE_GH_ISSUE_URL=https://api.github.com/repos/ycpss91255/worktool/issues/23 "${PUBLISH}" "${REC}"
+    assert_failure 1
+    assert_line --partial 'posted=0'
+}
+
+@test "#1122: with no jq on PATH a gh failure fails closed" {
+    local p
+    p="$(_path_without_jq)"
+    run --separate-stderr env PATH="${p}" FAKE_GH_COMMENT_RC=1 "${PUBLISH}" "${REC}"
+    assert_failure 1
+    [[ "${stderr:?}" == *'gh issue comment failed'* ]]
+    run --separate-stderr env PATH="${p}" FAKE_GH_API_RC=1 "${PUBLISH}" "${REC}"
+    assert_failure 1
+    [[ "${stderr:?}" == *'re-reading comment 9001 failed'* ]]
+    refute_output --partial 'posted=1'
+}
+
+@test "#1122: publish.sh and its record lib never call a host jq (gh --jq excepted)" {
+    run grep -nE '(^|[^-[:alnum:]_])jq([^[:alnum:]_]|$)' "${REPO_ROOT}/script/verify/publish.sh" "${REPO_ROOT}/lib/realbox_record.sh"
+    assert_failure 1
 }
