@@ -368,9 +368,11 @@ EOF2
 # after distrobox succeeded. Each case writes its own host user config;
 # setup() gives none, so the #198 cases above link nothing.
 
-# A host ~/.ssh holding one fake key.
+# A host ~/.ssh holding one fake key, opted in with `link=.ssh`: it is not a
+# default link any more (issue #1130).
 _user_config() {
-    mkdir -p "${HOME}/.ssh"
+    mkdir -p "${HOME}/.ssh" "$(dirname -- "${CONFIG}")"
+    printf 'link=.ssh\n' >>"${CONFIG}"
     printf 'fake-private-key\n' >"${HOME}/.ssh/id_test"
 }
 
@@ -382,6 +384,21 @@ _user_config() {
     assert_equal "$(readlink "${HOME}/dev-box/.ssh")" "${HOME}/.ssh"
     assert_equal "$(cat "${HOME}/dev-box/.ssh/id_test")" "fake-private-key"
     assert_line "[INFO] link: ${HOME}/dev-box/.ssh -> ${HOME}/.ssh"
+}
+
+@test "#1130: without link=.ssh a host ~/.ssh is not linked, and an old default link is warned about" {
+    mkdir -p "${HOME}/.ssh" "${HOME}/dev-box"
+    printf 'fake-private-key\n' >"${HOME}/.ssh/id_test"
+    cd "${REPO_ROOT}"
+    run "${ASSEMBLE}"
+    assert_success
+    [[ ! -e "${HOME}/dev-box/.ssh" && ! -L "${HOME}/dev-box/.ssh" ]] || fail ".ssh was linked by default"
+    ln -s "${HOME}/.ssh" "${HOME}/dev-box/.ssh"
+    run "${ASSEMBLE}"
+    assert_success
+    assert_output --partial "[WARN]"
+    assert_output --partial "link=.ssh"
+    assert_equal "$(readlink "${HOME}/dev-box/.ssh")" "${HOME}/.ssh"
 }
 
 @test "#199: the links follow --home, the same box HOME distrobox and the state file get" {
