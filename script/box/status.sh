@@ -91,15 +91,16 @@ _report_key() {
     printf '%s: %s (%s)\n' "${_key}" "${_value}" "${_source:-default}"
 }
 
-# Print `<label>: <file> (managed block: present|absent|MALFORMED - ...)`.
-# Malformed markers are what setup.sh refuses to rewrite, so the report
-# says so rather than calling the block present.
+# An expected body ($3) lets the report distinguish an outdated block.
 _report_block() {
-    local _label="$1" _file="$2" _state="absent" _problem
+    local _label="$1" _file="$2" _expected="${3:-}" _state="absent" _problem
     if ! _problem="$(enter_block_check "${_file}")"; then
         _state="MALFORMED - ${_problem}; fix or remove the markers, then re-run: just box setup"
     elif enter_block_present "${_file}"; then
         _state="present"
+        if [[ -n "${_expected}" && "$(enter_block_body "${_file}")" != "${_expected}" ]]; then
+            _state="outdated - run: just box setup"
+        fi
     fi
     printf '%s: %s (managed block: %s)\n' "${_label}" "${_file}" "${_state}"
 }
@@ -116,7 +117,7 @@ _config_check() {
 }
 
 _report() {
-    local _key
+    local _key _box
     _config_check || return 1
     if config_exists; then
         config_say "config: "
@@ -127,7 +128,9 @@ _report() {
         _report_key "${_key}"
     done < <(enter_keys)
     _report_ghostty
-    _report_block distrobox.conf "$(enter_distrobox_conf)"
+    _box="$(config_get box)"
+    _report_block distrobox.conf "$(enter_distrobox_conf)" \
+        "$(enter_distrobox_conf_body "${_box:-$(enter_default box)}")"
     _report_wrapper
     _report_distrobox
     _report_links
