@@ -1,47 +1,34 @@
 #!/usr/bin/env bats
 # test/unit/milestone_gate_yml_spec.bats - .github/workflows/milestone-gate.yml
-# wiring (issue #187)
+# wiring (issues #187, #1148)
 #
 # WHAT THIS PROVES
-#   The workflow that turns lib/approval.sh into the `milestone-gate-approval`
-#   commit status is wired as issue #187 specifies:
+#   Since issue #1148 the milestone approval check lives inside ci.yml's
+#   `ci-passed` (it must also run on merge_group, where a commit status on
+#   the PR head cannot satisfy the queue). milestone-gate.yml is reduced to
+#   the re-evaluation trigger: decision recorded here, an issue_comment
+#   event (an approval appearing, being edited or deleted) re-runs the
+#   `ci-passed` job of the PR's latest ci.yml run. Label changes need no
+#   trigger here: ci.yml itself runs on labeled / unlabeled.
 #
-#   - it triggers on pull_request_target (opened, synchronize, reopened,
-#     labeled, unlabeled) and on issue_comment (created, edited, deleted),
-#     never on pull_request, and the job runs for an issue_comment only when
-#     the issue is a PR;
-#   - it runs only trusted code: both triggers execute the workflow file of
-#     the default branch, and the checkout is pinned to the default branch
-#     without persisted credentials, so a PR's own lib/approval.sh (or any
-#     other file it changes) never runs while the token holds statuses:
-#     write; PR data (head SHA, labels, comments) is read through gh api;
-#   - permissions are exactly statuses: write, pull-requests: read,
-#     issues: read, plus contents: read (checkout of this private repo);
-#   - it sources lib/approval.sh and calls approval_evaluate (the rule is
-#     not re-implemented in YAML);
-#   - it posts a commit status with context `milestone-gate-approval` on
-#     the PR head SHA, success or failure;
-#   - ci.yml is untouched by it: ci.yml does not mention the context;
-#   - no job id or job `name:` equals the status context (issue #258): a job
-#     named `milestone-gate-approval` creates a check run of that name that
-#     could satisfy or block the required check. The required check must map
-#     only to the commit status this workflow sets. For the same reason
-#     there is no concurrency group (issue #1120): any group cancels a
-#     pending older run and leaves a cancelled check run that makes the PR
-#     UNSTABLE; runs all complete and re-read the PR after posting until the
-#     status is stable (ci.yml's `ci-passed` is the opposite on purpose:
-#     there the job itself IS the required check, so its job name equals
-#     the check name);
-#   - it fails closed (issue #1120): reads are retried, and when the PR
-#     still cannot be read a `failure` status is posted on the last known
-#     head SHA, so an old `success` never outlives an unreadable state;
-#   - untrusted event text (comment bodies, titles, branch names) is never
-#     interpolated into the script; it is read as API data only.
+#   - it triggers on issue_comment (created, edited, deleted) only; never on
+#     pull_request or pull_request_target, and it runs only when the issue
+#     is a PR;
+#   - it runs no PR code: there is no checkout at all, PR data is read
+#     through gh api;
+#   - permissions are exactly actions: write (re-run a job), issues: read
+#     and pull-requests: read;
+#   - it no longer posts the `milestone-gate-approval` commit status, and
+#     no job id or name equals that context or `ci-passed`;
+#   - it re-runs only the `ci-passed` job, and only for a PR that carries
+#     the `milestone-gate` label;
+#   - it has no concurrency group (a cancelled run would leave a cancelled
+#     check run, issue #1120);
+#   - untrusted event text is never interpolated into the script.
 #
 # HOW
 #   Textual assertions on the checked-in YAML (the test image has no YAML
-#   parser), comment lines dropped. It guards against accidental breakage;
-#   the behaviour proof is the status on a real PR.
+#   parser), comment lines dropped.
 
 load "${BATS_TEST_DIRNAME}/../helper/common"
 
@@ -99,68 +86,42 @@ _permissions() {
     assert [ -f "${GATE_YML}" ]
 }
 
-@test "pull_request_target triggers are exactly opened, synchronize, reopened, labeled, unlabeled" {
-    run _types pull_request_target
-    assert_output "$(printf '%s\n' labeled opened reopened synchronize unlabeled)"
-}
-
-@test "there is no pull_request trigger (it would run the PR's own code)" {
-    run _body
-    refute_line --regexp '^  pull_request:'
-}
-
-@test "the job runs for pull_request_target events" {
-    run _body
-    assert_line --regexp "^    if: .*github\.event_name == 'pull_request_target'"
-}
-
-@test "the checkout is pinned to the default branch without persisted credentials" {
-    run _body
-    assert_line --regexp '^          ref: \$\{\{ github\.event\.repository\.default_branch \}\}$'
-    assert_line --regexp '^          persist-credentials: false$'
-}
-
-@test "nothing checks out or fetches the PR head" {
-    run _body
-    refute_line --regexp 'ref: .*pull_request\.head'
-    refute_line --partial 'refs/pull/'
-    refute_line --regexp 'git (fetch|checkout|switch)'
-}
-
 @test "issue_comment triggers are exactly created, edited, deleted" {
     run _types issue_comment
     assert_output "$(printf '%s\n' created deleted edited)"
 }
 
-@test "an issue_comment runs the job only when the issue is a PR" {
+@test "issue_comment is the only trigger (#1148)" {
+    run _body
+    refute_line --regexp '^  pull_request:'
+    refute_line --regexp '^  pull_request_target:'
+    refute_line --regexp '^  (push|schedule|workflow_run|merge_group):'
+}
+
+@test "the job runs only when the issue is a PR" {
     run _body
     assert_line --regexp '^    if: .*github\.event\.issue\.pull_request'
 }
 
-@test "permissions are exactly statuses write, pull-requests read, issues read, contents read" {
+@test "nothing checks out code or fetches the PR head (#1148)" {
+    run _body
+    refute_line --partial 'actions/checkout'
+    refute_line --regexp 'ref: .*pull_request\.head'
+    refute_line --partial 'refs/pull/'
+    refute_line --regexp 'git (fetch|checkout|switch)'
+    refute_line --partial 'source lib/'
+}
+
+@test "permissions are exactly actions write, issues read, pull-requests read (#1148)" {
     run _permissions
-    assert_output "$(printf '%s\n' 'contents: read' 'issues: read' 'pull-requests: read' 'statuses: write')"
+    assert_output "$(printf '%s\n' 'actions: write' 'issues: read' 'pull-requests: read')"
 }
 
-@test "the job sources lib/approval.sh and calls approval_evaluate" {
+@test "it no longer posts the milestone-gate-approval commit status (#1148)" {
     run _body
-    assert_line --partial 'source lib/approval.sh'
-    assert_line --partial 'approval_evaluate'
-}
-
-@test "the status context is milestone-gate-approval on the PR head SHA" {
-    run _body
-    assert_line --partial 'context=milestone-gate-approval'
-    assert_line --partial '/statuses/'
-    assert_line --partial '.head.sha'
-}
-
-@test "the status state is success or failure only" {
-    run _body
-    assert_line --partial 'state=success'
-    assert_line --partial 'state=failure'
-    refute_line --partial 'state=pending'
-    refute_line --partial 'state=error'
+    refute_line --partial 'milestone-gate-approval'
+    refute_line --partial '/statuses/'
+    refute_line --partial 'statuses: write'
 }
 
 @test "ci.yml does not carry the milestone-gate-approval context" {
@@ -168,44 +129,28 @@ _permissions() {
     assert_output 0
 }
 
-@test "the workflow has at least one job id and one job name" {
+@test "no job id or job name equals milestone-gate-approval or ci-passed" {
     run _job_ids_and_names
     assert_success
     assert [ "${#lines[@]}" -ge 2 ]
-}
-
-@test "no job id or job name equals the status context milestone-gate-approval" {
-    run _job_ids_and_names
-    assert_success
     refute_line 'milestone-gate-approval'
-    refute_line "'milestone-gate-approval'"
-    refute_line '"milestone-gate-approval"'
+    refute_line 'ci-passed'
 }
 
-@test "a run re-reads the PR after posting and re-posts until the answer is stable (issue #1120)" {
+@test "it re-runs only the ci-passed job of the PR's latest ci.yml run, for a gate-labelled PR (#1148)" {
     run _body
-    assert_line --partial 'for attempt in'
-    assert_line --partial 'converged'
+    assert_line --partial 'workflows/ci.yml/runs'
+    assert_line --partial 'milestone-gate'
+    assert_line --partial 'ci-passed'
+    assert_line --regexp 'actions/jobs/.*/rerun'
+    refute_line --partial 'gh run rerun --failed'
+    refute_line --regexp 'actions/runs/.*/rerun'
 }
 
 @test "there is no concurrency block, so no run is ever cancelled (issue #1120)" {
     run _body
     refute_line --regexp '^concurrency:'
     refute_line --partial 'cancel-in-progress'
-}
-
-@test "a failed API read posts a failure status instead of leaving the old one (fail closed, issue #1120)" {
-    run _body
-    assert_line --partial 'fail_closed'
-    assert_line --partial 'EVENT_HEAD_SHA'
-    refute_line --partial 'evaluate || exit 1'
-}
-
-@test "every gh api read goes through the retrying helper (issue #1120)" {
-    run _body
-    assert_line --partial 'api_retry()'
-    refute_line --regexp '(sha|labels)="\$\(gh api'
-    refute_line --regexp '^ *gh api --paginate'
 }
 
 @test "untrusted event text (comment body, titles, branch names) is never interpolated into the script" {

@@ -12,7 +12,8 @@ worktool/
 ├── lib/                 共用 bash helper(被 tool/box/script 腳本 source)
 │   ├── log.sh           日誌 helper:log_info / log_warn / log_error(寫入 stderr)
 │   ├── manifest.sh      盒子清單 helper:manifest_name / manifest_image / manifest_validate
-│   ├── approval.sh      milestone-gate 核准判斷(純函式,不呼叫 GitHub API):approval_evaluate / approval_is_human_approval(#187)
+│   ├── approval.sh      milestone-gate 核准判斷(純函式,不呼叫 GitHub API):approval_evaluate / approval_is_human_approval(#187)、approval_pr_from_merge_group_ref(#1148)
+│   ├── approval_gate.sh ci-passed 的核准 gate:approval_gate_run 以 gh api 取標籤與留言再交給 approval.sh(#1148)
 │   ├── attribution.sh   署名行判斷(純函式、一份樣式表):attribution_find / attribution_patterns;agent hook enforce_no_attribution 與 CI 檢查(#271)共用(#270)
 │   ├── commit_attribution.sh  commit 訊息與 PR 說明署名檢查:事件範圍、違規 SHA 與行、修正提示(#271)
 │   ├── auto_merge.sh    機器人自動合併決策(純函式,不呼叫 GitHub API):auto_merge_decide 輸出 enable / skip / disable(#1149)
@@ -76,11 +77,11 @@ worktool/
 │   │   ├── ci_prior_run_spec.bats  lib/ci_prior_run.sh:挑最新 code run、未完成或缺 leg 一律失敗、verify-all 依目前標籤要求(#688)
 │   │   ├── auto_merge_spec.bats  lib/auto_merge.sh:標籤路徑 enable、milestone-gate／draft／fork 一律 skip、synchronize 等 disable、里程碑路徑依核准、未知輸入 fail closed(#1149)
 │   │   ├── auto_merge_yml_spec.bats  auto-merge.yml 的觸發事件、最小權限、只用 github.token、不 checkout PR 程式碼、--auto --merge --match-head-commit(文字層級,#1149)
-│   │   ├── approval_spec.bats    lib/approval.sh:未貼標籤、有標籤無核准、非 OWNER、agent 標記開頭、正確核准(#187)
+│   │   ├── approval_spec.bats    lib/approval.sh、lib/approval_gate.sh:未貼標籤、有標籤無核准、非 OWNER、agent 標記開頭、正確核准(#187);佇列 ref 解析與 PR/merge_group 的 gate 決策、查詢失敗即失敗(#1148)
 │   │   ├── attribution_spec.bats  lib/attribution.sh:三種署名行在任何位置、大小寫都抓到並原樣列出,只提到 claude 的一般文字不算(#270)
 │   │   ├── commit_attribution_spec.bats  lib/commit_attribution.sh:三種署名、正常訊息、merge commit、範圍外舊 commit 與 PR 說明(#271)
 │   │   ├── commit_email_spec.bats  lib/commit_email.sh:noreply 通過、一般 email 失敗、noreply@github.com committer 不豁免 author、偽造日期／web-flow committer 不能繞過、範圍輸入狀態矩陣(事件用到的欄位缺值即擋、另一事件的欄位忽略)與實際檢查的 commit 集合、git log 往返(#234);以 stub 的 gh 測 noreply ID 核對:一致通過、不一致失敗並列出兩個 ID、查詢失敗或回傳非數字判失敗、格式錯誤不查詢即擋、同一 login 一輪只查一次、noreply@github.com committer 與舊式無 ID 地址不查詢(#515)
-│   │   ├── milestone_gate_yml_spec.bats  milestone-gate.yml 的觸發事件、權限、只跑 main 的可信 checkout、status context 名稱、job 不與 context 同名(文字層級)
+│   │   ├── milestone_gate_yml_spec.bats  milestone-gate.yml 只剩 issue_comment 重跑觸發:觸發事件、權限、不 checkout、只重跑 ci-passed、job 不與必要檢查同名(文字層級,#1148)
 │   │   ├── adr_spec.bats         所有 invariant ADR 的資料驅動格式守門:四節非空、引用 spec 存在、待補揭露
 │   │   ├── adr/                  各 ADR 特有的語意斷言(依 ADR 編號分檔:0004、0005、0006、0007、0008、0009、0010、0011、0012、0013)
 │   │   │   ├── 0004_spec.bats   ADR 0004 的討論、引用案例、writer、狀態鍵例外與 contract 對齊
@@ -181,8 +182,8 @@ worktool/
 ├── justfile             使用者介面入口:六個 `mod?`(test / box / verify / agent / worktree / job)+ `default`(= just --list)
 └── .github/workflows/
     ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總；merge_group(merge queue)事件走 code 路徑(#1145);只改 PR 說明／標題／標籤時走 meta 路徑,跳過測試 tier、改要求同一 head sha 最新 code run 全綠(#688)
-    ├── milestone-gate.yml  PR / PR 留言事件時以 lib/approval.sh 判斷,設 commit status `milestone-gate-approval`(#187)
-    └── auto-merge.yml   `ready-to-merge` 標籤(或里程碑 PR 的維護者核准留言)觸發,以 github-actions[bot] 啟用 auto-merge(#1149)
+    ├── auto-merge.yml   `ready-to-merge` 標籤(或里程碑 PR 的維護者核准留言)觸發,以 github-actions[bot] 啟用 auto-merge(#1149)
+    └── milestone-gate.yml  PR 留言事件時重跑最新 ci.yml 的 `ci-passed` job(核准檢查已併入 ci-passed,#1148)
 ```
 
 命名採全單數(沿用 init_ubuntu 慣例):`test/`、`script/`、`doc/`、`lib/`、
@@ -758,29 +759,38 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   不判讀檔案內容。`test/unit/review_log_spec.bats` 驗證 Git 歷史，
   `test/unit/ci_yml_spec.bats` 驗證 CI 接線。
 
-### milestone 驗收 PR 的核准 gate(`milestone-gate-approval`,#187)
+### milestone 驗收 PR 的核准 gate(併入 `ci-passed`,#187、#1148)
 
 - **規則**:貼了 `milestone-gate` 標籤的 PR(milestone 驗收 PR)合併前,必須有維護者在
   該 PR 上留下核准紀錄;沒貼標籤的 PR 不受影響。
 - **核准格式**:一則留言,作者 `author_association` 為 `OWNER`,本文(忽略開頭空白)不以
   任一 agent 名稱標記(`[claude]`、`[codex]`、`[agy]`、`[gemini]`)開頭,內容含「允許合併」。
-- **機制**:`.github/workflows/milestone-gate.yml` 觸發於 `pull_request_target`(opened、
-  synchronize、reopened、labeled、unlabeled)與 `issue_comment`(created、edited、
-  deleted;只處理 PR 的留言),以 `gh api` 取標籤與留言,把留言轉成
-  `<author_association>\t<body>` 的 NUL 分隔紀錄交給 `lib/approval.sh` 的
-  `approval_evaluate`(純函式,不呼叫 GitHub API,與 agent 端 hook #190 共用),
-  再於 PR head SHA 設 commit status `milestone-gate-approval`:未貼標籤或已核准為
-  success,否則 failure,description 為「需要維護者留言:允許合併」。權限只有
-  `statuses: write`、`pull-requests: read`、`issues: read`,加上 checkout 私有 repo
-  需要的 `contents: read`。`ci.yml` 與 `ci-passed` 不變;這個 PR 合併後,
-  `milestone-gate-approval` 才另外列入 main 的 required status checks(與
-  `ci-passed` 並列),避免合併前就擋住所有 PR。`test/unit/approval_spec.bats`
-  測判斷規則,`test/unit/milestone_gate_yml_spec.bats` 以文字層級釘住觸發事件、
-  權限與 context 名稱。
-- **job 不與必要檢查同名**(#258):job id 為 `evaluate`、名稱為 `evaluate-approval`,
-  不得等於 `milestone-gate-approval`,讓必要檢查只對應 workflow 設定的 commit status;
-  否則同名 check run 被 `concurrency` 取消時,會被 branch protection 當成必要檢查的結果,
-  擋住已核准的 PR。`ci.yml` 的 `ci-passed` 則是刻意以 job 本身當必要檢查,不受此限。
+- **機制(#1148)**:合併佇列要求必要檢查回報在佇列的暫存 merge-group commit 上,PR head
+  上的 commit status 滿足不了,所以核准檢查改併入 `ci.yml` 的 `ci-passed`,org ruleset
+  只需要 `ci-passed` 一個必要檢查。`ci-passed` 的「Milestone approval gate」步驟在每個
+  事件都跑:`pull_request` 用 payload 的 PR 編號,`merge_group` 由
+  `github.event.merge_group.head_ref`(`refs/heads/gh-readonly-queue/<base>/pr-<N>-<sha>`)
+  經 `approval_pr_from_merge_group_ref` 解析 PR 編號,其他事件(push)沒有 PR 直接通過。
+  `lib/approval_gate.sh` 的 `approval_gate_run` 以 `gh api`(重試)讀該 PR 的即時標籤與
+  留言,把留言轉成 `<author_association>\t<body>` 的 NUL 分隔紀錄交給 `lib/approval.sh`
+  的 `approval_evaluate`(純函式,不呼叫 GitHub API,與 agent 端 hook #190 共用,片語與
+  規則不變)。編號解析失敗、標籤或留言讀不到一律讓 `ci-passed` 失敗(fail closed)。
+  `ci-passed` 為此多要 `issues: read`。
+- **重新評估**:核准留言出現、修改、刪除時 ci.yml 不會自己重跑,所以
+  `.github/workflows/milestone-gate.yml` 縮減為只監聽 `issue_comment`(created、edited、
+  deleted;只處理 PR 的留言):對貼了標籤的 PR,找該 head SHA 最新的 ci.yml
+  `pull_request` run,等它結束後只重跑其中的 `ci-passed` job(`actions: write`、
+  `issues: read`、`pull-requests: read`,不 checkout 任何程式碼)。標籤變動不需要這條
+  路徑,ci.yml 本身就在 `labeled` / `unlabeled` 觸發。它不再發 `milestone-gate-approval`
+  commit status,該 status 也不再是 required check(classic protection 於移轉作業 g 移除,#1144)。
+- **job 不與必要檢查同名**(#258、#1148):milestone-gate.yml 的 job id 與名稱為
+  `rerun-gate`,不得等於 `ci-passed` 或 `milestone-gate-approval`,否則同名 check run
+  會被當成必要檢查的結果。
+- **只信預設分支的規則**:`ci-passed` 在一般 checkout 之外,另把預設分支的 `lib/`
+  checkout 到 `.trusted/`(`persist-credentials: false`)並 source 它,PR 改了
+  `lib/approval*.sh` 也鬆不了自己的 gate;改動規則的 PR 合併後才生效。
+  `test/unit/approval_spec.bats` 測解析函式與 gate 決策(以 stub 的 `gh`),
+  `test/unit/ci_yml_spec.bats` 與 `test/unit/milestone_gate_yml_spec.bats` 以文字層級釘住接線。
 - **已知限制**:agent 用維護者的 token 發留言,GitHub 上無法區分維護者本人與 agent
   代發;這道檢查擋的是「忘了等核准」,擋不住 agent 冒名寫「允許合併」。後者由
   agent 端的 Claude Code PreToolUse(Bash)hook `.agents/hook/enforce_milestone_gate_approval.sh`
@@ -916,7 +926,7 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
       呼叫的程式;以 IP 位址、DNS 別名或轉址連到 API(網址裡沒有可辨識的 API host)。這一類沒有邊界(任何語言、任何組字方式),agent 端 hook 只做到上述後盾;
       並非「不認得的直譯器都擋得住」。
     - **合併仍由伺服器端保證**:未核准的合併不論從哪裡發出,都會被 main 的 required status
-      check `milestone-gate-approval`(#187)擋下;hook 剩下的缺口只有「刻意以上述不檢查的
+      check `ci-passed`(內含核准檢查,#187、#1148)擋下;hook 剩下的缺口只有「刻意以上述不檢查的
       方式發冒名核准留言」。若為此擋下所有腳本執行,會擋掉 `just test` 等日常工作。
   - 只看真正啟動的 gh(`lib/subcommand.sh`),前置的 `timeout`/`gtimeout` 連同選項
     (含帶值的 `-k 5`、`--signal TERM`)與時限一併略過(`hook_timeout_lead`),
@@ -924,14 +934,6 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
     都只是資料(但仍受上述 tripwire 檢查)。其餘指令放行且不呼叫 gh。
     `test/matrix/enforce_milestone_gate_approval_spec.bats` 以 PATH 上的 gh stub 測,
     不連網。
-- **只跑 main 上的可信程式碼**(codex 第 1 輪):workflow 持有 `statuses: write`,PR 能改的
-  程式碼一律不執行。觸發用 `pull_request_target` 而非 `pull_request`,與 `issue_comment`
-  一樣跑預設分支上的 workflow 檔;checkout 釘在預設分支(`ref` 為 default branch、
-  `persist-credentials: false`),不 checkout 也不執行 PR head,所以 source 的
-  `lib/approval.sh` 永遠是 main 的版本。PR 只當 API 資料讀:head SHA、標籤、留言都走
-  `gh api`。因此改動判斷規則或 workflow 本身的 PR,合併後才生效;
-  `milestone_gate_yml_spec.bats` 釘住「沒有 `pull_request` 觸發、checkout 釘在預設分支、
-  不取 PR head」。
 
 每個 job 跑的就是使用者打的同一套 `just test <tier>`(matrix 把 job 名稱對應到
 tier:`lint-system-acceptance` -> `just test lint`、`just test system`、`just test acceptance`、`test-unit I/N` -> `just test unit --shard I/N`、`test-matrix` -> `just test matrix`、

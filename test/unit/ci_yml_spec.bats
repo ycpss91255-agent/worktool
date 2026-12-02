@@ -1089,3 +1089,100 @@ _run_aggregator() {
     assert [ "${_g}" -lt "${_p}" ]
     assert [ "${_p}" -lt "${_s}" ]
 }
+
+# --- milestone approval gate inside ci-passed (issue #1148) -------------------
+
+# Print the lines of the named step of ci-passed (comment lines dropped).
+_ci_passed_step() {
+    _job_block ci-passed | awk -v n="      - name: $1" '
+        /^      - name: / { on = ($0 == n) }
+        on { print }
+    '
+}
+
+@test "ci-passed has a milestone approval gate step on every event (#1148)" {
+    run _ci_passed_step 'Milestone approval gate'
+    assert_success
+    assert_output --partial 'approval_gate_run'
+    # Not guarded by `if:`: the step decides per event itself (PR, merge_group, other).
+    refute_line --regexp '^        if:'
+}
+
+@test "the gate rule comes from a trusted default-branch checkout, never the PR's lib (#1148)" {
+    run _ci_passed_step 'Checkout the default branch (trusted approval rule)'
+    assert_success
+    assert_line --partial "ref: \${{ github.event.repository.default_branch }}"
+    assert_line --partial 'persist-credentials: false'
+    assert_line --partial 'path: .trusted'
+    run _ci_passed_step 'Milestone approval gate'
+    assert_line --partial 'gate_lib=.trusted/lib'
+    assert_line --partial "source \"\${gate_lib}/approval_gate.sh\""
+    refute_line --partial 'source lib/approval_gate.sh'
+}
+
+# Run the gate step's script in a scratch checkout whose gate libs are stubs
+# that print where they came from. $1 = "trusted" puts a complete lib in
+# .trusted too; "old-trusted" puts one without the merge_group parser;
+# anything else leaves .trusted empty (the default branch predates the gate).
+_run_gate_step() {
+    local _w="${BATS_TEST_TMPDIR}/gate" _stub
+    mkdir -p "${_w}/lib" "${_w}/.trusted/lib"
+    _stub() {
+        printf '%s\n' "approval_gate_run() { echo \"gate from $2\"; }" > "$1/approval_gate.sh"
+        if [[ "$3" == full ]]; then
+            printf '%s\n' 'approval_pr_from_merge_group_ref() { :; }' > "$1/approval.sh"
+        else
+            : > "$1/approval.sh"
+        fi
+    }
+    _stub "${_w}/lib" pr full
+    case "$1" in
+        trusted) _stub "${_w}/.trusted/lib" trusted full ;;
+        old-trusted) _stub "${_w}/.trusted/lib" trusted old ;;
+    esac
+    _ci_passed_step 'Milestone approval gate' | awk '/^        run: \|/ {on=1; next} on' \
+        | sed 's/^          //' > "${_w}/step.sh"
+    cd "${_w}" && run env EVENT=push PR_NUMBER= MERGE_GROUP_REF= MERGE_GROUP_BASE= MERGE_GROUP_HEAD= REPO=r bash "${_w}/step.sh"
+}
+
+@test "the gate step uses the trusted lib when the default branch has it (#1148)" {
+    _run_gate_step trusted
+    assert_success
+    assert_output --partial 'gate from trusted'
+}
+
+@test "bootstrap: the gate step falls back to the PR's lib while the default branch lacks the gate (#1148)" {
+    _run_gate_step none
+    assert_success
+    assert_output --partial 'gate from pr'
+    _run_gate_step old-trusted
+    assert_success
+    assert_output --partial 'gate from pr'
+}
+
+@test "the gate step reads the merge_group ref and the live PR, with fail-closed inputs (#1148)" {
+    run _ci_passed_step 'Milestone approval gate'
+    assert_line --partial 'github.event.merge_group.head_ref'
+    # A queue group holds up to 5 PRs: the whole base..head range is listed.
+    assert_line --partial 'github.event.merge_group.base_sha'
+    assert_line --partial 'github.event.merge_group.head_sha'
+    assert_line --partial 'github.event.pull_request.number'
+    assert_line --partial 'github.event_name'
+    # Event text reaches the script only through env, never inline.
+    refute_line --regexp 'run: .*\$\{\{'
+}
+
+@test "ci-passed may read issues and pull requests for the gate (#1148)" {
+    run _job_block ci-passed
+    assert_line '      issues: read'
+    assert_line '      pull-requests: read'
+}
+
+@test "the gate step runs before the leg verdict so a failing gate is always reported (#1148)" {
+    run _job_block ci-passed
+    local _gate _verdict
+    _gate="$(grep -n 'name: Milestone approval gate' <<<"${output}" | head -1 | cut -d: -f1)"
+    _verdict="$(grep -n 'name: Verify every leg succeeded' <<<"${output}" | head -1 | cut -d: -f1)"
+    [[ -n "${_gate}" && -n "${_verdict}" ]]
+    (( _gate < _verdict ))
+}
