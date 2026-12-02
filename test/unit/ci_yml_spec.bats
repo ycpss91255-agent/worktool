@@ -292,6 +292,56 @@ _trigger_branches() {
     assert_equal "${_matches}" 1
 }
 
+# --- merge_group event (issue #1145) -----------------------------------------
+
+# Print the merge_group trigger types, one per line, sorted.
+_merge_group_types() {
+    sed -nE '/^  merge_group:$/,/^permissions:$/ s/^    types: \[(.*)\]$/\1/p' "${CI_YML}" \
+        | tr ',' '\n' \
+        | sed -E 's/^ +//; s/ +$//' \
+        | sort
+}
+
+@test "merge_group (checks_requested, main only) triggers CI so the queue gets a ci-passed check (#1145)" {
+    run grep -cE '^  merge_group:$' "${CI_YML}"
+    assert_output 1
+    run _merge_group_types
+    assert_success
+    assert_output checks_requested
+    run _trigger_branches merge_group
+    assert_success
+    assert_output main
+}
+
+@test "a merge_group event takes the code path: the routing expression is true for any non-pull_request event (#1145)" {
+    [[ "${CODE_EXPR}" == "(github.event_name != 'pull_request' || "* ]]
+    run _job_block route
+    assert_line --partial "EVENT: \${{ github.event_name }}/\${{ github.event.action }}"
+}
+
+@test "merge_group never cancels in progress and every PR-payload use is pull_request-guarded (#1145)" {
+    run _job_block verify-all
+    assert_line --partial "github.event_name == 'pull_request' && contains(github.event.pull_request.labels"
+    run _job_block ci-passed
+    assert_line "        if: github.event_name == 'pull_request'"
+    assert_line "          VERIFY_REQUIRED: \${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'milestone-gate') }}"
+    assert_line "          WEIGHTS_REQUIRED: \${{ github.event_name == 'push' }}"
+    run _job_block prior-run
+    assert_line "    if: needs.route.outputs.code == 'false'"
+}
+
+@test "on a merge_group run ci-passed skips PR-only checks but a missing required job still fails (#1145)" {
+    local _gate
+    # merge_group: code path, no verify-all, no weights/seed, prior-run skipped.
+    run _run_aggregator false skipped CODE_PATH=true PRIOR_RESULT=skipped WEIGHTS_REQUIRED=false \
+        WEIGHTS_RESULT=skipped SEED_RESULT=skipped
+    assert_success
+    for _gate in BUILD GATE UNIT_SHARD UNIT_VERDICT SYSTEM_REAL EMAIL ATTRIBUTION REFS REVIEW_LOG; do
+        run _run_aggregator false skipped WEIGHTS_REQUIRED=false "${_gate}_RESULT=skipped"
+        assert_failure
+    done
+}
+
 # --- code path vs meta path (issue #688) -------------------------------------
 
 @test "run-name, concurrency and the route job share one routing expression" {
