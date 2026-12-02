@@ -338,7 +338,6 @@ printf 'flags=%s\nHERDR_SOCKET_PATH=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
 EOF
     chmod +x "${MOCKBIN}/docker" "${MOCKBIN}/distrobox"
     run env DBX_CONTAINER_MANAGER=docker HERDR_SOCKET_PATH=/host/herdr.sock \
-        TMUX_TMPDIR=/tmp/host-tmux \
         "${ASSEMBLE}" --home "${_box_home}"
     assert_success
     assert_line "flags=--env HERDR_SOCKET_PATH"
