@@ -425,7 +425,6 @@ prereq-ok
       ```text
       ripgrep 15.x.x ...
       0.6x (fzf 版本)
-      tmux 3.x
       fish, version 4.x
       (第二次 assemble 不重建;rm 後 docker ps -a 無 dev)
       ```
@@ -433,7 +432,7 @@ prereq-ok
       ```bash
       just box assemble
       distrobox enter dev -- rg --version && distrobox enter dev -- fzf --version
-      distrobox enter dev -- tmux -V && distrobox enter dev -- fish --version
+      distrobox enter dev -- fish --version
       just box assemble
       distrobox rm -f dev
       ```
@@ -545,29 +544,10 @@ prereq-ok
     行程為 fish、mount namespace 等於 dev,並驗證首次初始化持續輸出不同的
     進度、完成訊息與非空紀錄。unit 測試從同一類 setup 寫出的命令驗證
     失敗及 timeout 有界且顯示診斷和復原方式。
-  - host 上已有 tmux server 的情境(issue #179,system-real):runner(host 端)先開
-    一個 tmux server,session 名稱就是 `main`(舊命令 `-A` 會附著的那個);(1) 把
-    `just box setup` **實際寫出的**受管 command 原樣交給真 ghostty 開窗,由 ghostty 的
-    `input` 把 payload 打進落地的 shell,斷言標記檔仍來自盒內 fish(若命令又附著到
-    host 的 server,payload 會在沒有 fish 的 runner 上跑、標記檔不會出現);(2) 盒內
-    執行 `tmux` 得到盒子自己的 server:`box/dev.ini` 設的 `TMUX_TMPDIR`
-    (`~/dev-box/.cache/tmux`)傳到盒內、server pid 與 host 的不同、其 mount
-    namespace 等於 dev 容器的(而不是 host server 的)、該行程的根目錄裡有引擎的
-    容器檔、socket 在 `TMUX_TMPDIR` 底下,盒內 `tmux ls` 不列 host 的 session、host 的
-    `tmux ls` 也不列盒內的;(3) 盒內 tmux 環境的**矩陣**(codex 第 1–4 輪,PR #232):
-    洩漏在環境——`distrobox enter` 把呼叫端的 `TMUX` / `TMUX_PANE` 帶進盒內——所以
-    修在環境(`just box setup` 寫的 distrobox.conf 受管區塊,加上盒內登入 shell 的
-    `box/tmux-env.sh` / `box/tmux-env.fish`;見 [`enter.md`](enter.md)),驗收以等價類
-    矩陣斷言:進盒路徑(受管 ghostty 命令、`distrobox enter dev`、
-    `distrobox enter dev -- <命令>`、`distrobox enter dev -- <真 tmux>`、`sh -l` /
-    `fish -l` 登入 shell)× host 狀態(沒有 host tmux / host tmux server 在跑且呼叫端
-    環境帶著它的 `TMUX`、`TMUX_PANE`)× tmux 呼叫(`tmux ls`、`tmux new`、
-    `tmux new -A -s main`、`tmux attach`),每格盒內都看不到 `TMUX` / `TMUX_PANE`、
-    盒子 server 停著時 `tmux ls` 不列任何 session、四種呼叫到的是同一個盒內 server
-    (socket 在 `TMUX_TMPDIR` 底下、行程在 dev 容器的 mount namespace、根目錄有引擎
-    的容器檔、不是 host server 的 pid),host 的 `tmux ls` 只列自己的 `main`。
-    shim 組另以真的 distrobox-enter `--dry-run` 斷言:沒有區塊時 `exec` 請求帶著
-    `--env=TMUX=`(對照),交付的 setup.sh 寫出區塊後每種進盒形狀都不帶。
+  - 盒內不再有 tmux(#1128):`box/dev.ini` 的 package 清單移除 tmux,system-real 以
+    `distrobox enter dev -- sh -c 'command -v tmux'` 斷言找不到(非 0、無輸出)。原 issue #179 的
+    host tmux server 情境、盒內 tmux server 案例與 e1-e5 環境矩陣因盒內無 tmux 而退役,
+    不再是驗收要求。
   - 防卡與假陽性防護各有負向測試:盒內 payload **先寫 ready 標記再**
     `exec sleep infinity`,測試只在 ready 標記出現的前提下接受 `timeout` 的 124
     (否則是「沒進到盒子」這個不同的失敗),並以耗時上下界證明它跑滿預算才被砍;
@@ -580,8 +560,7 @@ prereq-ok
 - 人類:實機開新終端主觀順暢、開窗到提示字元無明顯延遲;host 上已有 tmux server
   時開新終端仍在盒內(`test -e /run/.containerenv -o -e /.dockerenv` 成立——docker
   建的盒子只有後者——且 `echo $FISH_VERSION` 有值),
-  盒內打 `tmux` 看不到 host 的 session;在 host 的 tmux pane 裡手動
-  `distrobox enter dev` 後打 `tmux`,同樣看不到 host 的 session。
+  盒內沒有 tmux(`command -v tmux` 找不到)。
 
 ### 非實機驗收入口
 
@@ -592,13 +571,13 @@ prereq-ok
 ### 自動測試驗收
 
 - [ ] 2. 自動測試:七個階段全綠(含 300 ms 進盒延遲 gate)
-  - [ ] 2.1 裸 `just test` 跑完七個階段(依序為 lint、unit、matrix、integration、system、acceptance、system-real);system-real 內盒有 tmux + fish,bench 以 `fish -c exit` 通過 `--max-ms 300`,負向 `--max-ms 1` 會咬
+  - [ ] 2.1 裸 `just test` 跑完七個階段(依序為 lint、unit、matrix、integration、system、acceptance、system-real);system-real 內盒有 fish(沒有 tmux,#1128),bench 以 `fish -c exit` 通過 `--max-ms 300`,負向 `--max-ms 1` 會咬
     - 預期看到資訊(完整入口請預留至少一小時，負載下實測約 65 分鐘（見上方說明）;每層 `required specs OK` 後全部 ok,案例數隨版本增加不釘死)
       輸出類型：動態示例；編號、數量、SHA、行號與實測值不逐字比對，固定判準依本項說明。
       ```text
       ./script/verify/gate.sh "$@"
       ...(stdout：每層的 N 由來源掃描取得，1..N 全部 ok;沒有 not ok，skip 僅允許下列 unit 負載重現例外)
-      ok 7 real engine: distrobox enter dev -- tmux -V prints a tmux version (auto-enter prerequisite)
+      ok 7 real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)
       ok 8 real engine: distrobox enter dev -- fish --version prints a fish version (auto-enter prerequisite)
       # bench: enter: min=91.1 median=93.8 max=102.0 ms
       # bench: shell: min=95.2 median=99.7 max=100.3 ms
@@ -616,7 +595,7 @@ prereq-ok
       [system-real] cleanup: containers left in the nested daemon: 0
       rc=0
       ```
-      (本項完整擷取整條 `just test` 的 stdout 與 stderr 後，先將 stdout 重播到 stdout，再將 stderr 重播到 stderr，各串流內的內容與順序保留；上例按重播順序列出，不代表執行當下兩串流的交錯順序。`[ci]` 與 `[system-real]` 行屬於 stderr。數字是你機器的實測;判準 = `just test` **自己**回 0,加上 shell median ≤ 300 且三行指標都在。自動測試只證明「盒內有 tmux + fish、進盒 + 起 fish ≤ 300 ms」;「ghostty 開窗 -> 受管 command -> 盒內 fish」整條鏈由 2.3 在 CI 內驗證,實機主觀感受由 5.2 驗)
+      (本項完整擷取整條 `just test` 的 stdout 與 stderr 後，先將 stdout 重播到 stdout，再將 stderr 重播到 stderr，各串流內的內容與順序保留；上例按重播順序列出，不代表執行當下兩串流的交錯順序。`[ci]` 與 `[system-real]` 行屬於 stderr。數字是你機器的實測;判準 = `just test` **自己**回 0,加上 shell median ≤ 300 且三行指標都在。自動測試只證明「盒內有 fish、沒有 tmux、進盒 + 起 fish ≤ 300 ms」;「ghostty 開窗 -> 受管 command -> 盒內 fish」整條鏈由 2.3 在 CI 內驗證,實機主觀感受由 5.2 驗)
     - 依 ADR 0003，若 `just test` 回 1，且完整 system-real TAP 的所有紅燈都只來自上述兩個 bench 案例，每個紅燈都同時帶有 assertion 的 exit 3 與 bench 主機忙碌的未判定診斷，2.1 印出「延遲 gate 未判定、請在閒置時重跑」並回 3，不印 PASSED／FAILED。其他失敗、混合失敗、輸出不完整或無法可靠辨識時，一律回 1；system-real 本身仍將 bench 的 3 當紅燈，CI 不跳過 gate。2.1 分別完整擷取兩個串流，再依上述順序重播供判讀；未判定辨識不依賴 stdout 與 stderr 之間的到達順序。
     - 唯一 skip 例外：未設 `WORKTOOL_STRESS=1`（未設定或值不是 `1`）時，unit 層只允許以下三個 CPU 負載重現案例以列出的訊息 skip。除此之外，每層都不得有任何 skip；設 `WORKTOOL_STRESS=1` 時，這三個案例也不得 skip。案例名稱與訊息必須完全符合 `lib/test_shard.sh` 的共用豁免清單（整層與分片聯集都使用）。
 

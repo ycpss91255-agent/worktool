@@ -9,7 +9,7 @@
 #   `distrobox assemble create` -> real `distrobox-create` run, and the
 #   request that actually reaches the container manager carries container
 #   name `dev`, image `ubuntu:26.04`, and the manifest's additional_packages
-#   (`ripgrep fzf tmux fish` - M3, issue #160, adds tmux and fish as the
+#   (`ripgrep fzf fish` - M3, issue #160, adds tmux and fish as the
 #   auto-enter prerequisite), which distrobox hands to its in-container
 #   entrypoint (distrobox-init) as `--additional-packages`. A manager
 #   failure on `create` propagates back through the wrapper as a non-zero
@@ -143,7 +143,7 @@ _trim() {
     assert_line --partial "docker create"
     assert_line '--name "dev"'
     assert_line "ubuntu:26.04"
-    assert_line --regexp '^--additional-packages " *ripgrep fzf tmux fish"$'
+    assert_line --regexp '^--additional-packages " *ripgrep fzf fish"$'
 }
 
 # --- real mode: the create request that reached the manager -----------------
@@ -189,7 +189,7 @@ _trim() {
     local _pkg_i
     _pkg_i="$(_index_of --additional-packages)"
     assert [ "${_pkg_i}" -gt "${_image_i}" ]
-    assert_equal "$(_trim "${ARGV[$((_pkg_i + 1))]}")" "ripgrep fzf tmux fish"
+    assert_equal "$(_trim "${ARGV[$((_pkg_i + 1))]}")" "ripgrep fzf fish"
 
     # It is a distrobox-managed container.
     local _label_i

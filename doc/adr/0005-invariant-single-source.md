@@ -43,5 +43,5 @@ worktool 的核心承諾是「驅動裝好之後，一個指令建好 worktool �
   - `lib/enter.sh` 的 `enter_default box`（`just box setup --box` 的預設值由此而來）。
   - `script/box/bench.sh` 的 `OPT_BOX="dev"`（`just box bench --box` 的預設值），`--help` 也寫著 `default: dev`。
   - `script/test/system-real-entry.sh` 的 `BOX_NAME="dev"`：real-engine 系統測試清理時要刪的盒名。
-- **文件內的抄本沒有檢查。** `doc/manifest.md` 引用了 `box/dev.ini` 的內容（例如 `additional_packages="ripgrep fzf tmux fish"`），`README.md` 寫了映像 `ubuntu:26.04`；`box/dev.ini` 改了，這些文字不會跟著變，也沒有測試發現。
+- **文件內的抄本沒有檢查。** `doc/manifest.md` 引用了 `box/dev.ini` 的內容（例如 `additional_packages="ripgrep fzf fish"`），`README.md` 寫了映像 `ubuntu:26.04`；`box/dev.ini` 改了，這些文字不會跟著變，也沒有測試發現。
 - **tool config 的部分整條待補。** repo 內還沒有任何 tool config（排在 M5），也就沒有機制或測試守住「只有一份」。

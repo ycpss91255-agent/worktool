@@ -32,8 +32,8 @@ tool config 留在盒子 HOME,user config 以 symlink 從 host 帶入(決策見
 Ghostty 受管命令使用已 quote 的 wrapper 與 distrobox 絕對路徑,見下方 `just box setup`。
 終端不自動開 tmux(issue #179);
 盒內自己開的 tmux 用盒子自己的 server(`TMUX_TMPDIR`),不會連到 host 的 tmux。盒內
-目前的套件見 [`box/dev.ini`](box/dev.ini):M2 的 ripgrep、fzf,加上 M3 先裝的 tmux、
-fish(設定留 M5)。
+目前的套件見 [`box/dev.ini`](box/dev.ini):M2 的 ripgrep、fzf,加上 M3 的 fish(設定留 M5)。
+tmux 套件已移除(#1128),多工器改用映像內的 herdr。
 
 [![架構圖](doc/diagram/architecture.drawio.svg)](https://app.diagrams.net/?url=https://raw.githubusercontent.com/ycpss91255/worktool/main/doc/diagram/architecture.drawio.svg)
 

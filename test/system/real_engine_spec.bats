@@ -8,7 +8,7 @@
 #   manifest box/dev.ini, through the REAL pinned distrobox (1.8.2.5), makes
 #   a REAL dockerd create the `dev` box from ubuntu:26.04, distrobox-init
 #   actually runs inside it and installs the manifest's additional_packages
-#   (ripgrep fzf tmux fish), and the box is usable: `distrobox enter dev --
+#   (ripgrep fzf fish), and the box is usable: `distrobox enter dev --
 #   rg --version` and `distrobox enter dev -- fzf --version` succeed. A
 #   second assemble is idempotent (exit 0, still exactly one `dev`), and
 #   `distrobox rm -f dev` removes the box.
@@ -16,7 +16,7 @@
 #   M3 (issue #160) adds tmux and fish to the manifest: #5 requires "open a
 #   terminal, get the box's fish", and tmux is the tool the user starts in
 #   the box (their configuration - dotfiles, theme, plugins - stays M5).
-#   Two cases assert `distrobox enter dev -- tmux -V` and `distrobox enter
+#   (Superseded by #1128: tmux left the box.) Two cases asserted `tmux -V` and `distrobox enter
 #   dev -- fish --version` succeed and print a version, and echo those
 #   versions into the TAP stream as evidence.
 #
@@ -25,10 +25,8 @@
 #   `-- tmux new -A -s main` attached to a HOST tmux server whenever one
 #   was running, and the user got a host shell that looked like the box.
 #   Section (e3) starts a tmux server on the runner (the host side) first
-#   and proves (1) the delivered command still lands in the box and (2) a
-#   `tmux` started in the box gets the box's own server (TMUX_TMPDIR, set
-#   by box/dev.ini), whose process lives in the box's mount namespace and
-#   which does not list the host session.
+#   and proves the delivered command still lands in the box. #1128 dropped
+#   tmux from the box, so the in-box tmux server and matrix cases retired.
 #
 #   M3 (issue #180): the FIRST enter runs through the delivered entry
 #   setup-written command through script/box/enter.sh (issue #434),
@@ -302,13 +300,11 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
 # M3 (issue #160): fish is the shell #5 wants behind the terminal, and tmux
 # is what the user starts inside the box (issue #179: the terminal itself
 # starts no tmux). Their versions go into the TAP stream as evidence.
-@test "real engine: distrobox enter dev -- tmux -V prints a tmux version (auto-enter prerequisite)" {
+@test "real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)" {
     cd "${REPO_ROOT}"
-    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- tmux -V </dev/null
-    [[ "${status}" -eq 0 ]] || _diag
-    assert_success
-    assert_line --regexp '^tmux [0-9]+\.[0-9]+'
-    diagnostic_lines tmux "${lines[@]}"
+    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- sh -c 'command -v tmux' </dev/null
+    assert_failure
+    assert_output ""
 }
 
 @test "real engine: distrobox enter dev -- fish --version prints a fish version (auto-enter prerequisite)" {
@@ -884,7 +880,6 @@ _host_tmux_pid() {
 
 @test "#179 chain: with a host tmux server running, the delivered command lands in the box's fish, not on the host" {
     local _setup="${REPO_ROOT}/script/box/setup.sh" _body _file
-    TMUX_CASE_ACTIVE=1
     _host_tmux_down
     _host_tmux_up
     run env -u TMUX -u TMUX_TMPDIR tmux ls
@@ -919,372 +914,16 @@ _host_tmux_pid() {
     _host_tmux_down
 }
 
-@test "#179 tmux: with a host tmux server running, tmux in the box starts the box's own server (in-box pid, own socket, no host session)" {
-    local _host_pid _box_pid _box_sock _box_ns _host_ns _init_ns
-    TMUX_CASE_ACTIVE=1
-    _host_tmux_down
-    _host_tmux_up
-    _host_pid="$(_host_tmux_pid)"
-
-    # #361: assemble used a custom --home, so both the environment and
-    # the real socket must follow it while retaining #179 server isolation.
-    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- printenv TMUX_TMPDIR </dev/null
-    [[ "${status}" -eq 0 ]] || _diag
-    assert_success
-    assert_line "${BOX_HOME}/.cache/tmux"
-    assert [ ! -e "${HOME}/dev-box/.cache/tmux" ]
-
-    # A plain `tmux`, as a user would type it, inside the box.
-    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- sh -c \
-        'tmux -f /dev/null new-session -d -s box && tmux display-message -p -t box "#{pid} #{socket_path}" && tmux ls' </dev/null
-    [[ "${status}" -eq 0 ]] || _diag
-    assert_success
-    diagnostic_lines box-tmux "${lines[@]}"
-    # It lists ITS session and not the host's.
-    assert_line --regexp '^box: '
-    refute_line --regexp "^${HOST_TMUX_SESSION}: "
-    _box_pid="${lines[0]%% *}"
-    _box_sock="${lines[0]#* }"
-    # Its socket is under the box's own directory, not the shared /tmp.
-    assert_equal "${_box_sock}" "${BOX_HOME}/.cache/tmux/tmux-$(id -u)/default"
-
-    # A different server process from the host's ...
-    [[ "${_box_pid}" =~ ^[0-9]+$ && "${_box_pid}" != "${_host_pid}" ]] \
-        || fail "box tmux pid '${_box_pid}' is not a separate server (host pid ${_host_pid})"
-    # ... running INSIDE the box: its mount namespace is the dev
-    # container's (the engine's pid for it), not the runner's. distrobox
-    # shares the pid namespace, so the pid is visible here.
-    _init_ns="$(_dev_mntns)"
-    _box_ns="$(readlink "/proc/${_box_pid}/ns/mnt")"
-    _host_ns="$(readlink "/proc/${_host_pid}/ns/mnt")"
-    assert_equal "${_box_ns}" "${_init_ns}"
-    [[ "${_box_ns}" != "${_host_ns}" ]] || fail "box tmux server shares the host server's mount namespace (${_host_ns})"
-    # ... whose filesystem holds the engine's container file.
-    assert [ -e "/proc/${_box_pid}/root$(_engine_ctrenv)" ]
-    diagnostic_lines box-tmux-ns "box pid=${_box_pid} mnt=${_box_ns} == dev init mnt; host pid=${_host_pid} mnt=${_host_ns}"
-
-    # The host server still lists only its own session.
-    run env -u TMUX -u TMUX_TMPDIR tmux ls
-    assert_success
-    assert_line --regexp "^${HOST_TMUX_SESSION}: "
-    refute_line --regexp '^box: '
-
-    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- tmux kill-server </dev/null
-    assert_success
-    _host_tmux_down
-}
-
-# --- (e4) issue #179: the box's tmux environment, as a matrix ---------------
-#
-# THE LEAK (codex rounds 1-4 on PR #232)
-#   `distrobox enter` copies the caller's environment into the box. From a
-#   HOST tmux pane that includes TMUX (the host server's socket, on the
-#   /tmp the box shares) and TMUX_PANE, and tmux prefers the socket in
-#   $TMUX over the box's TMUX_TMPDIR - whatever binary runs, so a wrapper
-#   around tmux is bypassed by naming the real binary. The fix is the
-#   environment: the block `just box setup` keeps in distrobox's own
-#   config (distrobox-enter sources it before copying the environment)
-#   drops TMUX / TMUX_PANE for the box, and the box's login shells drop a
-#   host TMUX as a second line (box/tmux-env.sh, box/tmux-env.fish).
-#
-# THE MATRIX (equivalence classes, not examples)
-#   entry path  e1 the managed ghostty command (delivered by setup.sh)
-#               e2 `distrobox enter dev` (the login shell, commands on stdin)
-#               e3 `distrobox enter dev -- <cmd>` (no login shell)
-#               e4 `distrobox enter dev -- <real tmux> ...` (the real binary,
-#                  no shell at all: the bypass codex round 4 named)
-#               e5 a login shell in the box: `-- sh -l -c`, `-- fish -l -c`
-#   host state  h0 no host tmux server, no TMUX in the caller
-#               h1 a host tmux server running, and the caller's environment
-#                  holding TMUX / TMUX_PANE for it (what a host pane has)
-#   invocation  `tmux ls`, `tmux new`, `tmux new -A -s main`, `tmux attach`
-#               (the last two on a terminal - script(1) - detaching at once)
-#   Goal 1 of issue #179 (the terminal starts no tmux) is a check in every
-#   cell: before the probe's own tmux runs, no tmux process lives in the
-#   box's mount namespace, the host server (h1) has no client attached,
-#   and with no host server (h0) none was started. Goal 3 (tmux config is
-#   the box's, worktool never writes the host's ~/.tmux.conf) is too: a
-#   sentinel ~/.tmux.conf on the host side keeps its bytes through setup.sh
-#   and every cell, and the box server the cell starts (no -f) loaded its
-#   config from the box's own $HOME/.tmux.conf - `#{config_files}` names
-#   exactly that path. Until issue #198 gives the box its own HOME
-#   (`--home`), the box's $HOME is the host HOME, so that path is the
-#   sentinel itself; the assertion is on the box's $HOME, so it follows
-#   the box HOME when #198 lands.
-#   Every cell must see no TMUX / TMUX_PANE, list nothing before it started
-#   a server (`tmux ls` with the box's server stopped: anything listed
-#   would be another server's), and reach ONE server for every invocation:
-#   its socket under the box's TMUX_TMPDIR, its process in the dev
-#   container's mount namespace with the engine's container file under its
-#   root, never the host server's pid; the host server never lists a
-#   session the box made.
-
-# The socket of the box's own server (box/dev.ini TMUX_TMPDIR).
-_box_sock() { printf '%s/.cache/tmux/tmux-%s/default\n' "${BOX_HOME}" "$(id -u)"; }
-
-# The in-box probe e1/e2/e3/e5 run: $1 is the cell tag. It prints the
-# tmux environment it got and how many tmux processes already run in its
-# own mount namespace (goal 1: nothing started one for it), then runs the
-# four invocations with a bare `tmux` and reports the server each one
-# reached and the config file that server loaded (goal 3).
-_matrix_probe() { printf '%s/matrix-probe.sh\n' "${HOME}"; }
-_matrix_autostart() { printf '%s/matrix-autostart.sh\n' "${HOME}"; }
-_write_matrix_probe() {
-    cat >"$(_matrix_autostart)" <<'EOF'
-me="$(readlink /proc/self/ns/mnt)"
-n=0
-for p in /proc/[0-9]*; do
-    c="$(cat "${p}/comm" 2>/dev/null)" || continue
-    case "${c}" in
-        tmux*) [ "$(readlink "${p}/ns/mnt" 2>/dev/null)" = "${me}" ] && n=$((n + 1)) ;;
-    esac
-done
-printf '%s autostart %s\n' "$1" "${n}"
-EOF
-    cat >"$(_matrix_probe)" <<EOF
-. $(_matrix_autostart)
-EOF
-    cat >>"$(_matrix_probe)" <<'EOF'
-tag="$1"
-printf '%s env TMUX=%s TMUX_PANE=%s\n' "${tag}" "${TMUX-}" "${TMUX_PANE-}"
-if out="$(tmux ls 2>/dev/null)"; then
-    printf '%s\n' "${out}" | while IFS= read -r l; do printf '%s ls %s\n' "${tag}" "${l}"; done
-else
-    printf '%s ls none\n' "${tag}"
-fi
-tmux new-session -d -s "new-${tag}" || printf '%s failed new\n' "${tag}"
-tmux display-message -p -t "new-${tag}" "${tag} server new #{pid} #{socket_path}" \
-    || printf '%s failed display-new\n' "${tag}"
-tmux display-message -p -t "new-${tag}" "${tag} config #{config_files}|#{@worktool_cfg}" \
-    || printf '%s failed display-config\n' "${tag}"
-TERM=xterm script -qec 'tmux new-session -A -s main \; detach-client' /dev/null </dev/null >/dev/null 2>&1 \
-    || printf '%s failed newA\n' "${tag}"
-tmux display-message -p -t main "${tag} server newA #{pid} #{socket_path}" \
-    || printf '%s failed display-newA\n' "${tag}"
-TERM=xterm script -qec 'tmux attach-session -t main \; detach-client' /dev/null </dev/null >/dev/null 2>&1 \
-    || printf '%s failed attach\n' "${tag}"
-tmux display-message -p -t main "${tag} server attach #{pid} #{socket_path}" \
-    || printf '%s failed display-attach\n' "${tag}"
-EOF
-}
-
-# The caller environment of host state $1 (h0 / h1), as `env` arguments:
-# h1 names the RUNNING host server's socket in TMUX, as tmux sets it in a
-# pane (`<socket>,<server pid>,<session index>`).
-_host_env() {
-    case "$1" in
-        h0) printf '%s\n' -u TMUX -u TMUX_PANE ;;
-        h1) printf '%s\n' "TMUX=$(env -u TMUX -u TMUX_TMPDIR tmux display-message -p -t "${HOST_TMUX_SESSION}" '#{socket_path},#{pid},0')" TMUX_PANE=%0 ;;
-    esac
-}
-
-# The box's own $HOME, as the box reports it.
-_box_home() {
-    timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- printenv HOME </dev/null
-}
-
-# The real tmux binary in the box, wherever the package manager's view of
-# /usr/bin/tmux really lives (a dpkg-diverted binary included).
-_real_tmux() {
-    timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- dpkg-divert --truename /usr/bin/tmux </dev/null
-}
-
-# Goal 3's sentinel: the host side's ~/.tmux.conf (see THE MATRIX), and
-# the sha256 it must keep.
-_tmux_sentinel() { printf '%s/.tmux.conf\n' "${HOME}"; }
-_tmux_sentinel_sum() { printf '%s/.tmux.conf.sha256\n' "${BATS_FILE_TMPDIR}"; }
-
-# Bring host state $1 up, stop the box's server, and deliver the
-# distrobox.conf block exactly as `just box setup` writes it.
-_cell_prepare() {
-    local _rc=0
-    TMUX_CASE_ACTIVE=1
-    if [[ ! -e "$(_tmux_sentinel_sum)" ]]; then
-        printf 'set -g @worktool_cfg host-sentinel\n' >"$(_tmux_sentinel)"
-        printf 'set -g @worktool_cfg sentinel\n' >"${BOX_HOME}/.tmux.conf"
-        sha256sum <"$(_tmux_sentinel)" >"$(_tmux_sentinel_sum)"
-    fi
-    run "${REPO_ROOT}/script/box/setup.sh" --terminal ghostty --box dev
-    assert_success
-    _host_tmux_down
-    [[ "$1" == "h0" ]] || _host_tmux_up
-    timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- "$(_real_tmux)" kill-server </dev/null >/dev/null 2>&1 || _rc=$?
-    (( _rc <= 1 )) || fail "could not stop the box's tmux server (rc ${_rc})"
-    _write_matrix_probe
-}
-
-# Assert the probe lines $2 of cell $1 (host state $3): see THE MATRIX.
-_assert_cell() {
-    local _tag="$1" _out="$2" _hs="$3" _pid="" _line _p _s _inv _host_pid=""
-    local -a _ls
-    mapfile -t _ls <<<"${_out}"
-    diagnostic_lines "cell-${_tag}" "${_ls[@]}"
-    [[ "${_hs}" == "h1" ]] && _host_pid="$(_host_tmux_pid)"
-    grep -qxF "${_tag} env TMUX= TMUX_PANE=" <<<"${_out}" \
-        || fail "cell ${_tag}: the box saw a TMUX / TMUX_PANE: $(grep -F "${_tag} env " <<<"${_out}")"
-    grep -qxF "${_tag} ls none" <<<"${_out}" \
-        || fail "cell ${_tag}: tmux ls listed another server's sessions: $(grep -F "${_tag} ls " <<<"${_out}")"
-    ! grep -qF "${_tag} failed " <<<"${_out}" \
-        || fail "cell ${_tag}: an invocation failed: $(grep -F "${_tag} failed " <<<"${_out}")"
-    # Goal 1: nothing started a tmux for the entry before the probe did.
-    grep -qxF "${_tag} autostart 0" <<<"${_out}" \
-        || fail "cell ${_tag}: a tmux already ran in the box: $(grep -F "${_tag} autostart " <<<"${_out}")"
-    # Goal 3: the box server loaded the box's own $HOME/.tmux.conf, and the
-    # host's ~/.tmux.conf kept its bytes.
-    # `#{config_files}` lists every file the server looked at (the system
-    # /etc/tmux.conf and the user files under ITS $HOME); the sentinel's
-    # option proves the user file it loaded was the box $HOME's.
-    local _cfg _home _f
-    _cfg="$(sed -nE "s/^${_tag} config //p" <<<"${_out}")"
-    _home="$(_box_home)"
-    [[ "${_cfg}" == *"|sentinel" ]] \
-        || fail "cell ${_tag}: the box server did not load the sentinel config: ${_cfg}"
-    [[ ",${_cfg%|*}," == *",${_home}/.tmux.conf,"* ]] \
-        || fail "cell ${_tag}: the box server did not read ${_home}/.tmux.conf: ${_cfg}"
-    local -a _files
-    IFS=, read -r -a _files <<<"${_cfg%|*}"
-    for _f in "${_files[@]}"; do
-        [[ "${_f}" == /etc/* || "${_f}" == "${_home}/"* ]] \
-            || fail "cell ${_tag}: the box server read a config outside /etc and the box HOME: ${_f}"
-    done
-    assert_equal "$(sha256sum <"$(_tmux_sentinel)")" "$(cat "$(_tmux_sentinel_sum)")"
-    for _inv in new newA attach; do
-        _line="$(grep -E "^${_tag} server ${_inv} " <<<"${_out}")" \
-            || fail "cell ${_tag}: no server line for ${_inv}"
-        read -r _ _ _ _p _s <<<"${_line}"
-        [[ "${_p}" =~ ^[0-9]+$ ]] || fail "cell ${_tag} ${_inv}: no server pid in '${_line}'"
-        [[ -z "${_pid}" || "${_p}" == "${_pid}" ]] \
-            || fail "cell ${_tag} ${_inv}: reached server ${_p}, not the one of the other invocations (${_pid})"
-        _pid="${_p}"
-        assert_equal "${_s}" "$(_box_sock)"
-        [[ "${_p}" != "${_host_pid}" ]] || fail "cell ${_tag} ${_inv}: reached the HOST server ${_p}"
-    done
-    assert_equal "$(readlink "/proc/${_pid}/ns/mnt")" "$(_dev_mntns)"
-    assert [ -e "/proc/${_pid}/root$(_engine_ctrenv)" ]
-    if [[ "${_hs}" == "h1" ]]; then
-        run env -u TMUX -u TMUX_TMPDIR tmux ls -F '#{session_name}'
-        assert_success
-        assert_output "${HOST_TMUX_SESSION}"
-        # Goal 1: no client was attached to the host server either.
-        run env -u TMUX -u TMUX_TMPDIR tmux list-clients
-        assert_success
-        assert_output ""
-    else
-        # Goal 1: with no host server, none was started.
-        run env -u TMUX -u TMUX_TMPDIR tmux ls
-        assert_failure
-    fi
-    diagnostic_lines "cell-${_tag}-ok" "server pid=${_pid} socket=$(_box_sock) in the dev mount namespace"
-}
-
-# Stop whatever a #179 tmux case (the two above, a matrix cell) left
-# running, pass or fail: a failed assertion skips the case's own cleanup.
+# Stop the runner's tmux server the chain case started, pass or fail: a
+# failed assertion skips the case's own cleanup.
 teardown() {
-    [[ "${TMUX_CASE_ACTIVE:-0}" == "1" ]] || return 0
-    timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- tmux kill-server </dev/null >/dev/null 2>&1 || :
     env -u TMUX -u TMUX_TMPDIR tmux kill-server >/dev/null 2>&1 || :
 }
 
-# Runs cell <entry> x <host state> and asserts it. e1..e5b run the probe;
-# e4 runs every invocation as `distrobox enter dev -- <real tmux> ...`.
-_run_cell() {
-    local _e="$1" _hs="$2" _tag="$1-$2" _out _real _rc=0
-    local -a _env
-    _cell_prepare "${_hs}"
-    mapfile -t _env < <(_host_env "${_hs}")
-    case "${_e}" in
-        e1)
-            local _file _body _res="${HOME}/matrix-${_tag}.txt"
-            _file="$(enter_ghostty_target)"
-            _body="$(enter_block_body "${_file}")"
-            [[ "${_body}" == "command = "*" --box 'dev'" ]] \
-                || fail "setup.sh wrote an unexpected managed body: '${_body}'"
-            rm -f "${_res}"
-            _write_ghostty_config "${_body#command = }"
-            printf 'input = "raw:sh %s %s >%s 2>&1; exit\\n"\n' "$(_matrix_probe)" "${_tag}" "${_res}" >>"${_file}"
-            env "${_env[@]}" timeout -k 5 "${GHOSTTY_CHAIN_TIMEOUT}" xvfb-run -a ghostty </dev/null || _rc=$?
-            [[ "${_rc}" -eq 0 ]] || { _diag; fail "cell ${_tag}: ghostty exited ${_rc}"; }
-            _out="$(cat "${_res}")"
-            ;;
-        e2) _out="$(printf 'sh %s %s\nexit\n' "$(_matrix_probe)" "${_tag}" | env "${_env[@]}" timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev 2>&1)" || _rc=$? ;;
-        e3) _out="$(env "${_env[@]}" timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- sh "$(_matrix_probe)" "${_tag}" </dev/null 2>&1)" || _rc=$? ;;
-        e5a) _out="$(env "${_env[@]}" timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- sh -l -c "sh $(_matrix_probe) ${_tag}" </dev/null 2>&1)" || _rc=$? ;;
-        e5b) _out="$(env "${_env[@]}" timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- fish -l -c "sh $(_matrix_probe) ${_tag}" </dev/null 2>&1)" || _rc=$? ;;
-        e4)
-            _real="$(_real_tmux)"
-            diagnostic_lines "cell-${_tag}-real-tmux" "${_real}"
-            _out="$(_e4_cell "${_tag}" "${_real}" "${_env[@]}")" || _rc=$?
-            ;;
-    esac
-    # A non-zero entry is not judged by itself: the probe's own lines say
-    # which invocation failed, and _assert_cell names it.
-    diagnostic_lines "cell-${_tag}-rc" "${_rc}"
-    _assert_cell "${_tag}" "${_out}" "${_hs}"
-}
-
-# Entry path e4: every invocation IS the distrobox command - the real
-# binary $2, no shell in the box to clean anything - with the caller
-# environment "${@:3}". The terminal ones run under a runner-side
-# script(1), so distrobox itself allocates the box a tty. Prints the same
-# lines as the probe.
-_e4_cell() {
-    local _tag="$1" _real="$2" _out _l
-    shift 2
-    local -a _dbx=(env "$@" TERM=xterm timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev --)
-    # On the terminal script(1) gives it, the command must stay in the
-    # terminal's foreground process group: timeout(1) moves its child into
-    # a group of its own, where the tmux client is stopped by SIGTTIN /
-    # SIGTTOU for good. So the bound goes around script(1) instead.
-    local -a _pty=(env "$@" TERM=xterm distrobox enter dev --)
-    "${_dbx[@]}" sh "$(_matrix_autostart)" "${_tag}" </dev/null
-    printf '%s env TMUX=%s TMUX_PANE=%s\n' "${_tag}" \
-        "$("${_dbx[@]}" printenv TMUX </dev/null)" "$("${_dbx[@]}" printenv TMUX_PANE </dev/null)"
-    if _out="$("${_dbx[@]}" "${_real}" ls </dev/null 2>/dev/null)"; then
-        printf '%s\n' "${_out}" | while IFS= read -r _l; do printf '%s ls %s\n' "${_tag}" "${_l}"; done
-    else
-        printf '%s ls none\n' "${_tag}"
-    fi
-    "${_dbx[@]}" "${_real}" new-session -d -s "new-${_tag}" </dev/null || printf '%s failed new\n' "${_tag}"
-    "${_dbx[@]}" "${_real}" display-message -p -t "new-${_tag}" "${_tag} server new #{pid} #{socket_path}" </dev/null \
-        || printf '%s failed display-new\n' "${_tag}"
-    "${_dbx[@]}" "${_real}" display-message -p -t "new-${_tag}" "${_tag} config #{config_files}|#{@worktool_cfg}" </dev/null \
-        || printf '%s failed display-config\n' "${_tag}"
-    timeout -k 5 "${ENTER_TIMEOUT}" script -qec "$(printf '%q ' "${_pty[@]}" "${_real}" new-session -A -s main ';' detach-client)" /dev/null </dev/null >/dev/null 2>&1 \
-        || printf '%s failed newA\n' "${_tag}"
-    "${_dbx[@]}" "${_real}" display-message -p -t main "${_tag} server newA #{pid} #{socket_path}" </dev/null \
-        || printf '%s failed display-newA\n' "${_tag}"
-    timeout -k 5 "${ENTER_TIMEOUT}" script -qec "$(printf '%q ' "${_pty[@]}" "${_real}" attach-session -t main ';' detach-client)" /dev/null </dev/null >/dev/null 2>&1 \
-        || printf '%s failed attach\n' "${_tag}"
-    "${_dbx[@]}" "${_real}" display-message -p -t main "${_tag} server attach #{pid} #{socket_path}" </dev/null \
-        || printf '%s failed display-attach\n' "${_tag}"
-}
-
-@test "#179 matrix e1 (the managed ghostty command) x h0/h1: every tmux invocation reaches the box's own server" {
-    _run_cell e1 h0
-    _run_cell e1 h1
-}
-
-@test "#179 matrix e2 (distrobox enter dev, the login shell) x h0/h1: every tmux invocation reaches the box's own server" {
-    _run_cell e2 h0
-    _run_cell e2 h1
-}
-
-@test "#179 matrix e3 (distrobox enter dev -- <cmd>, no login shell) x h0/h1: every tmux invocation reaches the box's own server" {
-    _run_cell e3 h0
-    _run_cell e3 h1
-}
-
-@test "#179 matrix e4 (distrobox enter dev -- <real tmux>, no shell at all) x h0/h1: every tmux invocation reaches the box's own server" {
-    _run_cell e4 h0
-    _run_cell e4 h1
-}
-
-@test "#179 matrix e5 (a login shell in the box: sh -l, fish -l) x h0/h1: every tmux invocation reaches the box's own server" {
-    _run_cell e5a h0
-    _run_cell e5a h1
-    _run_cell e5b h0
-    _run_cell e5b h1
-}
+# Retired by #1128 (ADR-0026): the box has no tmux, so the in-box `#179 tmux`
+# case and the (e4) matrix (every invocation reaching the box's own server)
+# have nothing to run. The "no tmux in the box" proof is the case in section
+# (c); the leftover-server hazard is covered by the #179 chain case above.
 
 # The box's TMUX_TMPDIR is created by an init hook on every box start
 # (box/dev.ini). `mkdir -p -m 0700` only sets the mode of a directory it
