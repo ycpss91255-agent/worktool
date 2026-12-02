@@ -7,7 +7,7 @@
 # It never installs anything on the host and never needs root. Side effects:
 # invoking distrobox, which manages the container itself, and - after a
 # successful create, never in dry-run - symlinking the user config
-# (~/.ssh, ~/.gitconfig, ~/.gnupg, ~/.config/gh, plus `link=` lines of the
+# (~/.gitconfig, ~/.gnupg, ~/.config/gh, plus `link=` lines of the
 # state file) into the box HOME (see "Box HOME" below; lib/link.sh, issue
 # #199). A box whose HOME is the host HOME needs no links.
 # Nothing is copied, no host file is modified, an existing entry is never
@@ -85,7 +85,7 @@ Usage: assemble.sh [--file <manifest>] [--home <path>] [--dry-run]
 
 Assemble the worktool dev box from its manifest with
 `distrobox assemble create --file <manifest>`. After a successful create,
-symlink the user config (~/.ssh ~/.gitconfig ~/.gnupg ~/.config/gh, plus
+symlink the user config (~/.gitconfig ~/.gnupg ~/.config/gh, plus
 `link=<path>` lines of {state-file}) into the box HOME (see
 --home); an existing entry is never overwritten.
 
