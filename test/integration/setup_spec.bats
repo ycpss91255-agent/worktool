@@ -4,11 +4,8 @@
 # Proves the two real scripts cooperate through the ONE state file and the
 # managed blocks: what `setup.sh` decides and writes is exactly what
 # `status.sh` reports back, through every transition a user makes (enable
-# with another box, disable, dry-run). Since issue #179 there is no tmux
-# decision: the managed command is `'<distrobox>' enter <box>` and
-# ~/.tmux.conf is never touched. Runs against a throwaway HOME; the real
-# home is never touched, and no distrobox / ghostty / tmux binary is needed
-# (only files are managed).
+# with another box, disable, dry-run). The managed command enters the box
+# directly. The tests use a throwaway HOME and a fake distrobox.
 
 load "${BATS_TEST_DIRNAME}/../helper/common"
 
@@ -25,7 +22,6 @@ setup() {
     mkdir -p "${HOME}/.config/ghostty"
     CONFIG="${HOME}/.config/worktool/config"
     GHOSTTY="${HOME}/.config/ghostty/config"
-    TMUX_CONF="${HOME}/.tmux.conf"
 
     # Issue #175: the managed command names the ABSOLUTE path of the
     # distrobox setup.sh resolved. Each case installs its own, under a
@@ -44,7 +40,7 @@ EOF
 
 }
 
-@test "setup then status: status reports the stored decisions, sources and the ghostty block present, no tmux line" {
+@test "setup then status: status reports the stored decisions and managed blocks without a multiplexer decision" {
     run "${SETUP}" --box work
     assert_success
     run "${STATUS}"
@@ -56,9 +52,44 @@ EOF
     assert_line "ghostty: ${GHOSTTY} (managed block: present)"
     assert_line "distrobox.conf: ${HOME}/.config/distrobox/distrobox.conf (managed block: present)"
     refute_output --partial "tmux"
+    refute_line --regexp '^herdr:'
     run grep -xF "command = '${REPO_ROOT}/script/box/enter.sh' --distrobox '${DISTROBOX}' --box 'work'" "${GHOSTTY}"
     assert_success
-    assert [ ! -e "${TMUX_CONF}" ]
+}
+
+@test "#1134: setup, backup and restore preserve the host herdr configuration" {
+    local BOX=dev
+    local herdr_config="${HOME}/.config/herdr" snapshot="${BATS_TEST_TMPDIR}/herdr-before"
+    local ghostty_line='font-size = 13'
+    mkdir -p "${herdr_config}/plugins"
+    printf 'host config\n' >"${herdr_config}/config.toml"
+    printf 'host sentinel\n' >"${herdr_config}/plugins/sentinel"
+    cp -a "${herdr_config}" "${snapshot}"
+    printf '%s\n' "${ghostty_line}" >"${GHOSTTY}"
+
+    # shellcheck source=lib/guard.sh
+    source "${REPO_ROOT}/lib/guard.sh"
+    # shellcheck source=script/verify/config_backup_paths.sh
+    source "${REPO_ROOT}/script/verify/config_backup_paths.sh"
+    cfgbk_paths
+    cfgbk_preflight
+    cfgbk_dir_create
+    cfgbk_backup_body
+    run diff -r "${snapshot}" "${herdr_config}"
+    assert_success
+
+    run "${SETUP}"
+    assert_success
+    run cat "${GHOSTTY}"
+    assert_line --partial 'command = '
+    run diff -r "${snapshot}" "${herdr_config}"
+    assert_success
+
+    cfgbk_restore_all
+    run cat "${GHOSTTY}"
+    assert_output "${ghostty_line}"
+    run diff -r "${snapshot}" "${herdr_config}"
+    assert_success
 }
 
 @test "setup --auto-enter no then status: no (user) and the block absent" {
@@ -70,7 +101,7 @@ EOF
     assert_success
     assert_line "auto-enter: no (user)"
     assert_line "ghostty: ${GHOSTTY} (managed block: absent)"
-    # #179: the box's tmux isolation is not a terminal choice.
+    # Host herdr isolation applies even with auto-enter disabled.
     assert_line "distrobox.conf: ${HOME}/.config/distrobox/distrobox.conf (managed block: present)"
 }
 

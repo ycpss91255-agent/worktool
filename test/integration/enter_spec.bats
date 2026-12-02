@@ -10,7 +10,7 @@
 #   - the command `just box setup` writes into the ghostty profile, run the
 #     way ghostty runs it (`/bin/sh -c` under a desktop session's reduced
 #     PATH, where only the fake engine is added), reports cold-init progress
-#     through the wrapper and enters without starting tmux (issues #179, #360).
+#     through the wrapper and enters the box login shell directly.
 #
 # The engine and distrobox are fakes (test/helper/enter_fake.bash); HOME is
 # a throwaway directory.
@@ -68,7 +68,7 @@ teardown() {
     assert_line "Unpacking pkg-3"
 }
 
-@test "the ghostty command just box setup writes enters the box directly without starting tmux" {
+@test "the managed Ghostty command enters the box login shell without a multiplexer" {
     run just box setup --terminal ghostty --distrobox "${DISTROBOX}"
     assert_success
     local _cmd
