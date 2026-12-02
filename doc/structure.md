@@ -709,6 +709,13 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
 
 - **規則**:最後一段至少一行 `Refs: #<數字>`，多個 issue 各一行。
   merge commit 與 committer email 為 `noreply@github.com` 的 GitHub 網頁 commit 豁免。
+- **合併佇列(#1146)**:`commit_email_range`／`commit_refs_range`／`commit_attribution_range`
+  接受 `merge_group` 事件，範圍為 merge_group payload 的 `base_sha..head_sha`
+  (呼叫端把兩者放在 PR base／head 欄位)；缺漏、全零或格式錯誤一律失敗封閉。
+  佇列產生的 merge commit(標題為 GitHub 預設 `Merge pull request #N from owner/branch`、
+  committer `noreply@github.com`)屬 merge commit 與 GitHub 產生的 commit，豁免 Refs 規則，
+  且符合 committer email 規則；PR 內的實際 commit 規則不放寬。push 到 main 的
+  before..after 含佇列 merge commit 時同樣通過。ci.yml 的 `merge_group:` 觸發不在此範圍。
 - **引入邊界**:從 checkout 的 Git 歷史以
   `git log --format=%H --reverse --diff-filter=A -- lib/commit_refs.sh`
   取第一個 SHA，作為首次引入 footer 檢查的 commit；規則併入 main 後仍由歷史推導，

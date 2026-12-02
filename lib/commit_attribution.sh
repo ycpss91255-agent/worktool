@@ -49,7 +49,7 @@ commit_attribution_range() {
         return 1
     fi
     case "${_event}" in
-        pull_request)
+        pull_request | merge_group)
             if ! _commit_attribution_is_commit "${_base}" || ! _commit_attribution_is_commit "${_head}"; then
                 _commit_attribution_range_error 'pull_request base or head is not a commit sha'
                 return 1
@@ -68,7 +68,7 @@ commit_attribution_range() {
             fi
             ;;
         *)
-            _commit_attribution_range_error "event '${_event}' is neither pull_request nor push"
+            _commit_attribution_range_error "event '${_event}' is not pull_request, merge_group or push"
             return 1
             ;;
     esac
