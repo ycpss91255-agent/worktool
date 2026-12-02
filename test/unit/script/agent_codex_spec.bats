@@ -181,3 +181,41 @@ STUB
     run grep -F 'Dockerfile.agent' "${REPO_ROOT}/doc/contract.md"
     assert_success
 }
+
+# A copy of codex.sh inside a throwaway repo, so its own root decides the mounts.
+_fake_repo() {
+    FAKE="${BATS_TEST_TMPDIR}/fake"
+    mkdir -p "${FAKE}/script/agent" "${FAKE}/dockerfile"
+    cp "${REPO_ROOT}/script/agent/codex.sh" "${FAKE}/script/agent/codex.sh"
+    : >"${FAKE}/dockerfile/Dockerfile.agent"
+}
+
+_run_fake() {
+    run env CODEX_HOME="${BATS_TEST_TMPDIR}/ch" PATH="${BIN}:${PATH}" \
+        bash "${FAKE}/script/agent/codex.sh" -- exec hello
+}
+
+@test "a linked worktree also mounts the main clone git dir at the same path" {
+    _fake_repo
+    local _main="${BATS_TEST_TMPDIR}/main" _git=(git -c user.name=t -c user.email=t@example.com)
+    mkdir -p "${_main}"
+    git -C "${_main}" init -q
+    "${_git[@]}" -C "${_main}" commit -q --allow-empty -m init
+    rm -rf "${FAKE}"
+    git -C "${_main}" worktree add -q "${BATS_TEST_TMPDIR}/fake" -b wt
+    _fake_repo
+    _run_fake
+    assert_success
+    run grep -Fx "${_main}/.git:${_main}/.git" "${LOG}"
+    assert_success
+}
+
+@test "a git failure resolving the git dir stops with a clear error instead of skipping the mount" {
+    _fake_repo
+    printf 'gitdir: /nonexistent/nowhere\n' >"${FAKE}/.git"
+    _run_fake
+    assert_failure 1
+    assert_output --partial 'codex.sh:'
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
