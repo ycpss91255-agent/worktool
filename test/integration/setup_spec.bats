@@ -40,7 +40,7 @@ EOF
 
 }
 
-@test "setup then status: status reports the stored decisions and managed blocks without a multiplexer decision" {
+@test "setup then status: status reports the stored decisions and the ghostty and distrobox blocks without a multiplexer decision" {
     run "${SETUP}" --box work
     assert_success
     run "${STATUS}"

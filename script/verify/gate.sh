@@ -138,8 +138,8 @@ SYSTEM_REAL_PATTERN='^# (chain|hang|single-instance)|^ok .*ghostty chain|^not ok
 # also pins the case count per tier (10 and 6). Adding a chain case means
 # adding it to the document's block and to the list here; that is the point.
 INTEGRATION_CASES=(
-    "the ghostty command just box setup writes enters the box directly without starting tmux"
-    "setup then status: status reports the stored decisions, sources and the ghostty block present, no tmux line"
+    "the managed ghostty command enters the box login shell without a multiplexer"
+    "setup then status: status reports the stored decisions and the ghostty and distrobox blocks without a multiplexer decision"
     "preflight: a real ghostty is on PATH and reports its version"
     "setup.sh writes a ghostty config that +validate-config accepts"
     "+show-config follows setup.sh --box work (the box name reaches ghostty)"

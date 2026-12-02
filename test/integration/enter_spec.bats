@@ -68,7 +68,7 @@ teardown() {
     assert_line "Unpacking pkg-3"
 }
 
-@test "the managed Ghostty command enters the box login shell without a multiplexer" {
+@test "the managed ghostty command enters the box login shell without a multiplexer" {
     run just box setup --terminal ghostty --distrobox "${DISTROBOX}"
     assert_success
     local _cmd

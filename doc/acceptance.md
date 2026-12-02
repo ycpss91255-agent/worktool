@@ -646,8 +646,8 @@ prereq-ok
     - 預期看到資訊(`just test` 的 integration 與 system-real 兩段,中間空一行;每段的 tier 輸出先整份收進檔案再 grep,所以「`just test` 失敗」和「grep 一行都沒對到」分得開,rc 反映的是上游 `just test` 的結果)
       輸出類型：動態示例；編號、數量、SHA、行號與實測值不逐字比對，固定判準依本項說明。
       ```text
-      ok 38 the ghostty command just box setup writes enters the box directly without starting tmux
-      ok 39 setup then status: status reports the stored decisions, sources and the ghostty block present, no tmux line
+      ok 38 the managed ghostty command enters the box login shell without a multiplexer
+      ok 39 setup then status: status reports the stored decisions and the ghostty and distrobox blocks without a multiplexer decision
       ok 1 preflight: a real ghostty is on PATH and reports its version
       ok 2 setup.sh writes a ghostty config that +validate-config accepts
       ok 5 +show-config follows setup.sh --box work (the box name reaches ghostty)
