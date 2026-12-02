@@ -237,7 +237,9 @@ _stub_gh() {
         _n="${_all#*issues/}"; _n="${_n%%/*}"
         _lv="STUB_LABELS_${_n}"; _cv="STUB_COMMENTS_${_n}"
         case "$*" in
-            *'/compare/'*) printf '%s\n' "${STUB_COMPARE-Merge pull request #77 from o/b}" ;;
+            *'/compare/'*)
+                [[ -z "${STUB_COMPARE_FAIL:-}" ]] || return 1
+                printf '%s\n' "${STUB_COMPARE-Merge pull request #77 from o/b}" ;;
             *'/labels'*) printf '%s' "${!_lv-${STUB_LABELS-}}" ;;
             *'/comments'*) printf '%s' "${!_cv-${STUB_COMMENTS-[]}}" ;;
             *) return 1 ;;
@@ -353,12 +355,16 @@ _stub_gh() {
 
 BASE40="$(printf 'b%.0s' {1..40})"
 
+# Per-PR data for the gh stub, set by name because the stub reads it indirectly.
+_stub_pr_labels() { printf -v "STUB_LABELS_$1" '%s' "$2"; }
+_stub_pr_comments() { printf -v "STUB_COMMENTS_$1" '%s' "$2"; }
+
 @test "gate: a gate PR earlier in a grouped merge_group without approval fails (#1148)" {
     _stub_gh
     STUB_COMPARE=$'Merge pull request #55 from o/a\nMerge pull request #77 from o/b'
-    STUB_LABELS_55='milestone-gate'
-    STUB_COMMENTS_55='[]'
-    STUB_LABELS_77='bug'
+    _stub_pr_labels 55 'milestone-gate'
+    _stub_pr_comments 55 '[]'
+    _stub_pr_labels 77 'bug'
     run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
     assert_failure
     run grep -c 'repos/o/r/issues/55/' "${STUB_LOG}"
@@ -368,9 +374,9 @@ BASE40="$(printf 'b%.0s' {1..40})"
 @test "gate: a grouped merge_group passes when every gate PR is approved (#1148)" {
     _stub_gh
     STUB_COMPARE=$'Merge pull request #55 from o/a\nMerge pull request #77 from o/b'
-    STUB_LABELS_55='milestone-gate'
-    STUB_COMMENTS_55="$(_comments_json OWNER "${PHRASE}")"
-    STUB_LABELS_77='bug'
+    _stub_pr_labels 55 'milestone-gate'
+    _stub_pr_comments 55 "$(_comments_json OWNER "${PHRASE}")"
+    _stub_pr_labels 77 'bug'
     run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
     assert_success
 }
@@ -378,11 +384,7 @@ BASE40="$(printf 'b%.0s' {1..40})"
 @test "gate: merge_group fails closed when the group commits cannot be listed (#1148)" {
     _stub_gh
     STUB_LABELS='bug'
-    STUB_COMPARE=''
-    gh() {
-        case "$*" in *'/compare/'*) return 1 ;; esac
-        printf ''
-    }
+    STUB_COMPARE_FAIL=1
     run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
     assert_failure
 }

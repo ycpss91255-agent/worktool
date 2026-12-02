@@ -1142,7 +1142,7 @@ _run_gate_step() {
     esac
     _ci_passed_step 'Milestone approval gate' | awk '/^        run: \|/ {on=1; next} on' \
         | sed 's/^          //' > "${_w}/step.sh"
-    cd "${_w}" && run env EVENT=push PR_NUMBER= MERGE_GROUP_REF= REPO=r bash "${_w}/step.sh"
+    cd "${_w}" && run env EVENT=push PR_NUMBER= MERGE_GROUP_REF= MERGE_GROUP_BASE= MERGE_GROUP_HEAD= REPO=r bash "${_w}/step.sh"
 }
 
 @test "the gate step uses the trusted lib when the default branch has it (#1148)" {
@@ -1163,6 +1163,9 @@ _run_gate_step() {
 @test "the gate step reads the merge_group ref and the live PR, with fail-closed inputs (#1148)" {
     run _ci_passed_step 'Milestone approval gate'
     assert_line --partial 'github.event.merge_group.head_ref'
+    # A queue group holds up to 5 PRs: the whole base..head range is listed.
+    assert_line --partial 'github.event.merge_group.base_sha'
+    assert_line --partial 'github.event.merge_group.head_sha'
     assert_line --partial 'github.event.pull_request.number'
     assert_line --partial 'github.event_name'
     # Event text reaches the script only through env, never inline.
