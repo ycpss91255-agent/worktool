@@ -16,7 +16,7 @@
 # Single source of truth for the Codex CLI release; never `latest`.
 ARG CODEX_VERSION=0.173.0
 
-FROM alpine:latest
+FROM alpine:3.24
 
 ARG CODEX_VERSION
 
