@@ -1115,7 +1115,8 @@ _ci_passed_step() {
     assert_line --partial 'persist-credentials: false'
     assert_line --partial 'path: .trusted'
     run _ci_passed_step 'Milestone approval gate'
-    assert_line --partial 'source .trusted/lib/approval_gate.sh'
+    assert_line --partial 'gate_lib=.trusted/lib'
+    assert_line --partial "source \"\${gate_lib}/approval_gate.sh\""
     refute_line --partial 'source lib/approval_gate.sh'
 }
 
