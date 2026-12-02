@@ -1,0 +1,37 @@
+# Dockerfile.box - the box image with herdr baked in (issue #1126,
+# ADR-0026 decision 3).
+#
+# Layers the pinned herdr over BASE_IMAGE (the image box/dev.ini names).
+# The version and the sha256 of both architectures live ONLY in
+# box/herdr.pins; box/herdr-install.sh downloads the release asset for
+# TARGETARCH, verifies it against the pin and fails the build on a missing or
+# malformed pin, a failed download or a hash mismatch (ADR-0007). No
+# installer script is fetched and run. The binary is installed root-owned and
+# read-only, behind box/herdr-wrapper.sh, which refuses `herdr update`.
+#
+# The download goes through curl, so the predefined http_proxy build arg
+# (ADR-0023) reaches it without any text in this file; nothing here sets or
+# clears it.
+#
+# Usage (script/test/system-real-entry.sh does this for the real-engine gate):
+#   docker build --build-arg BASE_IMAGE=ubuntu:26.04 -t <tag> \
+#       -f dockerfile/Dockerfile.box .
+# Upgrading the pinned version: doc/manifest.md, "herdr 版本升級".
+
+ARG BASE_IMAGE=ubuntu:26.04
+ARG ALPINE_TAG=3.24
+
+# Download + verify in a throwaway stage, so the box image gains neither curl
+# nor a package-manager layer.
+FROM alpine:${ALPINE_TAG} AS herdr-src
+# TARGETARCH is auto-populated by BuildKit; no default (moby/buildkit#3403).
+ARG TARGETARCH
+# hadolint ignore=DL3018
+RUN apk add --no-cache bash curl coreutils
+COPY box/herdr.pins box/herdr-install.sh box/herdr-wrapper.sh /box/
+RUN /box/herdr-install.sh --arch "${TARGETARCH}" --pins /box/herdr.pins --dest /out
+
+FROM ${BASE_IMAGE}
+COPY --from=herdr-src /out/ /usr/local/
+# Smoke check: a corrupted layer fails here, not in the first box launch.
+RUN herdr --version

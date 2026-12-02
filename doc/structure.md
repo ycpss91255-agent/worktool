@@ -29,7 +29,10 @@ worktool/
 │   ├── git_common_dir.sh linked worktree 的 Git common dir 唯讀掛載參數(test.sh 與 verify-all.sh 共用,#1097)
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)
 ├── box/                 distrobox 盒子清單
-│   └── dev.ini          共用 dev 盒清單(distrobox-assemble 格式;M2 最小工具集)
+│   ├── dev.ini          共用 dev 盒清單(distrobox-assemble 格式;M2 最小工具集)
+│   ├── herdr.pins       預烘 herdr 的唯一釘選處:版本與 amd64 / arm64 的 sha256(#1126)
+│   ├── herdr-install.sh 驗證釘選檔、下載、核對 sha256 後安裝(缺漏或不符即失敗)
+│   └── herdr-wrapper.sh 盒內 PATH 上的 herdr:拒絕 update / channel set,其餘 exec 真正的二進位
 ├── tool/                host 端 GUI/驅動 install script(M11/M12 佔位,.gitkeep)
 ├── script/              腳本樹,依「動作」命名,每個動作一個目錄 = 一個 just 命名空間
 │   ├── test/            自我測試(just test ...)
@@ -119,6 +122,7 @@ worktool/
 │       ├── diagnostics.bash / interrupt_load.bash / realbox_window.bash  驗收診斷、負載與視窗測試 helper
 │       └── hook.bash    hook spec 共用:hook_json / run_hook / disable_line
 ├── dockerfile/
+│   ├── Dockerfile.box   box 映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
 │   ├── Dockerfile.test  測試映像(bash + bats + shellcheck + just + jq + 鎖定版 distrobox)
 │   └── Dockerfile.system-real  DinD runner 映像(docker:29.8.0-dind + bash + bats 1.14.0 + 同一鎖定版 distrobox)
 ├── doc/

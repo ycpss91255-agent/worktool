@@ -1,0 +1,11 @@
+# box/herdr.pins - the ONE place that pins the herdr binary baked into the
+# box image (issue #1126, ADR-0026 decision 3).
+#
+# Plain KEY=VALUE lines; box/herdr-install.sh parses them (never sources the
+# file) and refuses a missing or malformed entry. Hashes are the sha256 of
+# the upstream release assets of https://github.com/herdrdev/herdr
+# (herdr-linux-x86_64 -> amd64, herdr-linux-aarch64 -> arm64).
+# Upgrade procedure: doc/manifest.md, section "herdr 版本升級".
+HERDR_VERSION=0.9.5
+HERDR_SHA256_AMD64=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d
+HERDR_SHA256_ARM64=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c

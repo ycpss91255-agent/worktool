@@ -116,6 +116,8 @@ _make_repo_copy() {
     cp "${REPO_ROOT}/justfile" "${COPY}/justfile"
     cp "${REPO_ROOT}/script/verify/gate.sh" "${COPY}/script/verify/gate.sh"
     cp -R "${REPO_ROOT}/doc/evidence" "${COPY}/doc/evidence"
+    mkdir -p "${COPY}/.agents"
+    cp "${REPO_ROOT}/.agents/repo.env" "${COPY}/.agents/repo.env"
     mkdir -p "${COPY}/lib"
     cp "${REPO_ROOT}/lib/guard.sh" "${REPO_ROOT}/lib/log.sh" "${REPO_ROOT}/lib/verify_run.sh" "${REPO_ROOT}/lib/verify_busy_latency.awk" "${COPY}/lib/"
     # CI mode (#833): the job-judging lib and the runner whose HOST_STEPS

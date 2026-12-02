@@ -322,6 +322,31 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
 
 # --- (c2) the box's own HOME (issue #198) -------------------------------------
 
+# Issue #1126 (ADR-0026 decision 3): herdr is baked into the box image at the
+# version box/herdr.pins pins; self-update is refused. The case is RED until
+# the entry layers dockerfile/Dockerfile.box over the box image.
+@test "real engine (#1126): distrobox enter dev -- herdr --version prints the pinned version" {
+    cd "${REPO_ROOT}"
+    local _pin
+    _pin="$(sed -n 's/^HERDR_VERSION=//p' "${REPO_ROOT}/box/herdr.pins")"
+    [[ -n "${_pin}" ]]
+    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- herdr --version </dev/null
+    [[ "${status}" -eq 0 ]] || _diag
+    assert_success
+    assert_output --partial "${_pin}"
+    diagnostic_lines herdr "${lines[@]}"
+}
+
+@test "real engine (#1126): distrobox enter dev -- herdr update is refused and the binary is not writable" {
+    cd "${REPO_ROOT}"
+    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- herdr update </dev/null
+    assert_failure
+    assert_output --partial "disabled"
+    # shellcheck disable=SC2016  # the command substitution runs inside the box
+    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- sh -c 'test "$(stat -c %U:%a /usr/local/libexec/worktool/herdr)" = root:555' </dev/null
+    assert_success
+}
+
 @test "real engine (#198): \$HOME inside the box is the path assemble --home asked for" {
     # printenv prints the two values in the order asked, one per line.
     run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- \

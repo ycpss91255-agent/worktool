@@ -96,7 +96,9 @@ source "${SCRIPT_DIR}/config_backup_paths.sh"
 source "${LIB_DIR}/realbox_interrupt.sh"
 
 # --- Defaults (overridable on the command line) ------------------------------
-REPO="ycpss91255/worktool"
+# Accepted for command-line parity with publish.sh; nothing is posted from
+# here, so no repository default is needed.
+REPO=""
 ISSUE="22"
 MANIFEST_BOX="$(manifest_name "${REPO_ROOT}/box/dev.ini")" || exit 1
 BOX="${MANIFEST_BOX}"

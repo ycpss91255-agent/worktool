@@ -16,7 +16,9 @@
 # A gh failure is reported per PR and does not abort the remaining ones.
 set -euo pipefail
 
-readonly REPO=ycpss91255/worktool
+# shellcheck source=/dev/null
+source "${WORKTOOL_REPO_FILE:-$(cd -- "$(dirname -- "$0")/../.." && pwd)/.agents/repo.env}"
+readonly REPO="${WORKTOOL_REPO}"
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 
 PRS=("$@")
