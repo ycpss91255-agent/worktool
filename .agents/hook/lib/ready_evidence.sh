@@ -63,7 +63,9 @@ ready_target() {
         return 0
     fi
     _sel="$(_positional "${_VALUE_OPTS}" "$((_ARG0 + 1))")" || _sel=''
-    _repo="$(_opt -R --repo)" || _repo='ycpss91255/worktool'
+    # shellcheck source=/dev/null
+    _repo="$(_opt -R --repo)" || _repo="$(. "${WORKTOOL_REPO_FILE:-${HOOK_REPO_ROOT}/.agents/repo.env}" && printf '%s' "${WORKTOOL_REPO}")" \
+        || hook_block 'cannot read repo source .agents/repo.env (fail closed)'
     [[ -n "${_sel}" ]] || hook_block 'cannot resolve readiness PR (fail closed)'
     printf '%s %s\n' "${_repo}" "${_sel}"
 }

@@ -200,6 +200,8 @@ _stub_calls() {
     done
     mkdir -p "${COPY}/box"
     cp "${REPO_ROOT}/box/dev.ini" "${COPY}/box/dev.ini"
+    mkdir -p "${COPY}/.agents"
+    cp "${REPO_ROOT}/.agents/repo.env" "${COPY}/.agents/repo.env"
     for _tool in guard log manifest; do
         cp "${REPO_ROOT}/lib/${_tool}.sh" "${COPY}/lib/"
     done
@@ -219,6 +221,8 @@ _stub_calls() {
     mkdir -p "${COPY}/lib" "${COPY}/box"
     cp "${REPO_ROOT}"/lib/*.sh "${COPY}/lib/"
     cp "${REPO_ROOT}/box/dev.ini" "${COPY}/box/"
+    mkdir -p "${COPY}/.agents"
+    cp "${REPO_ROOT}/.agents/repo.env" "${COPY}/.agents/repo.env"
     cp "${REPO_ROOT}/justfile" "${COPY}/justfile"
     for group in ui gate setup diagram evidence; do
         for previous in ui gate setup diagram evidence; do

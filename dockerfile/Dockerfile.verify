@@ -31,7 +31,7 @@ COPY --from=distrobox /usr/local/bin/distrobox* /usr/local/bin/
 # Check capabilities rather than a version number: evidence 6.1 needs both
 # JSON output and the name/bucket fields. Every native CI architecture runs
 # this check and the real-tool spec through just test verify-env.
-RUN gh pr checks --repo ycpss91255/worktool --help > /tmp/gh-checks-help && \
+RUN gh pr checks --repo OWNER/NAME --help > /tmp/gh-checks-help && \
     grep -F -- '--json' /tmp/gh-checks-help && \
     grep -F -- 'bucket' /tmp/gh-checks-help && \
     grep -F -- 'name' /tmp/gh-checks-help && \
