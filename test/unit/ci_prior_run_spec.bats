@@ -66,6 +66,31 @@ _green_jobs() {
     assert_output 810
 }
 
+@test "a fork code run with empty pull_requests is identified by its run-name PR number (#1172)" {
+    run ci_prior_run_select 900 7 < <(
+        _run 800 40 completed 'CI code run' ''
+        _run 810 41 completed 'CI code run · PR #7 · fork title' ''
+        _run 820 42 completed 'CI code run · PR #8 · other PR' ''
+        _run 830 43 completed 'CI code run · PR #70 · other PR' ''
+        _run 840 44 completed 'CI code run · PR #8 · wrong association' 8
+        _run 850 45 completed 'CI meta run · PR #7 · fork title' ''
+        _run 860 46 completed 'CI meta run · PR #7 · CI code run · PR #7 · forged' ''
+        _run 870 47 completed 'CI code run extra · PR #7 · similar' ''
+        _run 880 48 completed 'CI unknown · CI code run · PR #7 · x' ''
+        _run 890 49 completed 'x CI code run · PR #7 · x' ''
+    )
+    assert_success
+    assert_output 810
+}
+
+@test "a fork code run still going is pending and the legacy name still needs the PR field (#1172)" {
+    run ci_prior_run_select 900 7 < <(
+        _run 800 40 completed 'CI code run' ''
+        _run 810 41 in_progress 'CI code run · PR #7 · fork title' ''
+    )
+    assert_equal "$status" 3
+}
+
 @test "jq escaped title controls cannot turn a newer meta run into code evidence" {
     local records="${BATS_TEST_TMPDIR}/runs.tsv"
     jq -n '
