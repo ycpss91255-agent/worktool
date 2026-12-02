@@ -1,5 +1,4 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016  # backticks in grep -F patterns are literal markdown
 # test/unit/ssh_host_guard_spec.bats - the box's default ssh config refuses
 # targets that resolve to the host (issue #1130, ADR-0026 decisions 3-5).
 #
@@ -31,7 +30,14 @@ setup() {
     STUBS="${BATS_TEST_TMPDIR}/stubs"
     mkdir -p "${STUBS}"
     # hostname: the machine is called `devhost`.
-    printf '#!/bin/sh\necho devhost\n' >"${STUBS}/hostname"
+    # `hostname -I` lists the machine's addresses, as in the real image.
+    cat >"${STUBS}/hostname" <<'STUB'
+#!/bin/sh
+case "${1:-}" in
+    -I) echo '192.168.1.10 fd00::10' ;;
+    *) echo devhost ;;
+esac
+STUB
     # ip -o addr: the machine's own addresses (the box shares the host's).
     cat >"${STUBS}/ip" <<'STUB'
 #!/bin/sh
@@ -49,6 +55,8 @@ case "$2" in
     other-name-of-host) echo '192.168.1.10    STREAM other-name-of-host' ;;
     mixed.example) echo '203.0.113.9     STREAM mixed.example'; echo '192.168.1.10    STREAM mixed.example' ;;
     remote.example) echo '203.0.113.7     STREAM remote.example' ;;
+    127.example.com) echo '203.0.113.8     STREAM 127.example.com' ;;
+    loop.example) echo '127.0.0.2       STREAM loop.example' ;;
     nxdomain.example) exit 2 ;;
     *:*|[0-9]*.[0-9]*.[0-9]*.[0-9]*) echo "$2       STREAM $2" ;;
     *) exit 2 ;;
@@ -90,6 +98,41 @@ _guard() { PATH="${STUBS}:${PATH}" run "${GUARD}" "$@"; }
     done
 }
 
+@test "match: without ip, the addresses from hostname -I are still host targets" {
+    printf '#!/bin/sh\nexit 127\n' >"${STUBS}/ip"
+    local _t
+    for _t in 192.168.1.10 fd00::10; do
+        _guard match "${_t}"
+        assert_success
+    done
+}
+
+@test "match: with no obtainable local address, warns on stderr and still decides" {
+    printf '#!/bin/sh\nexit 127\n' >"${STUBS}/ip"
+    printf '#!/bin/sh\n[ "${1:-}" = -I ] && exit 1\necho devhost\n' >"${STUBS}/hostname"
+    PATH="${STUBS}:${PATH}" run --separate-stderr "${GUARD}" match 192.168.1.10
+    assert_failure 1
+    assert_equal "${output}" ""
+    [[ "${stderr}" == *"cannot determine"* ]]
+}
+
+@test "match: 127.* applies to address forms and resolved addresses, not to names like 127.example.com" {
+    _guard match 127.example.com
+    assert_failure 1
+    _guard match loop.example
+    assert_success
+}
+
+@test "match: an ::ffff: prefix and a %scope suffix are stripped before comparing" {
+    local _t
+    for _t in ::ffff:192.168.1.10 fd00::10%eth0 ::ffff:127.0.0.1 ::1%lo; do
+        _guard match "${_t}"
+        assert_success
+    done
+    _guard match ::ffff:203.0.113.7
+    assert_failure 1
+}
+
 @test "match: a missing target is a usage error, exit 2" {
     _guard match
     assert_failure 2
@@ -100,10 +143,10 @@ _guard() { PATH="${STUBS}:${PATH}" run "${GUARD}" "$@"; }
 # --- refuse: the ProxyCommand ---------------------------------------------------
 
 @test "refuse: fails and says the target resolves to the host and which file refused it" {
-    _guard refuse localhost 22
+    _guard refuse 192.168.1.10 22
     assert_failure 1
-    assert_output --partial "localhost"
-    assert_output --partial "host"
+    assert_output --partial "192.168.1.10"
+    assert_output --partial "resolves to this machine's host"
     assert_output --partial "00-worktool-host-guard.conf"
 }
 
@@ -144,12 +187,12 @@ _guard() { PATH="${STUBS}:${PATH}" run "${GUARD}" "$@"; }
 }
 
 @test "the default user-config list is documented without .ssh in contract, manifest, enter and ADR 0002" {
-    run grep -F '預設清單:`~/.gitconfig`、`~/.gnupg`、`~/.config/gh`' "${REPO_ROOT}/doc/manifest.md"
+    run grep -F "預設清單:\`~/.gitconfig\`、\`~/.gnupg\`、\`~/.config/gh\`" "${REPO_ROOT}/doc/manifest.md"
     assert_success
-    run grep -F '預設的 `.ssh`' "${REPO_ROOT}/doc/contract.md"
+    run grep -F "預設的 \`.ssh\`" "${REPO_ROOT}/doc/contract.md"
     assert_failure
     run grep -F '/dev-box/.ssh -> /home/me/.ssh (linked)' "${REPO_ROOT}/doc/enter.md"
     assert_failure
-    run grep -F '預設清單不含 `.ssh`' "${REPO_ROOT}/doc/adr/0002-box-owns-its-home.md"
+    run grep -F "預設清單不含 \`.ssh\`" "${REPO_ROOT}/doc/adr/0002-box-owns-its-home.md"
     assert_success
 }
