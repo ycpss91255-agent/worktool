@@ -23,8 +23,9 @@ ARG CODEX_VERSION
 # hadolint ignore=DL3018
 # just comes from edge/community: the repo justfiles need just >= 1.53
 # (mod?, source_file(), set working-directory), newer than the stable release.
+# Pinned to an exact version so the image does not drift.
 RUN apk add --no-cache bash git jq docker-cli coreutils nodejs npm && \
-    apk add --no-cache just \
+    apk add --no-cache just=1.59.0-r0 \
         --repository=https://dl-cdn.alpinelinux.org/alpine/edge/community && \
     npm install -g "@openai/codex@${CODEX_VERSION}" && \
     npm cache clean --force && \
