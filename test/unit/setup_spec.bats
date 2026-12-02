@@ -467,14 +467,13 @@ _matrix() {
 
 # --- #179 (codex round 4 on PR #232): the box's tmux environment -----------
 #
-# `distrobox enter` copies the caller's environment into the box, TMUX
-# included: from a HOST tmux pane the box would get the host server's
-# socket, whatever tmux binary runs. setup.sh keeps a managed block in
-# distrobox's own user config (sourced by distrobox-enter before it copies
-# the environment) that drops TMUX / TMUX_PANE for the box - on EVERY run:
-# it is the box's isolation, not a terminal choice.
+# `distrobox enter` copies the caller's environment into the box, including
+# HERDR_SOCKET_PATH from a host herdr pane. setup.sh keeps a managed block
+# in distrobox's own user config, which distrobox-enter sources before
+# copying the environment. Every setup run maintains the block, regardless
+# of the terminal choice.
 
-@test "#179: every run writes the distrobox.conf block that drops TMUX / TMUX_PANE for the box, and logs it" {
+@test "#179: every run writes the distrobox.conf block that drops host herdr variables for the box, and logs it" {
     local _conf="${HOME}/.config/distrobox/distrobox.conf" _body
     _body="$(bash -c 'source "$1" && enter_distrobox_conf_body dev' _ "${REPO_ROOT}/lib/enter.sh")"
     run "${SETUP}"
@@ -483,6 +482,7 @@ _matrix() {
     run cat "${_conf}"
     assert_line --index 0 "${BEGIN}"
     assert_line --index 1 "${_body}"
+    assert_line --partial "unset HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH;"
     assert_line --index 2 "${END}"
     assert_equal "${#lines[@]}" 3
 }
@@ -511,12 +511,12 @@ _matrix() {
     local _conf="${HOME}/.config/distrobox/distrobox.conf"
     run "${SETUP}" --box work
     assert_success
-    run grep -c "!= 'work' ] || unset TMUX TMUX_PANE" "${_conf}"
+    run grep -c "!= 'work' ] || unset HERDR_ENV HERDR_SOCKET_PATH" "${_conf}"
     assert_output "1"
     run "${SETUP}" --box dev
     assert_success
     assert_equal "$(_block_count "${_conf}")" "1"
-    run grep -c "!= 'dev' ] || unset TMUX TMUX_PANE" "${_conf}"
+    run grep -c "!= 'dev' ] || unset HERDR_ENV HERDR_SOCKET_PATH" "${_conf}"
     assert_output "1"
     run grep -c "'work'" "${_conf}"
     assert_output "0"
