@@ -233,9 +233,13 @@ _stub_gh() {
     gh() {
         printf '%s\n' "$*" >> "${STUB_LOG}"
         [[ -z "${STUB_GH_FAIL:-}" ]] || return 1
+        local _n _lv _cv _all="$*"
+        _n="${_all#*issues/}"; _n="${_n%%/*}"
+        _lv="STUB_LABELS_${_n}"; _cv="STUB_COMMENTS_${_n}"
         case "$*" in
-            *'/labels'*) printf '%s' "${STUB_LABELS-}" ;;
-            *'/comments'*) printf '%s' "${STUB_COMMENTS-[]}" ;;
+            *'/compare/'*) printf '%s\n' "${STUB_COMPARE-Merge pull request #77 from o/b}" ;;
+            *'/labels'*) printf '%s' "${!_lv-${STUB_LABELS-}}" ;;
+            *'/comments'*) printf '%s' "${!_cv-${STUB_COMMENTS-[]}}" ;;
             *) return 1 ;;
         esac
     }
@@ -288,7 +292,7 @@ _stub_gh() {
     _stub_gh
     STUB_LABELS='milestone-gate'
     STUB_COMMENTS="$(_comments_json OWNER "${PHRASE}")"
-    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
     assert_success
     run grep -c 'repos/o/r/issues/77/' "${STUB_LOG}"
     assert_output 2
@@ -298,21 +302,21 @@ _stub_gh() {
     _stub_gh
     STUB_LABELS='milestone-gate'
     STUB_COMMENTS='[]'
-    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
     assert_failure
 }
 
 @test "gate: merge_group without the label passes (#1148)" {
     _stub_gh
     STUB_LABELS='bug'
-    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
     assert_success
 }
 
 @test "gate: merge_group with an unparsable ref fails closed and queries nothing (#1148)" {
     _stub_gh
     STUB_LABELS='bug'
-    run approval_gate_run merge_group '' 'refs/heads/gh-readonly-queue/main/pr-x' o/r
+    run approval_gate_run merge_group '' 'refs/heads/gh-readonly-queue/main/pr-x' o/r "${BASE40}" "${SHA40}"
     assert_failure
     [[ ! -s "${STUB_LOG}" ]]
 }
@@ -322,7 +326,7 @@ _stub_gh() {
     STUB_GH_FAIL=1
     run approval_gate_run pull_request 5 '' o/r
     assert_failure
-    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
     assert_failure
 }
 
@@ -340,4 +344,52 @@ _stub_gh() {
     run approval_gate_run push '' '' o/r
     assert_success
     [[ ! -s "${STUB_LOG}" ]]
+}
+
+# --- merge_group with several PRs in one group (issue #1148) ------------------
+#
+# The queue may build one commit holding up to 5 PRs; head_ref names only the
+# last. Every PR merged between base_sha and head_sha is evaluated.
+
+BASE40="$(printf 'b%.0s' {1..40})"
+
+@test "gate: a gate PR earlier in a grouped merge_group without approval fails (#1148)" {
+    _stub_gh
+    STUB_COMPARE=$'Merge pull request #55 from o/a\nMerge pull request #77 from o/b'
+    STUB_LABELS_55='milestone-gate'
+    STUB_COMMENTS_55='[]'
+    STUB_LABELS_77='bug'
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
+    assert_failure
+    run grep -c 'repos/o/r/issues/55/' "${STUB_LOG}"
+    assert_output 2
+}
+
+@test "gate: a grouped merge_group passes when every gate PR is approved (#1148)" {
+    _stub_gh
+    STUB_COMPARE=$'Merge pull request #55 from o/a\nMerge pull request #77 from o/b'
+    STUB_LABELS_55='milestone-gate'
+    STUB_COMMENTS_55="$(_comments_json OWNER "${PHRASE}")"
+    STUB_LABELS_77='bug'
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
+    assert_success
+}
+
+@test "gate: merge_group fails closed when the group commits cannot be listed (#1148)" {
+    _stub_gh
+    STUB_LABELS='bug'
+    STUB_COMPARE=''
+    gh() {
+        case "$*" in *'/compare/'*) return 1 ;; esac
+        printf ''
+    }
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r "${BASE40}" "${SHA40}"
+    assert_failure
+}
+
+@test "gate: merge_group without base and head shas fails closed (#1148)" {
+    _stub_gh
+    STUB_LABELS='bug'
+    run approval_gate_run merge_group '' "refs/heads/gh-readonly-queue/main/pr-77-${SHA40}" o/r '' ''
+    assert_failure
 }
