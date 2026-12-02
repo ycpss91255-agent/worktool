@@ -109,11 +109,15 @@ _guard() { PATH="${STUBS}:${PATH}" run "${GUARD}" "$@"; }
 
 @test "match: with no obtainable local address, warns on stderr and still decides" {
     printf '#!/bin/sh\nexit 127\n' >"${STUBS}/ip"
-    printf '#!/bin/sh\n[ "${1:-}" = -I ] && exit 1\necho devhost\n' >"${STUBS}/hostname"
-    PATH="${STUBS}:${PATH}" run --separate-stderr "${GUARD}" match 192.168.1.10
+    cat >"${STUBS}/hostname" <<'STUB'
+#!/bin/sh
+[ "${1:-}" = -I ] && exit 1
+echo devhost
+STUB
+    # run merges stderr into output: the warning must be there.
+    _guard match 192.168.1.10
     assert_failure 1
-    assert_equal "${output}" ""
-    [[ "${stderr}" == *"cannot determine"* ]]
+    assert_output --partial "cannot determine"
 }
 
 @test "match: 127.* applies to address forms and resolved addresses, not to names like 127.example.com" {

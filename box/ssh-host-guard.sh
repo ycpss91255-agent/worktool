@@ -31,34 +31,67 @@ _usage() {
 # Print the addresses <host> resolves to, one per line (nothing when it does
 # not resolve).
 _resolve() {
-    getent ahosts "$1" 2>/dev/null | awk '{print tolower($1)}' | sort -u || true
+    local _out
+    if _out="$(getent ahosts "$1" 2>/dev/null)"; then
+        printf '%s\n' "${_out}" | awk '{print tolower($1)}' | sort -u
+    fi
+}
+
+# Lower-case an address-form string and drop a ::ffff: prefix (IPv4-mapped)
+# and a %scope suffix; anything else passes through lower-cased.
+_normalize() {
+    local _s
+    _s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    _s="${_s%%\%*}"
+    case "${_s}" in
+        ::ffff:*.*.*.*) _s="${_s#::ffff:}" ;;
+    esac
+    printf '%s\n' "${_s}"
 }
 
 # Print this machine's own addresses and names, lower case, one per line.
+# Every probe is optional (the image has no iproute2); when no address can
+# be obtained at all, warn on stderr.
 _local_names_and_addrs() {
+    local _out _addrs="" _names=""
+    if _out="$(ip -o addr 2>/dev/null)"; then
+        _addrs+="$(awk '{for (i = 1; i <= NF; i++) if ($i == "inet" || $i == "inet6") { sub("/.*", "", $(i + 1)); print $(i + 1) }}' <<<"${_out}")"$'\n'
+    fi
+    if _out="$(hostname -I 2>/dev/null)"; then
+        _addrs+="$(tr ' ' '\n' <<<"${_out}")"$'\n'
+    fi
+    if _out="$(hostname 2>/dev/null)"; then
+        _names+="${_out}"$'\n'
+    fi
+    if _out="$(hostname -f 2>/dev/null)"; then
+        _names+="${_out}"$'\n'
+    fi
+    if [[ -z "$(tr -d '[:space:]' <<<"${_addrs}")" ]]; then
+        printf 'ssh-host-guard: cannot determine this machine'"'"'s local addresses (no ip, no hostname -I)\n' >&2
+    fi
     {
-        ip -o addr 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "inet" || $i == "inet6") { sub("/.*", "", $(i + 1)); print $(i + 1) }}' || true
-        hostname 2>/dev/null || true
-        hostname -f 2>/dev/null || true
-        hostname -I 2>/dev/null | tr ' ' '\n' || true
+        printf '%s' "${_addrs}${_names}"
     } | tr '[:upper:]' '[:lower:]' | awk 'NF' | sort -u
 }
 
+# Loopback / unspecified. 127.* only counts for an address-form string, so a
+# name such as 127.example.com is not mistaken for loopback.
 _is_loopback_or_any() {
     case "$1" in
-        127.*|::1|0.0.0.0|::|::ffff:127.*|localhost|ip6-localhost) return 0 ;;
+        ::1|0.0.0.0|::|localhost|ip6-localhost) return 0 ;;
     esac
-    return 1
+    [[ "$1" =~ ^127\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
 
 _match() {
     local _host _addr _local
-    _host="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    _host="$(_normalize "$1")"
     _local="$(_local_names_and_addrs)"
     _is_loopback_or_any "${_host}" && return 0
     grep -qxF -- "${_host}" <<<"${_local}" && return 0
     while IFS= read -r _addr; do
         [[ -n "${_addr}" ]] || continue
+        _addr="$(_normalize "${_addr}")"
         _is_loopback_or_any "${_addr}" && return 0
         grep -qxF -- "${_addr}" <<<"${_local}" && return 0
     done < <(_resolve "${_host}")
