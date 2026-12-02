@@ -775,7 +775,7 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   `pull_request` run,等它結束後只重跑其中的 `ci-passed` job(`actions: write`、
   `issues: read`、`pull-requests: read`,不 checkout 任何程式碼)。標籤變動不需要這條
   路徑,ci.yml 本身就在 `labeled` / `unlabeled` 觸發。它不再發 `milestone-gate-approval`
-  commit status,該 status 也不再是 required check(classic protection 於 #1149 移除)。
+  commit status,該 status 也不再是 required check(classic protection 於移轉作業 g 移除,#1144)。
 - **job 不與必要檢查同名**(#258、#1148):milestone-gate.yml 的 job id 與名稱為
   `rerun-gate`,不得等於 `ci-passed` 或 `milestone-gate-approval`,否則同名 check run
   會被當成必要檢查的結果。
