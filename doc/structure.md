@@ -15,6 +15,7 @@ worktool/
 │   ├── approval.sh      milestone-gate 核准判斷(純函式,不呼叫 GitHub API):approval_evaluate / approval_is_human_approval(#187)
 │   ├── attribution.sh   署名行判斷(純函式、一份樣式表):attribution_find / attribution_patterns;agent hook enforce_no_attribution 與 CI 檢查(#271)共用(#270)
 │   ├── commit_attribution.sh  commit 訊息與 PR 說明署名檢查:事件範圍、違規 SHA 與行、修正提示(#271)
+│   ├── auto_merge.sh    機器人自動合併決策(純函式,不呼叫 GitHub API):auto_merge_decide 輸出 enable / skip / disable(#1149)
 │   ├── ci_prior_run.sh  CI meta 路徑的前次 code run 判斷(純函式,不呼叫 GitHub API):ci_prior_run_select / ci_prior_run_evaluate / ci_prior_run_expected_jobs(#688)
 │   ├── commit_email.sh  commit email 判斷:author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(格式判斷為純函式,#234);`<id>+<帳號>` 的 ID 須是該帳號的 GitHub ID(只有 commit_email_lookup_id 呼叫 gh,查詢失敗即擋,#515)(commit_email_evaluate / commit_email_range)
 │   ├── config_backup.sh 驗收設定檔備份與還原
@@ -70,6 +71,8 @@ worktool/
 │   │   ├── diagram_spec.bats     README 三張 draw.io 圖的單一事實來源守門:存在、是 SVG、無 foreignObject、內嵌 mxfile、README 引用
 │   │   ├── ci_yml_spec.bats      ci.yml 兩架構矩陣:每個 job 跑兩種 runner、artifact 依 runner 命名、ci-passed 依賴全部;code／meta 路徑分流、concurrency、prior-run 接線(#688)
 │   │   ├── ci_prior_run_spec.bats  lib/ci_prior_run.sh:挑最新 code run、未完成或缺 leg 一律失敗、verify-all 依目前標籤要求(#688)
+│   │   ├── auto_merge_spec.bats  lib/auto_merge.sh:標籤路徑 enable、milestone-gate／draft／fork 一律 skip、synchronize 等 disable、里程碑路徑依核准、未知輸入 fail closed(#1149)
+│   │   ├── auto_merge_yml_spec.bats  auto-merge.yml 的觸發事件、最小權限、只用 github.token、不 checkout PR 程式碼、--auto --merge --match-head-commit(文字層級,#1149)
 │   │   ├── approval_spec.bats    lib/approval.sh:未貼標籤、有標籤無核准、非 OWNER、agent 標記開頭、正確核准(#187)
 │   │   ├── attribution_spec.bats  lib/attribution.sh:三種署名行在任何位置、大小寫都抓到並原樣列出,只提到 claude 的一般文字不算(#270)
 │   │   ├── commit_attribution_spec.bats  lib/commit_attribution.sh:三種署名、正常訊息、merge commit、範圍外舊 commit 與 PR 說明(#271)
@@ -174,7 +177,8 @@ worktool/
 ├── justfile             使用者介面入口:六個 `mod?`(test / box / verify / agent / worktree / job)+ `default`(= just --list)
 └── .github/workflows/
     ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總；merge_group(merge queue)事件走 code 路徑(#1145);只改 PR 說明／標題／標籤時走 meta 路徑,跳過測試 tier、改要求同一 head sha 最新 code run 全綠(#688)
-    └── milestone-gate.yml  PR / PR 留言事件時以 lib/approval.sh 判斷,設 commit status `milestone-gate-approval`(#187)
+    ├── milestone-gate.yml  PR / PR 留言事件時以 lib/approval.sh 判斷,設 commit status `milestone-gate-approval`(#187)
+    └── auto-merge.yml   `ready-to-merge` 標籤(或里程碑 PR 的維護者核准留言)觸發,以 github-actions[bot] 啟用 auto-merge(#1149)
 ```
 
 命名採全單數(沿用 init_ubuntu 慣例):`test/`、`script/`、`doc/`、`lib/`、
@@ -956,3 +960,23 @@ gitignore 忽略的 `.agents/state/` 例外；鎖定或目錄遺失的 worktree 
 [Claude 官方 hook 文件](https://code.claude.com/docs/en/hooks#posttooluse)
 定義 PostToolUse 為成功事件，原生 Bash 回應不帶 exit_code。
 失敗或缺少成功證據的工具回應不清理；清理失敗以提醒回報，不改變已完成的合併結果。
+
+## 機器人自動合併(#1149)
+
+- **決策**:「機器人合併」是 `.github/workflows/auto-merge.yml`,以 `GITHUB_TOKEN`
+  (github-actions[bot])對準備好的 PR 執行 `gh pr merge --auto --merge --match-head-commit <head sha>`;
+  啟用後由 GitHub 在必要檢查(`ci-passed`,pull_request 與 merge_group)綠後合併或入列,
+  機器人不輪詢 CI。決策邏輯為 `lib/auto_merge.sh` 的 `auto_merge_decide`(純函式,全覆蓋單元測試)。
+- **觸發**:`pull_request_target`(labeled、synchronize、reopened、converted_to_draft)與
+  `issue_comment`(created、edited)。標籤路徑只認 `ready-to-merge`;PR 有 `milestone-gate`
+  標籤、是 draft 或來自 fork 一律略過。`synchronize`、`reopened`、`converted_to_draft` 會
+  `gh pr merge --disable-auto` 並移除 `ready-to-merge`,因為新內容需重新獨立複驗。
+- **里程碑 PR**:agent 永不加標籤給 `milestone-gate` PR(加了也被略過)。維護者留下核准留言後,
+  `issue_comment` 觸發的路徑以 `lib/approval.sh` 判定核准成立才啟用 auto-merge;沒有核准不動作。
+- **限制**:用 `GITHUB_TOKEN` 產生的事件不會觸發其他 workflow。因此 `ready-to-merge` 由 agent
+  以自己帳號的 token 加上(`labeled` 事件才會觸發本 workflow),機器人本身不加標籤,
+  也不依賴自己產生的事件去觸發別的 workflow;移除標籤與停用 auto-merge 不需觸發後續 workflow。
+- **安全**:兩種觸發都跑預設分支的 workflow,checkout 固定預設分支且不保留憑證,不取用 PR 程式碼;
+  權限只有 `contents: write`、`pull-requests: write`,PR 資料一律當 API 資料讀取。
+- **維運前提**:倉庫設定 `allow_auto_merge=true`(維護者執行或授權)。實測(加標籤後 auto-merge 出現)
+  待組織 ruleset(#1151 之後)就位後記錄。
