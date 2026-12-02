@@ -35,13 +35,14 @@ install script 形式)與容器框架。盒子有自己的 HOME(見 `doc/adr/000
   標籤,合併前必須有維護者在該 PR 上**留言記錄可以合併**;對話裡的同意、agent
   對留言的解讀都不算。格式:`author_association` 為 `OWNER`、本文(忽略開頭空白)
   不以 `[claude]` 或 `[codex]` 開頭(agent 留言一律以這兩個標記開頭)、內容含
-  「允許合併」。機制:`.github/workflows/milestone-gate.yml` 在 PR 事件
-  (`pull_request_target`:opened / synchronize / reopened / labeled / unlabeled)與
-  PR 留言事件(created / edited / deleted)時,只執行 main 上的可信程式碼(不
-  checkout、不執行 PR head),以 `gh api` 取標籤與留言,交給純函式
-  `lib/approval.sh` 判斷,在 PR head SHA 設 commit status `milestone-gate-approval`(未貼標籤或已核准 = success,
-  否則 failure 並寫明「需要維護者留言:允許合併」);合併後列入 main 的 required
-  checks,與 `ci-passed` 並列。已知限制:agent 用維護者的 token 發留言,GitHub
+  「允許合併」。機制(#1148 起):核准檢查併入 `ci.yml` 的 `ci-passed`,
+  PR 事件與 merge_group 事件都跑;以 `gh api` 取標籤與留言,交給純函式
+  `lib/approval.sh` 判斷(取資料的 `lib/approval_gate.sh` 與規則都取自預設分支的
+  可信 checkout);貼了標籤卻無核准則 `ci-passed` 失敗,merge_group 由 `head_ref`
+  解析 PR 編號(解析或查詢失敗一律失敗)。核准留言出現、修改或刪除時,
+  `.github/workflows/milestone-gate.yml` 重跑最新 ci.yml 的 `ci-passed` job;
+  不再發 `milestone-gate-approval` commit status,它也不再是 required check。
+  已知限制:agent 用維護者的 token 發留言,GitHub
   無法區分本人與 agent 代發,這道檢查擋的是「忘了等核准」,擋不住 agent 冒名寫
   「允許合併」;後者由 agent 端的 Claude Code hook 擋(#190)。
 - 驗收標準:每個 milestone 與 sub-issue 都有明確驗收標準(自動 + 人類實機),
