@@ -201,6 +201,14 @@ _install_blob() {
     mkdir -p "${host_config}" "${box_home}/.config/herdr"
     touch "${host_config}/herdr.sock" "${host_config}/config.toml"
     ln -s "${host_config}/config.toml" "${box_home}/.config/herdr/config.toml"
+    local probe="${BATS_TEST_TMPDIR}/source-env-probe.sh"
+    cat >"${probe}" <<'EOF'
+before="$(set +o)"
+. "$1"
+[ "$(set +o)" = "${before}" ]
+printf '%s\n' "${HERDR_SOCKET_PATH-<unset>}" "${HERDR_PANE_ID-<unset>}" \
+    "${HERDR_SESSION-<unset>}" "${HERDR_FUTURE_VALUE-<unset>}" "${KEEP_ME}"
+EOF
 
     local socket
     local -a socket_env
@@ -212,13 +220,7 @@ _install_blob() {
         fi
         run env "${socket_env[@]}" HOME="${box_home}" XDG_CONFIG_HOME="${host_config%/herdr}" \
             HERDR_PANE_ID=%3 HERDR_SESSION=host HERDR_FUTURE_VALUE='two words' KEEP_ME=yes \
-            sh -euc '
-                before="$(set +o)"
-                . "$1"
-                [ "$(set +o)" = "${before}" ]
-                printf "%s\n" "${HERDR_SOCKET_PATH-<unset>}" "${HERDR_PANE_ID-<unset>}" \
-                    "${HERDR_SESSION-<unset>}" "${HERDR_FUTURE_VALUE-<unset>}" "${KEEP_ME}"
-            ' sh "${ENV_SH}"
+            sh -eu "${probe}" "${ENV_SH}"
         assert_success
         if [[ "${socket}" == "${own_socket}" ]]; then
             assert_output "$(printf '%s\n' "${own_socket}" %3 host 'two words' yes)"
