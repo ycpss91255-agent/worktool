@@ -316,7 +316,7 @@ _write_config() {
     assert [ ! -e "${CONFIG}" ]
 }
 
-@test "#361: a custom --home supplies the container TMUX_TMPDIR under that HOME" {
+@test "#1129: a custom --home pins the container HERDR_SOCKET_PATH under that HOME and no TMUX_TMPDIR is passed" {
     local _box_home="${TMP}/custom box-home"
     # No existing box: only the distrobox create environment is observed.
     cat >"${MOCKBIN}/docker" <<'EOF'
@@ -332,15 +332,18 @@ EOF
 set -euo pipefail
 # Read the native manifest's engine flags as distrobox-assemble does.
 source <(sed -n '/^additional_flags=/p' "$4")
-printf 'flags=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
-    "${additional_flags}" "${TMUX_TMPDIR-}" "${DBX_CONTAINER_CUSTOM_HOME}"
+printf 'flags=%s\nHERDR_SOCKET_PATH=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
+    "${additional_flags}" "${HERDR_SOCKET_PATH-}" "${TMUX_TMPDIR-<unset>}" \
+    "${DBX_CONTAINER_CUSTOM_HOME}"
 EOF
     chmod +x "${MOCKBIN}/docker" "${MOCKBIN}/distrobox"
-    run env DBX_CONTAINER_MANAGER=docker TMUX_TMPDIR=/tmp/host-tmux \
+    run env DBX_CONTAINER_MANAGER=docker HERDR_SOCKET_PATH=/host/herdr.sock \
+        TMUX_TMPDIR=/tmp/host-tmux \
         "${ASSEMBLE}" --home "${_box_home}"
     assert_success
-    assert_line "flags=--env TMUX_TMPDIR"
-    assert_line "TMUX_TMPDIR=${_box_home}/.cache/tmux"
+    assert_line "flags=--env HERDR_SOCKET_PATH"
+    assert_line "HERDR_SOCKET_PATH=${_box_home}/.config/herdr/herdr.sock"
+    assert_line "TMUX_TMPDIR=<unset>"
     assert_line "HOME=${_box_home}"
 }
 
