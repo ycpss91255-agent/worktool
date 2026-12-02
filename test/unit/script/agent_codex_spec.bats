@@ -258,3 +258,8 @@ _run_fake() {
     run grep -F '等同 host 的 docker 權限' "${REPO_ROOT}/doc/contract.md"
     assert_success
 }
+
+@test "Dockerfile.agent pins just to an exact version" {
+    run grep -E 'just=[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+' "${DOCKERFILE}"
+    assert_success
+}
