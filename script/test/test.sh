@@ -168,6 +168,8 @@ _required_specs() {
                 unit/enter_spec.bats \
                 unit/workflow_spec.bats \
                 unit/approval_spec.bats \
+                unit/auto_merge_spec.bats \
+                unit/auto_merge_yml_spec.bats \
                 unit/ci_prior_run_spec.bats \
                 unit/commit_attribution_spec.bats \
                 unit/commit_email_spec.bats \
@@ -1005,6 +1007,7 @@ lib/enter.sh|test/unit/verify_realbox_spec.bats
 lib/enter.sh|test/unit/enter_spec.bats
 lib/enter.sh|test/unit/verify_setup_spec.bats
 lib/approval.sh|test/unit/approval_spec.bats
+lib/auto_merge.sh|test/unit/auto_merge_spec.bats
 lib/approval.sh|test/unit/hook/enforce_milestone_gate_approval_representative_spec.bats
 lib/approval.sh|test/unit/hook/approval_check_spec.bats
 lib/attribution.sh|test/unit/attribution_spec.bats
