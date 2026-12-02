@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Launch Codex inside a docker container without the caller's GitHub
-# authentication (issues #242, #1163). The host needs only docker, git and
-# just: the container (dockerfile/Dockerfile.agent) carries bash, jq, git,
-# just, the docker CLI and a pinned Codex.
+# Launch Codex inside a docker container (issues #242, #1163, #1164). The
+# caller's gh config and tokens never reach it; only the token of Codex's own
+# pull-only account (WORKTOOL_CODEX_GH_USER, default ycpss91256-agent) is
+# injected, as a 0600 hosts.yml in a scratch GH_CONFIG_DIR. The host needs
+# docker, git, just and gh (gh only to read that token): the container
+# (dockerfile/Dockerfile.agent) carries bash, jq, git, gh, just, the docker
+# CLI and a pinned Codex.
 set -euo pipefail
 
 # global: the EXIT trap runs after main returns
 _scratch=""
 
 main() {
-    local _help=0 _root _rc=0 _image _codex_home _sock _docker_host _common _user _gid _workdir
+    local _help=0 _ghuser _token _root _rc=0 _image _codex_home _sock _docker_host _common _user _gid _workdir
     local -a _args=() _mounts=() _tty=() _group=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -20,14 +23,23 @@ main() {
     done
     if [[ "${_help}" -eq 1 ]]; then
         printf 'Usage: just agent codex [--help] -- <codex arguments...>\n'
-        printf 'Run Codex in a docker container (dockerfile/Dockerfile.agent) without\n'
-        printf 'GitHub tokens or the caller gh config. The worktree is mounted at the\n'
-        printf 'same path, the caller uid:gid is used, the host docker socket and\n'
-        printf 'CODEX_HOME are mounted. The host needs only docker, git and just.\n'
+        printf 'Run Codex in a docker container (dockerfile/Dockerfile.agent). The\n'
+        printf 'caller gh config and tokens are never forwarded; only the token of the\n'
+        printf 'account WORKTOOL_CODEX_GH_USER (default ycpss91256-agent, from gh auth\n'
+        printf 'token --user) is injected, or exit 1 when it is missing.\n'
+        printf 'The worktree is mounted at the same path, the caller uid:gid is used, the host docker socket and\n'
+        printf 'CODEX_HOME are mounted. The host needs docker, git, just and gh.\n'
         return 0
     fi
     command -v docker >/dev/null 2>&1 \
         || { printf 'codex.sh: docker not found on host - required (codex runs in a container)\n' >&2; return 1; }
+    _ghuser="${WORKTOOL_CODEX_GH_USER:-ycpss91256-agent}"
+    command -v gh >/dev/null 2>&1 \
+        || { printf 'codex.sh: gh not found on host - needed to read the token of %s\n' "${_ghuser}" >&2; return 1; }
+    if ! _token="$(gh auth token --user "${_ghuser}" 2>/dev/null)" || [[ -z "${_token}" ]]; then
+        printf 'codex.sh: no gh token for account %s; run: gh auth login (as that account)\n' "${_ghuser}" >&2
+        return 1
+    fi
     _root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
     _image="${WORKTOOL_AGENT_IMAGE:-worktool-agent:local}"
     _codex_home="${CODEX_HOME:-${HOME}/.codex}"
@@ -52,6 +64,11 @@ main() {
     if [[ -d "${_common}" && "${_common}" != "${_root}"/* ]]; then
         _mounts+=(-v "${_common}:${_common}")
     fi
+    # codex drops env vars whose name contains TOKEN from its commands, so the
+    # token goes into a gh hosts.yml (never argv or env) that gh reads itself.
+    mkdir -p "${_scratch}/gh"
+    (umask 077 && printf 'github.com:\n    user: %s\n    oauth_token: %s\n    git_protocol: https\n    users:\n        %s:\n            oauth_token: %s\n' \
+        "${_ghuser}" "${_token}" "${_ghuser}" "${_token}" >"${_scratch}/gh/hosts.yml")
     [[ -t 0 && -t 1 ]] && _tty=(-t)
     # Rootless engine: the caller maps to container root, so 0:0 is what makes
     # created files belong to the caller on the host. Rootful: use uid:gid.
@@ -77,6 +94,8 @@ main() {
         "${_mounts[@]}" -w "${_workdir}" \
         -e "HOME=${_scratch}" -e "CODEX_HOME=${_codex_home}" -e "DOCKER_HOST=unix://${_sock}" \
         -e "GH_CONFIG_DIR=${_scratch}/gh" -e "XDG_CONFIG_HOME=${_scratch}/config" \
+        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=credential.https://github.com.helper \
+        -e 'GIT_CONFIG_VALUE_0=!gh auth git-credential' \
         "${_image}" codex "${_args[@]}" || _rc=$?
     rm -rf -- "${_scratch}"
     trap - EXIT

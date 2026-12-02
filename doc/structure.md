@@ -258,8 +258,11 @@ worktree（與連結 worktree 所屬的主 clone .git），以呼叫者的 uid:g
 掛載 host 的 docker socket（`DOCKER_HOST`，預設 `/var/run/docker.sock`；
 docker-outside-of-docker，容器內 `just test` 啟動的測試容器由 host 的
 docker 管理），並掛載 CODEX_HOME（預設 `~/.codex`）沿用登入狀態與 hooks 信任設定。
-GitHub token 四種都不傳入容器，使用 `.agents/state/` 下的空 HOME、
-GH_CONFIG_DIR 與 XDG_CONFIG_HOME，退出刪除暫存目錄。
+呼叫者的 GitHub token 四種（`GH_TOKEN`、`GITHUB_TOKEN` 與兩個 enterprise 版）與 gh 設定都不傳入容器，使用 `.agents/state/` 下的空 HOME、
+GH_CONFIG_DIR 與 XDG_CONFIG_HOME，退出刪除暫存目錄。codex 改用自己的唯讀帳號 `ycpss91256-agent`（`WORKTOOL_CODEX_GH_USER` 可改，#1164）：
+host 以 `gh auth token --user` 取 token，寫成 0600 的 `hosts.yml` 放進 scratch 的 GH_CONFIG_DIR（codex 會濾掉名稱含 TOKEN 的環境變數，所以不用環境變數）；
+取不到 token 就 exit 1。容器內 git 以 `gh auth git-credential` 認證；因為該帳號對本 repo 只有 pull 權限，
+codex push 要推到它自己的 fork：`git push https://github.com/ycpss91256-agent/worktool.git <分支>`，再從 fork 開 PR。
 沒有建立使用者層級設定。這隔離預設 gh 認證，仍保留網路；不是阻止同一使用者
 刻意指定原始憑證絕對路徑的 sandbox，沿用 #242／#190 的已知限制。
 原始 Codex read-only sandbox 在此主機遭 bubblewrap 拒絕，agy sandbox
