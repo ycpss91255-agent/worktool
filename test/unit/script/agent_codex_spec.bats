@@ -128,7 +128,8 @@ STUB
 }
 
 @test "missing docker on the host stops with a clear message" {
-    run env PATH="$(dirname "$(command -v just)")" /usr/bin/env bash "${REPO_ROOT}/script/agent/codex.sh" -- exec x
+    mkdir -p "${BATS_TEST_TMPDIR}/empty"
+    run env PATH="${BATS_TEST_TMPDIR}/empty" "$(command -v bash)" "${REPO_ROOT}/script/agent/codex.sh" -- exec x
     assert_failure
     assert_output --partial 'docker not found'
 }
