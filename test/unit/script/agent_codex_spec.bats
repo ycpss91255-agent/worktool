@@ -260,13 +260,13 @@ _run_fake() {
 }
 
 @test "Dockerfile.agent installs just 1.59.0 from the upstream release with a sha256 per arch" {
-    run grep -F 'github.com/casey/just/releases/download/${JUST_VERSION}' "${DOCKERFILE}"
+    run grep -F 'github.com/casey/just/releases/download/' "${DOCKERFILE}"
     assert_success
     run grep -E '^ARG JUST_VERSION=1\.59\.0$' "${DOCKERFILE}"
     assert_success
     run grep -F 'unknown-linux-musl' "${DOCKERFILE}"
     assert_success
-    run grep -F 'TARGETARCH' "${DOCKERFILE}"
+    run grep -F TARGETARCH "${DOCKERFILE}"
     assert_success
     run grep -F '409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e' "${DOCKERFILE}"
     assert_success

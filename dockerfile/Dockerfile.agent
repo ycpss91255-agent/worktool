@@ -26,7 +26,7 @@ ARG TARGETARCH
 # just comes from the upstream release tarball (musl build), verified against a
 # pinned sha256 per arch: the repo justfiles need just >= 1.53 (mod?,
 # source_file(), set working-directory), newer than the Alpine stable package,
-# and an edge apk revision would disappear.
+# and old apk revisions get dropped.
 # hadolint ignore=DL3018
 RUN apk add --no-cache bash git jq docker-cli coreutils nodejs npm && \
     arch="${TARGETARCH:-$(uname -m)}" && \
