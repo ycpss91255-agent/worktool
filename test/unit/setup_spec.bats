@@ -507,6 +507,52 @@ _matrix() {
     assert_line --index 0 'container_manager="docker"'
 }
 
+@test "#1131: setup migrates a legacy distrobox.conf block in place and reports unchanged on repeat" {
+    local _conf="${HOME}/.config/distrobox/distrobox.conf" _legacy _migrated
+    mkdir -p "$(dirname -- "${_conf}")"
+    printf '%s\n' '# user prefix' "${BEGIN}" \
+        '[ "${1:-}" != dev ] || unset TMUX TMUX_PANE' "${END}" '# user suffix' >"${_conf}"
+    _legacy="$(cat "${_conf}")"
+
+    run "${SETUP}" --box dev --terminal none --dry-run
+    assert_success
+    assert_line --partial "[INFO] dry-run: would write ${_conf} (managed block: "
+    assert_line --partial "unset HERDR_ENV HERDR_SOCKET_PATH"
+    assert_equal "$(cat "${_conf}")" "${_legacy}"
+
+    run "${SETUP}" --box dev --terminal none
+    assert_success
+    assert_equal "$(_block_count "${_conf}")" 1
+    run cat "${_conf}"
+    assert_line --index 0 '# user prefix'
+    assert_line --index 4 '# user suffix'
+    refute_line --partial 'unset TMUX'
+    _migrated="${output}"
+
+    run "${SETUP}" --box dev --terminal none
+    assert_success
+    assert_line "[INFO] unchanged: ${_conf} (managed block already up to date)"
+    assert_equal "$(cat "${_conf}")" "${_migrated}"
+}
+
+@test "#1131: status reports a legacy distrobox.conf block as outdated until setup migrates it" {
+    local _conf="${HOME}/.config/distrobox/distrobox.conf" _legacy
+    mkdir -p "$(dirname -- "${_conf}")"
+    printf '%s\n' "${BEGIN}" 'unset TMUX TMUX_PANE' "${END}" >"${_conf}"
+    _legacy="$(cat "${_conf}")"
+
+    run "${REPO_ROOT}/script/box/status.sh"
+    assert_success
+    assert_line "distrobox.conf: ${_conf} (managed block: outdated - run: just box setup)"
+    assert_equal "$(cat "${_conf}")" "${_legacy}"
+
+    run "${SETUP}" --terminal none
+    assert_success
+    run "${REPO_ROOT}/script/box/status.sh"
+    assert_success
+    assert_line "distrobox.conf: ${_conf} (managed block: present)"
+}
+
 @test "#179: the distrobox.conf block names the chosen box, and follows a changed --box" {
     local _conf="${HOME}/.config/distrobox/distrobox.conf"
     run "${SETUP}" --box work
