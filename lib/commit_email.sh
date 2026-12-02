@@ -54,6 +54,10 @@
 #           new commit); 40 zeros (a new ref, and only then) prints
 #           <push_after> and ^<default_ref>: every commit reachable from
 #           the pushed tip that is not on the default branch.
+#         merge_group: like pull_request, with base_sha and head_sha of the
+#           merge_group payload passed as <pr_base> and <pr_head>; prints
+#           base..head. The queue's own merge commit (GitHub default title,
+#           committer noreply@github.com) needs no extra rule (#1146).
 #       A sha is exactly 40 lowercase hex (GitHub repositories are SHA-1);
 #       base, head and after must not be 40 zeros. <default_ref> must pass
 #       `git check-ref-format` (a full name such as
@@ -151,6 +155,19 @@ commit_email_range() {
             fi
             printf '%s\n' "${_base}..${_head}"
             ;;
+        merge_group)
+            # Merge queue (#1146): the caller passes the payload's base_sha
+            # and head_sha in the PR base and head slots.
+            if ! _commit_email_is_commit "${_base}"; then
+                _commit_email_range_error "merge_group base '${_base}' is not a commit sha"
+                return 1
+            fi
+            if ! _commit_email_is_commit "${_head}"; then
+                _commit_email_range_error "merge_group head '${_head}' is not a commit sha"
+                return 1
+            fi
+            printf '%s\n' "${_base}..${_head}"
+            ;;
         push)
             if ! _commit_email_is_commit "${_after}"; then
                 _commit_email_range_error "push after '${_after}' is not a commit sha"
@@ -169,7 +186,7 @@ commit_email_range() {
             fi
             ;;
         *)
-            _commit_email_range_error "event '${_event}' is neither pull_request nor push"
+            _commit_email_range_error "event '${_event}' is not pull_request, merge_group or push"
             return 1
             ;;
     esac
