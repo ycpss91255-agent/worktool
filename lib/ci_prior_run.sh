@@ -18,6 +18,8 @@
 #   ci_prior_run_select <current_run_id> <pr_number>   (run records on stdin)
 #       stdin: one `<id>\t<run_number>\t<status>\t<display_title>\t<PR
 #       numbers, space separated>` line per ci.yml run of the head sha.
+#       The PR field is empty for a fork PR's runs (#1172); such a run is
+#       matched by the `PR #<n> · ` of its run-name instead.
 #       -> prints the id of the newest (highest run number) code run of
 #          that PR other than the current run and returns 0 when it is
 #          completed; returns 3 (pending, an info line on stderr) when it is not
@@ -105,7 +107,13 @@ ci_prior_run_select() {
         # Only the fixed code prefix can identify a new-format run; the
         # untrusted PR title after the separator never determines the path.
         [[ "${_title}" == "${CI_PRIOR_RUN_CODE_TITLE}" || "${_title}" == "${CI_PRIOR_RUN_CODE_TITLE} · PR #${_pr} · "* ]] || continue
-        [[ " ${_prs} " == *" ${_pr} "* ]] || continue
+        if [[ " ${_prs} " != *" ${_pr} "* ]]; then
+            # A fork PR's run has an empty pull_requests (#1172): then only
+            # the fixed-position `PR #<n> · ` of the run-name, which the
+            # workflow file sets, identifies the PR. A non-empty field that
+            # lacks the PR still rejects the run.
+            [[ -z "${_prs}" && "${_title}" == "${CI_PRIOR_RUN_CODE_TITLE} · PR #${_pr} · "* ]] || continue
+        fi
         if ((_number > _best_number)); then
             _best="${_id}"
             _best_number="${_number}"
