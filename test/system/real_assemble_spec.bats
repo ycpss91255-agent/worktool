@@ -9,7 +9,7 @@
 #   `distrobox assemble create` -> real `distrobox-create` run, and the
 #   request that actually reaches the container manager carries container
 #   name `dev`, image `ubuntu:26.04`, and the manifest's additional_packages
-#   (`ripgrep fzf tmux fish` - M3, issue #160, adds tmux and fish as the
+#   (`ripgrep fzf fish` - M3, issue #160, adds tmux and fish as the
 #   auto-enter prerequisite), which distrobox hands to its in-container
 #   entrypoint (distrobox-init) as `--additional-packages`. A manager
 #   failure on `create` propagates back through the wrapper as a non-zero

@@ -8,7 +8,7 @@
 #   manifest box/dev.ini, through the REAL pinned distrobox (1.8.2.5), makes
 #   a REAL dockerd create the `dev` box from ubuntu:26.04, distrobox-init
 #   actually runs inside it and installs the manifest's additional_packages
-#   (ripgrep fzf tmux fish), and the box is usable: `distrobox enter dev --
+#   (ripgrep fzf fish), and the box is usable: `distrobox enter dev --
 #   rg --version` and `distrobox enter dev -- fzf --version` succeed. A
 #   second assemble is idempotent (exit 0, still exactly one `dev`), and
 #   `distrobox rm -f dev` removes the box.

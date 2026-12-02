@@ -25,18 +25,19 @@ worktool 的盒子清單**就是一個原生的 distrobox-assemble 檔案**(INI 
 ```ini
 [dev]
 image=ubuntu:26.04
-additional_packages="ripgrep fzf tmux fish"
+additional_packages="ripgrep fzf fish"
 additional_flags="--env TMUX_TMPDIR"
 init_hooks=setpriv --reuid="${container_user_uid}" --regid="${container_user_gid}" --clear-groups mkdir -p -m 0700 "${TMUX_TMPDIR}" && chown "${container_user_uid}:${container_user_gid}" "${TMUX_TMPDIR}" && chmod 0700 "${TMUX_TMPDIR}"
 init_hooks=echo <box/tmux-env.sh 的 base64> | base64 -d >/etc/profile.d/worktool-tmux.sh && chmod 0644 /etc/profile.d/worktool-tmux.sh
 init_hooks=mkdir -p /etc/fish/conf.d && echo <box/tmux-env.fish 的 base64> | base64 -d >/etc/fish/conf.d/worktool-tmux.fish && chmod 0644 /etc/fish/conf.d/worktool-tmux.fish
 ```
 
-`additional_packages` 目前四個套件的來歷:`ripgrep fzf` 是 M2 為驗證 assemble 流程
-放的最小工具集;`tmux fish` 是 **M3(issue #160)** 加的 —— `just box setup` 預設把
-終端指到 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,#5 的驗收要求「開終端即盒內 fish」,tmux 則是
-使用者進盒後自己開的工具。M3 只裝套件;tmux / fish 的**設定**(dotfiles、主題、
-plugin)留在 M5。
+`additional_packages` 目前三個套件的來歷:`ripgrep fzf` 是 M2 為驗證 assemble 流程
+放的最小工具集;`fish` 是 **M3(issue #160)** 加的 —— `just box setup` 預設把
+終端指到 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,#5 的驗收要求「開終端即盒內 fish」。
+**tmux 套件已移除(issue #1128,ADR-0026)**:盒內多工器是 herdr,由映像預烘(#1126),
+`additional_packages` 不含 tmux,也不加下載 herdr 的 init_hook。fish 的**設定**(dotfiles、主題、
+plugin)留在 M5。`TMUX_TMPDIR` 與下列 init_hooks 的移除屬 E1~E3。
 
 `additional_flags` 與 `init_hooks` 是 **M3(issue #179)** 加的**盒內 tmux 隔離**:
 distrobox 把 host 的 `/tmp` 掛進盒內,tmux 的預設 socket(`/tmp/tmux-<uid>/default`)
@@ -118,8 +119,8 @@ M2 的 assemble 包裝器(`script/box/assemble.sh`)在動作前會驗證清單,�
   `root`、`entry` 等。
 
 完整欄位以 distrobox 官方 `distrobox-assemble` 文件為準。M2 的 dev 盒刻意只放
-1-2 個工具(ripgrep、fzf)以驗證 assemble 流程;M3 加上 tmux、fish 作為自動進盒的
-前提(只裝、不設定,見上方「格式」);完整工具集在 M5-M10 逐步移植
+1-2 個工具(ripgrep、fzf)以驗證 assemble 流程;M3 加上 fish 作為自動進盒的
+前提(tmux 已於 #1128 移除,改用映像內的 herdr)(只裝、不設定,見上方「格式」);完整工具集在 M5-M10 逐步移植
 (見 [`design.md`](design.md) 的 milestone 計畫)。
 
 ## assemble 流程
@@ -531,7 +532,7 @@ issue #129),不再延後到 M5。
   - **驗證什麼**:以真實(非 dry-run)模式跑包裝器,斷言**真正抵達容器管理器的
     create 請求**帶有容器名 `dev`、映像 `ubuntu:26.04`(緊接在
     `--entrypoint /usr/bin/entrypoint` 之後),且清單的 `additional_packages`
-    (`ripgrep fzf tmux fish`)被 distrobox 交給盒內 entrypoint(distrobox-init)的
+    (`ripgrep fzf fish`)被 distrobox 交給盒內 entrypoint(distrobox-init)的
     `--additional-packages`(位於映像之後、恰好一次);`pull` 請求的映像同為
     `ubuntu:26.04` 且發生在 create 之前;上游自己的
     `distrobox assemble create --dry-run --file box/dev.ini` 解析出名稱/映像正確
@@ -635,9 +636,8 @@ issue #129),不再延後到 M5。
     created.`、`docker ps -a` 恰好列出一個 `dev`,且它由 `ubuntu:26.04` 建出、帶
     `manager=distrobox` 標籤;(c) 盒子可用:`distrobox enter dev -- rg --version`
     印出 `ripgrep <版本>`(第一次 enter 會啟動容器並執行 distrobox-init:apt 安裝
-    distrobox 依賴與 `ripgrep fzf tmux fish`,約 2 分鐘)、`distrobox enter dev --
-    fzf --version` 印出版本,容器狀態為 `running`;M3(issue #160)再加兩個案例:
-    `distrobox enter dev -- tmux -V` 印出 `tmux <版本>`、`distrobox enter dev --
+    distrobox 依賴與 `ripgrep fzf fish`,約 2 分鐘)、`distrobox enter dev --
+    fzf --version` 印出版本,容器狀態為 `running`;M3(issue #160)再加 `distrobox enter dev --
     fish --version` 印出 `fish, version <版本>`,兩個版本都印進 TAP log 當證據
     (終端 profile 經 `script/box/enter.sh` wrapper 得到盒內 fish;tmux 是進盒後自己開的);(d) 進盒延遲 **gate**(M3,issues #150 / #23 / #160):對這個已初始化的
     盒子實跑 `script/box/bench.sh --box dev --runs 5 --warmup 2 --shell 'fish -c
@@ -773,14 +773,14 @@ issue #129),不再延後到 M5。
     上游視為「以 root 登入的 rootful」:不會前綴 sudo、盒內使用者即 root、HOME
     為上述全新目錄;這對本證明沒有影響,一般使用者(非 root)的情境留給 M3/M5 與
     人類清單。一句話:**交付的清單經真實 distrobox 1.8.2.5 與真實 docker 引擎,
-    建出可用的 dev 盒(ubuntu:26.04 + ripgrep + fzf + tmux + fish)**。
+    建出可用的 dev 盒(ubuntu:26.04 + ripgrep + fzf + fish)**。
   - **驗證邊界(套件何時裝好)**:distrobox 的 `assemble create` 只負責 `pull` 與
     `create`(建立容器、把 `--additional-packages` 交給盒內 entrypoint);套件
-    初始化(apt 安裝 distrobox 依賴與 `ripgrep fzf tmux fish`)是由 distrobox-init
+    初始化(apt 安裝 distrobox 依賴與 `ripgrep fzf fish`)是由 distrobox-init
     在**第一次 `distrobox enter`** 啟動容器時執行的。因此這組測試證明的是
     「**assemble 成功後,enter 會完成初始化、工具可用**」,**不是**「assemble 返回時
     套件已安裝完成」—— 只跑 `script/box/assemble.sh` 而不 enter,盒內還沒有 `rg` /
-    `fzf` / `tmux` / `fish`。
+    `fzf` / `fish`。
   - **不證明什麼(延後)**:**實機**的進盒延遲(gate 判定的是 CI runner 上 DinD
     內的盒子;實機數字進人類清單,#22)、終端自動進盒(M3)、更廣的環境矩陣
     (真實硬體、非 root 使用者、GPU 等,M5 與人類清單)。
@@ -895,7 +895,7 @@ matrix、integration、system、acceptance、system-real,遇到第一個失敗�
   - `just test integration`:所有測項 `ok`(含「無效 manifest(缺 image、引號不成對)
     絕不呼叫 distrobox」負向測試),結尾 `[ci] integration bats OK`。
   - `just test system`:所有測項 `ok`(真實 distrobox 1.8.2.5 把 `box/dev.ini` 解析成
-    帶 `dev` / `ubuntu:26.04` / `ripgrep fzf tmux fish` 的 create 請求;管理器失敗會
+    帶 `dev` / `ubuntu:26.04` / `ripgrep fzf fish` 的 create 請求;管理器失敗會
     傳回非零),
     結尾 `[ci] system bats OK`。
   - `just test acceptance`:所有測項 `ok`(交付的 `script/test/selfcheck.sh` 對交付的
@@ -903,7 +903,7 @@ matrix、integration、system、acceptance、system-real,遇到第一個失敗�
     `[ci] acceptance bats OK`。
   - `just test system-real`:先看到 `[system-real] dockerd ready after Ns` 與
     `[system-real] engine 29.8.0 ...`,接著 `1..N` 且 N 項全 `ok`(N 依目前 spec 的 TAP 計畫)(assemble、第一次 enter
-    完成初始化後 `rg --version`、`fzf --version`、`tmux -V`、`fish --version`、以 fish
+    完成初始化後 `rg --version`、`fzf --version`、`fish --version`、`command -v tmux` 無輸出(#1128)、以 fish
     量的進盒延遲 gate 與其負向案例、冪等、`distrobox rm`),結尾
     `[ci] system-real bats OK`、`[system-real] cleanup: containers left in the nested
     daemon: 0`。
@@ -1055,7 +1055,7 @@ just box assemble         # 需要 PATH 上有 distrobox;否則會以 [ERROR] ..
 # 底層:./script/box/assemble.sh
 distrobox enter dev -- rg --version
 distrobox enter dev -- fzf --version
-distrobox enter dev -- tmux -V
+distrobox enter dev -- sh -c 'command -v tmux'   # 無輸出、非 0(#1128)
 distrobox enter dev -- fish --version
 distrobox rm -f dev
 ```

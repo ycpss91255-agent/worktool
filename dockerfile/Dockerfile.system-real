@@ -10,7 +10,7 @@
 # upstream installer). script/test/system-real-entry.sh starts dockerd inside
 # the container, waits for it, and runs test/system/real_engine_spec.bats,
 # which assembles the delivered box/dev.ini into a real `dev` box
-# (ubuntu:26.04 + ripgrep fzf tmux fish) and enters it.
+# (ubuntu:26.04 + ripgrep fzf fish) and enters it.
 #
 # Since M3 issue #172 the image is Ubuntu 26.04 based rather than the
 # docker:dind image itself: the ghostty chain cases need a REAL ghostty
