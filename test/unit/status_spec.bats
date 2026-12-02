@@ -321,17 +321,17 @@ _write_block() {
     _write_config "home=${HOME}/dev-box" 'home.source=default'
     run "${STATUS}"
     assert_success
-    assert_line --index 7 "link: ${HOME}/dev-box/.ssh -> ${HOME}/.ssh (missing source)"
-    assert_line --index 8 "link: ${HOME}/dev-box/.gitconfig -> ${HOME}/.gitconfig (missing source)"
-    assert_line --index 9 "link: ${HOME}/dev-box/.gnupg -> ${HOME}/.gnupg (missing source)"
-    assert_line --index 10 "link: ${HOME}/dev-box/.config/gh -> ${HOME}/.config/gh (missing source)"
-    assert_line --index 11 "home: ${HOME}/dev-box (default)"
-    assert_equal "${#lines[@]}" 12
+    assert_line --index 7 "link: ${HOME}/dev-box/.gitconfig -> ${HOME}/.gitconfig (missing source)"
+    assert_line --index 8 "link: ${HOME}/dev-box/.gnupg -> ${HOME}/.gnupg (missing source)"
+    assert_line --index 9 "link: ${HOME}/dev-box/.config/gh -> ${HOME}/.config/gh (missing source)"
+    assert_line --index 10 "home: ${HOME}/dev-box (default)"
+    assert_equal "${#lines[@]}" 11
+    refute_output --partial "/.ssh"
 }
 
 @test "#199: each link state is reported: linked, blocked by existing file, not linked yet" {
     local _box="${HOME}/dev-box"
-    _write_config "home=${_box}" 'home.source=default'
+    _write_config "home=${_box}" 'home.source=default' 'link=.ssh'
     mkdir -p "${HOME}/.ssh" "${HOME}/.gnupg" "${_box}"
     printf '[user]\n' >"${HOME}/.gitconfig"
     ln -s "${HOME}/.ssh" "${_box}/.ssh"
@@ -351,8 +351,19 @@ _write_block() {
     _write_config 'home=/srv/dev-home' 'home.source=user' 'link=~/.aws'
     run "${STATUS}"
     assert_success
-    assert_line "link: /srv/dev-home/.ssh -> ${HOME}/.ssh (missing source)"
+    assert_line "link: /srv/dev-home/.gitconfig -> ${HOME}/.gitconfig (missing source)"
     assert_line "link: /srv/dev-home/.aws -> ${HOME}/.aws (missing source)"
+}
+
+@test "#1130: an old default .ssh link in the box HOME is reported as legacy, not removed" {
+    local _box="${HOME}/dev-box"
+    _write_config "home=${_box}" 'home.source=default'
+    mkdir -p "${HOME}/.ssh" "${_box}"
+    ln -s "${HOME}/.ssh" "${_box}/.ssh"
+    run "${STATUS}"
+    assert_success
+    assert_line "link: ${_box}/.ssh -> ${HOME}/.ssh (old default link, no longer managed; remove it, or add link=.ssh to keep it)"
+    assert_equal "$(readlink "${_box}/.ssh")" "${HOME}/.ssh"
 }
 
 # --- #161 (2): a corrupt state file is refused ------------------------------

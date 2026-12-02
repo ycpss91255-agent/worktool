@@ -11,7 +11,8 @@
 # the box, so the link resolves there too.
 #
 # Entries (HOME-relative paths):
-#   default  .ssh .gitconfig .gnupg .config/gh
+#   default  .gitconfig .gnupg .config/gh   (no .ssh: ADR-0026 decision 4,
+#            issue #1130; `link=.ssh` opts in)
 #   extra    one `link=<path>` line each in the state file
 #            (lib/config.sh); `~/` and an absolute path
 #            under $HOME are accepted, anything outside HOME or holding a
@@ -34,6 +35,7 @@
 #   link_defaults                  -> the default entries, one per line
 #   link_normalize <entry>         -> the HOME-relative path, or return 1
 #   link_entries                   -> defaults + `link=` entries, deduped
+#   link_legacy <box_home>         -> old default links (.ssh) still in the box HOME
 #   link_state <rel> <box_home>    -> linked | missing-source | blocked | absent
 #   link_apply <box_home>          -> make the links; 1 when one could not be made
 #
@@ -47,7 +49,20 @@ _LINK_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${_LINK_LIB_DIR}/config.sh"
 
 # The default user config, one HOME-relative path per line.
-link_defaults() { printf '%s\n' .ssh .gitconfig .gnupg .config/gh; }
+link_defaults() { printf '%s\n' .gitconfig .gnupg .config/gh; }
+
+# Print each former default entry that is no longer an entry but still sits
+# in box HOME $1 as OUR link ($HOME/<rel>): an old default link (issue #1130
+# dropped .ssh from the defaults). It is reported, never removed.
+link_legacy() {
+    local _box_home="$1" _rel=.ssh _entries
+    _entries="$(link_entries 2>/dev/null)"
+    if ! grep -qxF -- "${_rel}" <<<"${_entries}" \
+        && [[ -L "${_box_home}/${_rel}" && "$(readlink -- "${_box_home}/${_rel}")" == "${HOME}/${_rel}" ]]; then
+        printf '%s\n' "${_rel}"
+    fi
+    return 0
+}
 
 # Print entry $1 as a clean HOME-relative path: a leading `~/` or `$HOME/`
 # is removed, trailing slashes are dropped. Returns 1 (printing nothing)
@@ -159,6 +174,10 @@ _link_one() {
 link_apply() {
     local _box_home="$1" _rel _rc=0 _entries
     _entries="$(link_entries)"
+    while IFS= read -r _rel; do
+        [[ -n "${_rel}" ]] || continue
+        log_warn "link: ${_box_home}/${_rel} is an old default link and is no longer managed (it stays as is); remove it, or add link=${_rel} to the state file to keep it"
+    done < <(link_legacy "${_box_home}")
     while IFS= read -r _rel; do
         [[ -n "${_rel}" ]] || continue
         _link_one "${_rel}" "${_box_home}" || _rc=1

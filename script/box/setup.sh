@@ -62,16 +62,16 @@
 # `unknown field`). Such a path is REFUSED - whichever source it came from,
 # and before anything at all is written (issue #175 round 2).
 #
-# The box's tmux environment (issue #179, codex round 4 on PR #232): on
-# EVERY run, whatever the auto-enter and terminal decisions, one managed
-# block goes into distrobox's own user config:
+# The box's host herdr environment (issue #179, codex round 4 on PR #232,
+# updated in #1131): on EVERY run, whatever the auto-enter and terminal
+# decisions, one managed block goes into distrobox's own user config:
 #     <config dir>/distrobox/distrobox.conf  (enter_distrobox_conf_body <box>)
 # distrobox-enter sources that file before it copies the caller's
-# environment into the box, and the line drops TMUX / TMUX_PANE when the
-# run targets <box>: a `distrobox enter <box>` from a HOST tmux pane - the
-# terminal's managed command, a shell, `-- <cmd>`, even `-- <real tmux>` -
-# never hands the box the host server's socket. It is the box's isolation,
-# not a terminal choice, so auto-enter no keeps it (lib/enter.sh has WHY).
+# environment into the box. The line drops the host herdr variables when
+# the run targets <box>, including entry from a host herdr pane by a
+# terminal command, a shell, or `-- <cmd>` naming the real herdr binary.
+# Auto-enter no keeps the block because it protects every entry into the
+# box (lib/enter.sh has WHY).
 #
 # Managed block (begin/end marker lines, exactly one per file, replaced in
 # place, user content and file mode preserved). Malformed markers (an
@@ -179,8 +179,8 @@ The selected file and reason are logged. A host Ghostty below 1.3.0 warns
 when config.ghostty is selected; no executable means no version check.
   $XDG_CONFIG_HOME/distrobox/distrobox.conf
                                      managed block, on every run: drops
-                                     TMUX / TMUX_PANE from `distrobox enter
-                                     <box>`, so a host tmux pane's socket
+                                     HERDR_* variables from `distrobox enter
+                                     <box>`, so a host herdr pane's socket
                                      never reaches the box
 No tmux is started and no host tmux config is touched: a tmux started in
 the box gets the box's own server (TMUX_TMPDIR, set by box/dev.ini).
@@ -589,9 +589,9 @@ _ghostty_remove() {
     fi
 }
 
-# Every run: the distrobox.conf block that keeps a caller's TMUX / TMUX_PANE
-# out of box BOX (lib/enter.sh enter_distrobox_conf_body has WHY). It is the
-# box's tmux isolation, not a terminal choice, so auto-enter no keeps it.
+# Every run: the distrobox.conf block that keeps host herdr variables out
+# of box BOX (lib/enter.sh enter_distrobox_conf_body has WHY). Auto-enter
+# no keeps it because the block protects every entry into the box.
 _apply_box_env() {
     _block_write "$(enter_distrobox_conf)" "$(enter_distrobox_conf_body "${BOX}")"
 }

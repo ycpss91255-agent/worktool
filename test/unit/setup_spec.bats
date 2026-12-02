@@ -465,16 +465,15 @@ _matrix() {
     assert_equal "$(stat -c '%a' "${TMUX_CONF}")" "600"
 }
 
-# --- #179 (codex round 4 on PR #232): the box's tmux environment -----------
+# --- #179 (codex round 4 on PR #232): the box's host herdr environment ------
 #
-# `distrobox enter` copies the caller's environment into the box, TMUX
-# included: from a HOST tmux pane the box would get the host server's
-# socket, whatever tmux binary runs. setup.sh keeps a managed block in
-# distrobox's own user config (sourced by distrobox-enter before it copies
-# the environment) that drops TMUX / TMUX_PANE for the box - on EVERY run:
-# it is the box's isolation, not a terminal choice.
+# `distrobox enter` copies the caller's environment into the box, including
+# HERDR_SOCKET_PATH from a host herdr pane. setup.sh keeps a managed block
+# in distrobox's own user config, which distrobox-enter sources before
+# copying the environment. Every setup run maintains the block, regardless
+# of the terminal choice.
 
-@test "#179: every run writes the distrobox.conf block that drops TMUX / TMUX_PANE for the box, and logs it" {
+@test "#179: every run writes the distrobox.conf block that drops host herdr variables for the box, and logs it" {
     local _conf="${HOME}/.config/distrobox/distrobox.conf" _body
     _body="$(bash -c 'source "$1" && enter_distrobox_conf_body dev' _ "${REPO_ROOT}/lib/enter.sh")"
     run "${SETUP}"
@@ -483,6 +482,7 @@ _matrix() {
     run cat "${_conf}"
     assert_line --index 0 "${BEGIN}"
     assert_line --index 1 "${_body}"
+    assert_line --partial "unset HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH;"
     assert_line --index 2 "${END}"
     assert_equal "${#lines[@]}" 3
 }
@@ -507,16 +507,62 @@ _matrix() {
     assert_line --index 0 'container_manager="docker"'
 }
 
+@test "#1131: setup migrates a legacy distrobox.conf block in place and reports unchanged on repeat" {
+    local _conf="${HOME}/.config/distrobox/distrobox.conf" _legacy _migrated
+    mkdir -p "$(dirname -- "${_conf}")"
+    printf '%s\n' '# user prefix' "${BEGIN}" \
+        "[ \"\${1:-}\" != dev ] || unset TMUX TMUX_PANE" "${END}" '# user suffix' >"${_conf}"
+    _legacy="$(cat "${_conf}")"
+
+    run "${SETUP}" --box dev --terminal none --dry-run
+    assert_success
+    assert_line --partial "[INFO] dry-run: would write ${_conf} (managed block: "
+    assert_line --partial "unset HERDR_ENV HERDR_SOCKET_PATH"
+    assert_equal "$(cat "${_conf}")" "${_legacy}"
+
+    run "${SETUP}" --box dev --terminal none
+    assert_success
+    assert_equal "$(_block_count "${_conf}")" 1
+    run cat "${_conf}"
+    assert_line --index 0 '# user prefix'
+    assert_line --index 4 '# user suffix'
+    refute_line --partial 'unset TMUX'
+    _migrated="${output}"
+
+    run "${SETUP}" --box dev --terminal none
+    assert_success
+    assert_line "[INFO] unchanged: ${_conf} (managed block already up to date)"
+    assert_equal "$(cat "${_conf}")" "${_migrated}"
+}
+
+@test "#1131: status reports a legacy distrobox.conf block as outdated until setup migrates it" {
+    local _conf="${HOME}/.config/distrobox/distrobox.conf" _legacy
+    mkdir -p "$(dirname -- "${_conf}")"
+    printf '%s\n' "${BEGIN}" 'unset TMUX TMUX_PANE' "${END}" >"${_conf}"
+    _legacy="$(cat "${_conf}")"
+
+    run "${REPO_ROOT}/script/box/status.sh"
+    assert_success
+    assert_line "distrobox.conf: ${_conf} (managed block: outdated - run: just box setup)"
+    assert_equal "$(cat "${_conf}")" "${_legacy}"
+
+    run "${SETUP}" --terminal none
+    assert_success
+    run "${REPO_ROOT}/script/box/status.sh"
+    assert_success
+    assert_line "distrobox.conf: ${_conf} (managed block: present)"
+}
+
 @test "#179: the distrobox.conf block names the chosen box, and follows a changed --box" {
     local _conf="${HOME}/.config/distrobox/distrobox.conf"
     run "${SETUP}" --box work
     assert_success
-    run grep -c "!= 'work' ] || unset TMUX TMUX_PANE" "${_conf}"
+    run grep -c "!= 'work' ] || unset HERDR_ENV HERDR_SOCKET_PATH" "${_conf}"
     assert_output "1"
     run "${SETUP}" --box dev
     assert_success
     assert_equal "$(_block_count "${_conf}")" "1"
-    run grep -c "!= 'dev' ] || unset TMUX TMUX_PANE" "${_conf}"
+    run grep -c "!= 'dev' ] || unset HERDR_ENV HERDR_SOCKET_PATH" "${_conf}"
     assert_output "1"
     run grep -c "'work'" "${_conf}"
     assert_output "0"

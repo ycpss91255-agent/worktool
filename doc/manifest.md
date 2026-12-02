@@ -219,7 +219,7 @@ user config 的 symlink(見下兩節)。選項:
 - 每一項是 `<盒子 HOME>/<路徑> -> $HOME/<路徑>` 的**絕對路徑** symlink。distrobox
   會把 host HOME 以原路徑掛進盒內,所以這條連結在盒內也解得開。**不複製、不修改**,
   host 那份是唯一一份。
-- 預設清單:`~/.ssh`、`~/.gitconfig`、`~/.gnupg`、`~/.config/gh`。
+- 預設清單:`~/.gitconfig`、`~/.gnupg`、`~/.config/gh`。**預設不連結 `~/.ssh`**(ADR-0026 決策 4、issue #1130):要用的話在狀態檔寫 `link=.ssh` 明確選用。先前版本留下的預設 `.ssh` 連結不會替你刪除,`just box assemble` 與 `just box status` 會提示(`old default link`),要不要留由你決定。
   在 `~/.config/worktool/config`(`$XDG_CONFIG_HOME/worktool/config`)加
   `link=<路徑>`(一行一項,可寫 `~/.aws` 或相對 HOME 的 `.aws`)可以擴充;HOME
   以外的路徑、含 `..` 的路徑會 `[WARN]` 並略過。
@@ -228,13 +228,13 @@ user config 的 symlink(見下兩節)。選項:
 - **只寫在盒子 HOME 之內**:盒子 HOME 本身、或某一項的上層目錄在盒子 HOME 裡
   是 symlink(例如 `.config -> /elsewhere`)或不是目錄 → 不跟隨,`[WARN]` 並略過
   該項,不會經由它把連結建到盒子 HOME 外面。
-- 每一項都印 log(stderr):`[INFO] link: <盒子 HOME>/.ssh -> $HOME/.ssh`、
+- 每一項都印 log(stderr):`[INFO] link: <盒子 HOME>/.gitconfig -> $HOME/.gitconfig`、
   `(already linked)`、`not found on the host - skipped` 或上述 `[WARN]`。
   有連結建不起來時 exit 1。
 - 盒子 HOME 就是上節 #198 解析、交給 distrobox、記進設定檔的**同一個路徑**
   (`--home`、設定檔的 `home.source=user` 紀錄或預設 `~/<盒名>-box`),所以連結建在
-  盒內 `$HOME` 實際指向的目錄,盒內的 git、gh、ssh 在 `$HOME/.ssh`、
-  `$HOME/.gitconfig` 就找得到。連結在記錄盒子 HOME 之後才建。
+  盒內 `$HOME` 實際指向的目錄,盒內的 git、gh 在 `$HOME/.gitconfig`、
+  `$HOME/.config/gh` 就找得到(選用 `link=.ssh` 時 ssh 在 `$HOME/.ssh` 也一樣)。連結在記錄盒子 HOME 之後才建。
 - 盒子 HOME 就是 host HOME(`--home ~`)時兩邊共用 HOME,user config 本來就在盒內的
   `$HOME`,所以**不建任何連結**,只印一行
   `[INFO] link: box dev shares the host HOME - user config already in place`。
@@ -433,6 +433,15 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 `within --max-ms 300` 的判定行,並把數字印進 TAP log 當證據;另以 `--max-ms 1` 的
 負向案例要求 exit 1 與 `exceeds --max-ms 1` 訊息,證明 gate 會咬。實機數字則進人類
 清單(#22)。
+
+## 盒內 ssh 預設:拒絕解析到 host 的目標(issue #1130,ADR-0026 決策 3、4、5)
+
+盒預設不連結 host 的 `~/.ssh`(見上節),使用者在盒內自建專用金鑰連遠端與 GitHub。映像另帶一份預設 ssh 設定,盡力讓盒內 ssh 不連回 host:
+
+- **內容**:`box/ssh-host-guard.conf` 安裝為 `/etc/ssh/ssh_config.d/00-worktool-host-guard.conf`,用 `Match exec "/usr/local/libexec/worktool/ssh-host-guard match %h"` 判斷目標,符合時 `ProxyCommand` 走 `ssh-host-guard refuse`,以訊息說明原因後失敗。`box/ssh-host-guard.sh` 安裝為該 libexec 路徑。
+- **判斷**:目標是 loopback(`127.0.0.0/8`、`::1`、`0.0.0.0`)、本機任一網卡的位址(盒與 host 共用網路,所以包含 host 的所有 IP),或本機主機名,或解析結果含上述任一位址,就拒絕。解析不到的名稱不處理(交給 ssh 自己報錯);一般遠端不受影響。`herdr --remote`、`herdr machine` 走 ssh,同樣受限,所以 `herdr --remote localhost`、`ssh://127.0.0.1` 與 host 主機名預設都會失敗。
+- **這是約定,不是保證**:`ssh -F /dev/null`、使用者自己的 `~/.ssh/config`(先於系統設定生效)、使用者蓄意放進盒內的 host 已授權金鑰,都能繞過;本專案不聲稱防繞過(ADR-0026 決策 5 的保證邊界)。`known_hosts` 與 herdr machine 目錄只在盒 HOME。
+- **測試**:`test/unit/ssh_host_guard_spec.bats`(判斷案例、drop-in 內容、Dockerfile 安裝、文件),只驗預設設定。
 
 ## herdr 映像層與版本升級(issue #1126,ADR-0026 決策 3)
 

@@ -6,8 +6,10 @@
 # whether the worktool managed block is present in the ghostty config, and
 # - since issue #175 - whether the distrobox that block names can still be
 # run, and - since issue #360 - whether the wrapper target still exists
-# and is executable; since issue #179, whether distrobox.conf holds the block that
-# keeps a host tmux pane's TMUX out of the box. Read-only: it never writes. Since issue #179 there is no tmux line:
+# and is executable; since issue #179, whether distrobox.conf holds the
+# isolation block. That block keeps a host herdr pane's socket path and
+# context out of the box (#1131, following the mechanism from PR #232).
+# Read-only: it never writes. Since issue #179 there is no tmux line:
 # worktool does not manage tmux, and never looks at ~/.tmux.conf.
 # The user-config link states and the recorded box HOME follow the entry
 # report (issues #199 and #198).
@@ -61,8 +63,8 @@ Usage: status.sh
 Show the auto-enter decisions in force (from {state-file},
 written by `just box setup`), the source of each (default | user), whether
 the worktool managed block is present in the ghostty config and in
-distrobox.conf (the block that keeps a host tmux pane's TMUX out of the
-box), whether the wrapper and distrobox the ghostty block names can still be run,
+distrobox.conf (the block that keeps host herdr variables out of the box),
+whether the wrapper and distrobox the ghostty block names can still be run,
 the user-config link states and the recorded box HOME.
 Read-only. A corrupt state file is refused: `[ERROR] <file>: invalid value
 ...` on stderr, exit 1.
@@ -91,15 +93,19 @@ _report_key() {
     printf '%s: %s (%s)\n' "${_key}" "${_value}" "${_source:-default}"
 }
 
-# Print `<label>: <file> (managed block: present|absent|MALFORMED - ...)`.
+# Print `<label>: <file> (managed block: present|absent|outdated|MALFORMED - ...)`.
 # Malformed markers are what setup.sh refuses to rewrite, so the report
 # says so rather than calling the block present.
+# A valid block is outdated when its body differs from an expected body ($3).
 _report_block() {
-    local _label="$1" _file="$2" _state="absent" _problem
+    local _label="$1" _file="$2" _expected="${3:-}" _state="absent" _problem
     if ! _problem="$(enter_block_check "${_file}")"; then
         _state="MALFORMED - ${_problem}; fix or remove the markers, then re-run: just box setup"
     elif enter_block_present "${_file}"; then
         _state="present"
+        if [[ -n "${_expected}" && "$(enter_block_body "${_file}")" != "${_expected}" ]]; then
+            _state="outdated - run: just box setup"
+        fi
     fi
     printf '%s: %s (managed block: %s)\n' "${_label}" "${_file}" "${_state}"
 }
@@ -116,7 +122,7 @@ _config_check() {
 }
 
 _report() {
-    local _key
+    local _key _box
     _config_check || return 1
     if config_exists; then
         config_say "config: "
@@ -127,7 +133,9 @@ _report() {
         _report_key "${_key}"
     done < <(enter_keys)
     _report_ghostty
-    _report_block distrobox.conf "$(enter_distrobox_conf)"
+    _box="$(config_get box)"
+    _report_block distrobox.conf "$(enter_distrobox_conf)" \
+        "$(enter_distrobox_conf_body "${_box:-$(enter_default box)}")"
     _report_wrapper
     _report_distrobox
     _report_links
@@ -173,6 +181,11 @@ _report_links() {
         esac
         printf 'link: %s/%s -> %s/%s (%s)\n' "${_box_home}" "${_rel}" "${HOME}" "${_rel}" "${_state}"
     done < <(link_entries)
+    while IFS= read -r _rel; do
+        [[ -n "${_rel}" ]] || continue
+        printf 'link: %s/%s -> %s/%s (old default link, no longer managed; remove it, or add link=%s to keep it)\n' \
+            "${_box_home}" "${_rel}" "${HOME}" "${_rel}" "${_rel}"
+    done < <(link_legacy "${_box_home}")
 }
 
 # `home: <path> (<source>)` - the box HOME `just box assemble` recorded in

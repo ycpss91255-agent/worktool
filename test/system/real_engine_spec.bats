@@ -219,7 +219,9 @@ _diag() {
 @test "real engine: assemble.sh with the delivered box/dev.ini creates the dev box from ubuntu:26.04" {
     # Issue #199: host user config for assemble to link into the box HOME
     # (read back inside the box by the #199 case below).
-    mkdir -p "${HOME}/.ssh"
+    # .ssh is not a default link (issue #1130): opt in the way a user does.
+    mkdir -p "${HOME}/.ssh" "${XDG_CONFIG_HOME}/worktool"
+    printf 'link=.ssh\n' >>"${XDG_CONFIG_HOME}/worktool/config"
     printf 'worktool-link-probe\n' >"${HOME}/.ssh/worktool-link-probe"
     printf '[user]\n\tname = worktool-link-probe\n' >"${HOME}/.gitconfig"
     cd "${REPO_ROOT}"

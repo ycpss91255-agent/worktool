@@ -401,7 +401,6 @@ ghostty: /home/me/.config/ghostty/config.ghostty (managed block: present)
 distrobox.conf: /home/me/.config/distrobox/distrobox.conf (managed block: present)
 wrapper: /home/me/worktool/script/box/enter.sh (recorded in a managed block: runnable)
 distrobox: /home/me/.local/bin/distrobox (recorded in a managed block: runnable)
-link: /home/me/dev-box/.ssh -> /home/me/.ssh (linked)
 link: /home/me/dev-box/.gitconfig -> /home/me/.gitconfig (linked)
 link: /home/me/dev-box/.gnupg -> /home/me/.gnupg (linked)
 link: /home/me/dev-box/.config/gh -> /home/me/.config/gh (linked)
@@ -427,13 +426,14 @@ distrobox: not found on PATH (install distrobox, then re-run: just box setup)
 但使用者機器上可能還有先前寫入的區塊,所以報告仍然認得並指出它。
 
 `home:` 前面是 user config 連結(issue #199,由 `just box assemble` 建立,見
-[`manifest.md`](manifest.md)「user config 連結」),每一項一行,四種狀態:
+[`manifest.md`](manifest.md)「user config 連結」),每一項一行,四種狀態(`.aws` 那行是 `link=.aws` 的例子;最後一行是舊版預設 `.ssh` 連結的提示,#1130):
 
 ```text
-link: /home/me/dev-box/.ssh -> /home/me/.ssh (linked)
-link: /home/me/dev-box/.gitconfig -> /home/me/.gitconfig (blocked by existing file)
-link: /home/me/dev-box/.gnupg -> /home/me/.gnupg (missing source)
+link: /home/me/dev-box/.gitconfig -> /home/me/.gitconfig (linked)
+link: /home/me/dev-box/.gnupg -> /home/me/.gnupg (blocked by existing file)
+link: /home/me/dev-box/.aws -> /home/me/.aws (missing source)
 link: /home/me/dev-box/.config/gh -> /home/me/.config/gh (not linked yet; run: just box assemble)
+link: /home/me/dev-box/.ssh -> /home/me/.ssh (old default link, no longer managed; remove it, or add link=.ssh to keep it)
 ```
 
 盒子 HOME 就是 `home:` 那行的值,也就是 `just box assemble` 記下的那一個(#198),
