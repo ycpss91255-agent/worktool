@@ -962,6 +962,43 @@ teardown() {
     assert_line "${BOX_HOME}/.config/herdr/herdr.sock"
 }
 
+@test "real engine (#1132): fish startup keeps only the box socket and its pane context" {
+    local own_socket="${BOX_HOME}/.config/herdr/herdr.sock"
+    local host_config="${HOME}/.config/herdr"
+    mkdir -p "${host_config}" "${BOX_HOME}/.config/herdr"
+    touch "${host_config}/herdr.sock" "${host_config}/config.toml"
+    ln -sf "${host_config}/config.toml" "${BOX_HOME}/.config/herdr/config.toml"
+
+    run _docker exec dev sh -ec '
+        test ! -e /etc/profile.d/worktool-tmux.sh
+        test ! -e /etc/fish/conf.d/worktool-tmux.fish
+        test -r /etc/fish/conf.d/worktool-herdr.fish
+    '
+    assert_success
+
+    local socket
+    local -a socket_env
+    for socket in '-' '' "${own_socket}" /tmp/herdr.sock "${host_config}/herdr.sock"; do
+        socket_env=(-u HERDR_SOCKET_PATH)
+        if [[ "${socket}" != '-' ]]; then
+            socket_env+=("HERDR_SOCKET_PATH=${socket}")
+        fi
+        run _docker exec dev env "${socket_env[@]}" HOME="${BOX_HOME}" \
+            XDG_CONFIG_HOME="${BOX_HOME}/.config" HERDR_PANE_ID=%3 HERDR_SESSION=host \
+            HERDR_FUTURE_VALUE='two words' KEEP_ME=yes fish -c 'env | sort'
+        assert_success
+        assert_line 'KEEP_ME=yes'
+        if [[ "${socket}" == "${own_socket}" ]]; then
+            assert_line "HERDR_SOCKET_PATH=${own_socket}"
+            assert_line 'HERDR_PANE_ID=%3'
+            assert_line 'HERDR_SESSION=host'
+            assert_line 'HERDR_FUTURE_VALUE=two words'
+        else
+            refute_line --regexp '^HERDR_'
+        fi
+    done
+}
+
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
 
 @test "real engine: a second assemble.sh run exits 0 and does not duplicate the dev box" {
