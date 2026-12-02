@@ -181,6 +181,11 @@ _report_links() {
         esac
         printf 'link: %s/%s -> %s/%s (%s)\n' "${_box_home}" "${_rel}" "${HOME}" "${_rel}" "${_state}"
     done < <(link_entries)
+    while IFS= read -r _rel; do
+        [[ -n "${_rel}" ]] || continue
+        printf 'link: %s/%s -> %s/%s (old default link, no longer managed; remove it, or add link=%s to keep it)\n' \
+            "${_box_home}" "${_rel}" "${HOME}" "${_rel}" "${_rel}"
+    done < <(link_legacy "${_box_home}")
 }
 
 # `home: <path> (<source>)` - the box HOME `just box assemble` recorded in

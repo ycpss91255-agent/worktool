@@ -7,8 +7,8 @@
 # implemented to pass (GREEN).
 #
 # Contract under test:
-#   - The default list is ~/.ssh ~/.gitconfig ~/.gnupg ~/.config/gh; the
-#     state file ($XDG_CONFIG_HOME/worktool/config) extends it with
+#   - The default list is ~/.gitconfig ~/.gnupg ~/.config/gh (no ~/.ssh,
+#     ADR-0026 decision 4, issue #1130); the state file ($XDG_CONFIG_HOME/worktool/config) extends it with
 #     `link=<path>` lines (HOME-relative, `~/` allowed). An entry outside
 #     HOME or holding a `..` component is warned about and skipped.
 #   - Each entry becomes <box home>/<path> -> $HOME/<path>, an ABSOLUTE
@@ -42,8 +42,11 @@ setup() {
     source "${LIB_DIR}/link.sh"
 }
 
-# Create the four default user-config sources with known content.
+# Create the user-config sources with known content, and opt in to .ssh
+# (`link=.ssh`): it is no longer a default (issue #1130), so the cases that
+# link it do so the way a user does.
 _make_sources() {
+    _write_config 'link=.ssh'
     mkdir -p "${HOME}/.ssh" "${HOME}/.gnupg" "${HOME}/.config/gh"
     printf 'fake-private-key\n' >"${HOME}/.ssh/id_test"
     printf '[user]\n\tname = test\n' >"${HOME}/.gitconfig"
@@ -88,24 +91,78 @@ _host_fingerprint() {
 
 # --- the list ------------------------------------------------------------------
 
-@test "the default list is .ssh .gitconfig .gnupg .config/gh" {
+@test "the default list is .gitconfig .gnupg .config/gh and never names .ssh (#1130)" {
+    run link_defaults
+    assert_success
+    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.ssh\n.gitconfig\n.gnupg\n.config/gh')"
+    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
+}
+
+@test "link=.ssh still opts in explicitly, after the defaults (#1130)" {
+    _write_config 'link=.ssh'
+    run link_entries
+    assert_success
+    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh\n.ssh')"
+}
+
+@test "without link=.ssh a host ~/.ssh is not linked into the box HOME (#1130)" {
+    mkdir -p "${HOME}/.ssh"
+    printf 'fake-private-key\n' >"${HOME}/.ssh/id_test"
+    printf '[user]\n' >"${HOME}/.gitconfig"
+    run link_apply "${BOX_HOME}"
+    assert_success
+    [[ -L "${BOX_HOME}/.gitconfig" ]] || fail "the other defaults are still linked"
+    [[ ! -e "${BOX_HOME}/.ssh" && ! -L "${BOX_HOME}/.ssh" ]] || fail ".ssh was linked by default"
+}
+
+# --- an old default link is reported, never removed (#1130) ---------------------
+
+@test "link_legacy lists an old default .ssh link that is no longer an entry" {
+    mkdir -p "${HOME}/.ssh" "${BOX_HOME}"
+    ln -s "${HOME}/.ssh" "${BOX_HOME}/.ssh"
+    run link_legacy "${BOX_HOME}"
+    assert_success
+    assert_output ".ssh"
+}
+
+@test "link_legacy is silent when .ssh is opted in, absent, or not our link" {
+    mkdir -p "${HOME}/.ssh" "${BOX_HOME}"
+    run link_legacy "${BOX_HOME}"
+    assert_success
+    assert_output ""
+    ln -s /elsewhere "${BOX_HOME}/.ssh"
+    run link_legacy "${BOX_HOME}"
+    assert_output ""
+    rm "${BOX_HOME}/.ssh"
+    ln -s "${HOME}/.ssh" "${BOX_HOME}/.ssh"
+    _write_config 'link=.ssh'
+    run link_legacy "${BOX_HOME}"
+    assert_output ""
+}
+
+@test "link_apply warns about an old default .ssh link and leaves it in place" {
+    mkdir -p "${HOME}/.ssh" "${BOX_HOME}"
+    ln -s "${HOME}/.ssh" "${BOX_HOME}/.ssh"
+    run --separate-stderr link_apply "${BOX_HOME}"
+    assert_success
+    [[ "${stderr:-}" == *"[WARN]"*"${BOX_HOME}/.ssh"*"link=.ssh"* ]] || fail "no legacy warning: ${stderr:-}"
+    assert_equal "$(readlink "${BOX_HOME}/.ssh")" "${HOME}/.ssh"
 }
 
 @test "link= lines in the state file extend the list, ~/ and duplicates handled" {
-    _write_config 'box=dev' 'link=~/.aws' 'link=.config/nvim/' 'link=.ssh' "link=${HOME}/.netrc"
+    _write_config 'box=dev' 'link=~/.aws' 'link=.config/nvim/' 'link=.gitconfig' "link=${HOME}/.netrc"
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.ssh\n.gitconfig\n.gnupg\n.config/gh\n.aws\n.config/nvim\n.netrc')"
+    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh\n.aws\n.config/nvim\n.netrc')"
 }
 
 @test "an entry outside HOME or with a .. component is warned about and skipped" {
     _write_config 'link=/etc/passwd' 'link=../escape' 'link=.config/../../x' 'link=' 'link=~'
     run --separate-stderr link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.ssh\n.gitconfig\n.gnupg\n.config/gh')"
+    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
     [[ "${stderr:-}" == *"[WARN]"*"/etc/passwd"* ]] || fail "no warning for /etc/passwd: ${stderr}"
     [[ "${stderr:-}" == *"../escape"* ]] || fail "no warning for ../escape: ${stderr}"
     [[ "${stderr:-}" == *".config/../../x"* ]] || fail "no warning for .config/../../x: ${stderr}"
