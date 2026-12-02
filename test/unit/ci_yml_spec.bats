@@ -1119,6 +1119,46 @@ _ci_passed_step() {
     refute_line --partial 'source lib/approval_gate.sh'
 }
 
+# Run the gate step's script in a scratch checkout whose gate libs are stubs
+# that print where they came from. $1 = "trusted" puts a complete lib in
+# .trusted too; "old-trusted" puts one without the merge_group parser;
+# anything else leaves .trusted empty (the default branch predates the gate).
+_run_gate_step() {
+    local _w="${BATS_TEST_TMPDIR}/gate" _stub
+    mkdir -p "${_w}/lib" "${_w}/.trusted/lib"
+    _stub() {
+        printf '%s\n' "approval_gate_run() { echo \"gate from $2\"; }" > "$1/approval_gate.sh"
+        if [[ "$3" == full ]]; then
+            printf '%s\n' 'approval_pr_from_merge_group_ref() { :; }' > "$1/approval.sh"
+        else
+            : > "$1/approval.sh"
+        fi
+    }
+    _stub "${_w}/lib" pr full
+    case "$1" in
+        trusted) _stub "${_w}/.trusted/lib" trusted full ;;
+        old-trusted) _stub "${_w}/.trusted/lib" trusted old ;;
+    esac
+    _ci_passed_step 'Milestone approval gate' | awk '/^        run: \|/ {on=1; next} on' \
+        | sed 's/^          //' > "${_w}/step.sh"
+    cd "${_w}" && run env EVENT=push PR_NUMBER= MERGE_GROUP_REF= REPO=r bash "${_w}/step.sh"
+}
+
+@test "the gate step uses the trusted lib when the default branch has it (#1148)" {
+    _run_gate_step trusted
+    assert_success
+    assert_output --partial 'gate from trusted'
+}
+
+@test "bootstrap: the gate step falls back to the PR's lib while the default branch lacks the gate (#1148)" {
+    _run_gate_step none
+    assert_success
+    assert_output --partial 'gate from pr'
+    _run_gate_step old-trusted
+    assert_success
+    assert_output --partial 'gate from pr'
+}
+
 @test "the gate step reads the merge_group ref and the live PR, with fail-closed inputs (#1148)" {
     run _ci_passed_step 'Milestone approval gate'
     assert_line --partial 'github.event.merge_group.head_ref'
