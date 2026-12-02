@@ -118,8 +118,8 @@ _run_agent() {
     assert_success
     run grep -E "^HOME=${REPO_ROOT}/.agents/state/codex-no-gh\." "${LOG}"
     assert_success
-    run bash -c "compgen -G '${REPO_ROOT}/.agents/state/codex-no-gh.*'"
-    assert_failure
+    local _home="${output#HOME=}"
+    [ ! -e "${_home}" ]
 }
 
 @test "the docker exit status of codex is propagated" {
