@@ -107,7 +107,7 @@ _decision_item() {
 @test "#1125: ADR 0002 decision item 3 default user-config list no longer names .ssh (E4)" {
     run _decision_item 3
     assert_success
-    refute_output --partial '`~/.ssh`'
+    refute_output --partial "\`~/.ssh\`"
     assert_output --partial "不共享整個 \`~/.config/herdr\`"
 }
 
