@@ -15,18 +15,33 @@
 
 # Single source of truth for the Codex CLI release; never `latest`.
 ARG CODEX_VERSION=0.173.0
+ARG JUST_VERSION=1.59.0
 
 FROM alpine:3.24
 
 ARG CODEX_VERSION
+ARG JUST_VERSION
+ARG TARGETARCH
 
+# just comes from the upstream release tarball (musl build), verified against a
+# pinned sha256 per arch: the repo justfiles need just >= 1.53 (mod?,
+# source_file(), set working-directory), newer than the Alpine stable package,
+# and an edge apk revision would disappear.
 # hadolint ignore=DL3018
-# just comes from edge/community: the repo justfiles need just >= 1.53
-# (mod?, source_file(), set working-directory), newer than the stable release.
-# Pinned to an exact version so the image does not drift.
 RUN apk add --no-cache bash git jq docker-cli coreutils nodejs npm && \
-    apk add --no-cache just=1.59.0-r0 \
-        --repository=https://dl-cdn.alpinelinux.org/alpine/edge/community && \
+    arch="${TARGETARCH:-$(uname -m)}" && \
+    case "${arch}" in \
+        amd64|x86_64) triple=x86_64-unknown-linux-musl; \
+            sum=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e ;; \
+        arm64|aarch64) triple=aarch64-unknown-linux-musl; \
+            sum=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d ;; \
+        *) echo "unsupported arch: ${arch}" >&2; exit 1 ;; \
+    esac && \
+    wget -q -O /tmp/just.tgz \
+        "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${triple}.tar.gz" && \
+    echo "${sum}  /tmp/just.tgz" | sha256sum -c - && \
+    tar -xzf /tmp/just.tgz -C /usr/local/bin just && \
+    rm -f /tmp/just.tgz && \
     npm install -g "@openai/codex@${CODEX_VERSION}" && \
     npm cache clean --force && \
     codex --version >/dev/null && \
