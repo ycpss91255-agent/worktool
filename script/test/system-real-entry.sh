@@ -360,6 +360,22 @@ _prepare_box_image() {
         || _die "could not build the box image ${_image} with apt mirror ${APT_MIRROR}"
 }
 
+# Layer the pinned herdr (box/herdr.pins, issue #1126, ADR-0026 decision 3)
+# over the box image in the nested daemon, under the same tag again, so the
+# box assemble creates has it. dockerfile/Dockerfile.box verifies the
+# download against the pin and fails the build otherwise. The http_proxy
+# build arg is passed through when set (ADR-0023).
+_bake_herdr_image() {
+    local _image
+    _image="$(_box_image)"
+    [[ -n "${_image}" ]] || _die "no image= in ${BOX_MANIFEST}"
+    _info "box image ${_image}: herdr from box/herdr.pins (dockerfile/Dockerfile.box)"
+    _bounded "${BOX_IMAGE_BUILD_TIMEOUT}" docker build --build-arg http_proxy \
+        --build-arg "BASE_IMAGE=${_image}" -t "${_image}" \
+        -f "${SCRIPT_DIR}/../../dockerfile/Dockerfile.box" "${SCRIPT_DIR}/../.." >&2 </dev/null \
+        || _die "could not build the herdr layer of the box image ${_image}"
+}
+
 # --- Main --------------------------------------------------------------------
 main() {
     _check_timeouts
@@ -369,6 +385,7 @@ main() {
     _start_dockerd
     _wait_dockerd
     _prepare_box_image
+    _bake_herdr_image
     _info "running the real-engine system gate"
     "${TEST_SH}" --ci-system-real
 }
