@@ -6,7 +6,7 @@
 set -euo pipefail
 
 main() {
-    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common
+    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common _user
     local -a _args=() _mounts=() _tty=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -47,8 +47,14 @@ main() {
         _mounts+=(-v "${_common}:${_common}")
     fi
     [[ -t 0 && -t 1 ]] && _tty=(-t)
+    # Rootless engine: the caller maps to container root, so 0:0 is what makes
+    # created files belong to the caller on the host. Rootful: use uid:gid.
+    _user="$(id -u):$(id -g)"
+    if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q 'name=rootless'; then
+        _user="0:0"
+    fi
     docker run --rm -i "${_tty[@]}" \
-        --user "$(id -u):$(id -g)" \
+        --user "${_user}" \
         "${_mounts[@]}" -w "${PWD}" \
         -e "HOME=${_scratch}" -e "CODEX_HOME=${_codex_home}" -e "DOCKER_HOST=unix://${_sock}" \
         -e "GH_CONFIG_DIR=${_scratch}/gh" -e "XDG_CONFIG_HOME=${_scratch}/config" \
