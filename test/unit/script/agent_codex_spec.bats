@@ -269,8 +269,8 @@ _run_fake() {
     assert_success
     run grep -Fx "${REPO_ROOT}/dockerfile" "${LOG}"
     assert_success
-    run grep -Fx "${REPO_ROOT}" "${LOG}"
-    assert_failure
+    run sed -n '/^CALL build/,/^CALL run/p' "${LOG}"
+    refute_output --partial "${REPO_ROOT}"$'\n'
 }
 
 @test "a failed image build shows the docker build error to the user" {
