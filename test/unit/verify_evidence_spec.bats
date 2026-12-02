@@ -1080,6 +1080,8 @@ _trap_proof_fixture() {
         "${TRAP_REPO}/test/unit" "${TRAP_REPO}/test/helper"
     cp "${EVIDENCE}" "${TRAP_REPO}/script/verify/evidence.sh"
     cp -R "${REPO_ROOT}/lib" "${TRAP_REPO}/lib"
+    mkdir -p "${TRAP_REPO}/.agents"
+    cp "${REPO_ROOT}/.agents/repo.env" "${TRAP_REPO}/.agents/"
     cp "${REPO_ROOT}/box/dev.ini" "${TRAP_REPO}/box/"
     cp "${REPO_ROOT}/test/helper/common.bash" "${TRAP_REPO}/test/helper/"
     cp "${BATS_TEST_FILENAME}" "${TRAP_REPO}/test/unit/verify_evidence_spec.bats"

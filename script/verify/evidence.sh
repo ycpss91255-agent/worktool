@@ -81,7 +81,9 @@ source "${LIB_DIR}/manifest.sh"
 # --- Constants ---------------------------------------------------------------
 # The repository every query is scoped to. Not overridable: an acceptance
 # run that reads another repository's evidence proves nothing about this one.
-EVIDENCE_REPO="ycpss91255/worktool"
+# shellcheck source=.agents/repo.env
+source "${WORKTOOL_REPO_FILE:-${REPO_ROOT}/.agents/repo.env}"
+EVIDENCE_REPO="${WORKTOOL_REPO}"
 
 # Seconds any single network-facing query may take before it is killed.
 EVIDENCE_GH_TIMEOUT="${EVIDENCE_GH_TIMEOUT:-120}"

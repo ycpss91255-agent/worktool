@@ -13,8 +13,8 @@
 # Steps, each failing closed (exit 1, nothing reported as posted):
 #   1. the record's own checksum and fields are verified (an edited or
 #      truncated file is refused before gh is called);
-#   2. the record is posted to --repo / --issue (default ycpss91255/worktool
-#      #22) with `gh issue comment`; --comment-tag prefixes the first line
+#   2. the record is posted to --repo / --issue (default: the repo in
+#      .agents/repo.env, issue #22) with `gh issue comment`; --comment-tag prefixes the first line
 #      (a record already carrying a different tag is refused);
 #   3. THAT comment is re-read by id with `gh api`, must sit on the issue,
 #      and its body must equal the posted text ignoring trailing newlines
@@ -37,7 +37,9 @@ source "${LIB_DIR}/guard.sh"
 # shellcheck source=lib/realbox_record.sh
 source "${LIB_DIR}/realbox_record.sh"
 
-REPO="ycpss91255/worktool"
+# shellcheck source=.agents/repo.env
+source "${WORKTOOL_REPO_FILE:-${REPO_ROOT}/.agents/repo.env}"
+REPO="${WORKTOOL_REPO}"
 ISSUE="22"
 COMMENT_TAG=""
 TIMEOUT_SHORT=180
@@ -48,7 +50,7 @@ _usage_error() {
 }
 
 _usage() {
-    cat >&2 <<'USAGE'
+    cat >&2 <<USAGE
 Usage: publish.sh [options] <record>
 
 Publish a record written by a realbox item (5.1 / 5.3 / 5.4) to the
@@ -57,7 +59,7 @@ ignoring trailing newlines. Run on the development machine (needs a logged-in gh
 test machine only writes the record.
 
 Options:
-  --repo OWNER/NAME  GitHub repository (default: ycpss91255/worktool).
+  --repo OWNER/NAME  GitHub repository (default: ${REPO}).
   --issue N          Issue to comment on (default: 22).
   --comment-tag TAG  Prefix the first line with TAG (e.g. '[claude]').
   -h, --help         Show this help and exit 0.

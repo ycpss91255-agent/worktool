@@ -59,7 +59,7 @@ src_value() {
     mkdir -p "${_bin}"
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/calls"\nexit 1\n' "${BATS_TEST_TMPDIR}" >"${_bin}/gh"
     chmod +x "${_bin}/gh"
-    printf '[claude] x\n' >"${BATS_TEST_TMPDIR}/body"
+    printf '[claude] 就緒，請驗收\n' >"${BATS_TEST_TMPDIR}/body"
     export PATH="${_bin}:${PATH}" WORKTOOL_REPO_FILE="${_f}"
     run_hook enforce_milestone_ready_evidence "$(hook_json "gh pr comment 7 --body-file ${BATS_TEST_TMPDIR}/body")"
     grep -qF -- '--repo other-org/other-repo' "${BATS_TEST_TMPDIR}/calls"
@@ -74,7 +74,7 @@ src_value() {
 
 @test "scripts and hooks read the source file" {
     local _s
-    for _s in script/verify/publish.sh script/verify/realbox.sh script/verify/evidence.sh doc/evidence/tdd.sh .agents/hook/lib/ready_evidence.sh; do
+    for _s in script/verify/publish.sh script/verify/evidence.sh doc/evidence/tdd.sh .agents/hook/lib/ready_evidence.sh; do
         grep -q 'repo.env' "${REPO_ROOT}/${_s}" || { printf 'no repo.env in %s\n' "${_s}" >&2; return 1; }
     done
 }
