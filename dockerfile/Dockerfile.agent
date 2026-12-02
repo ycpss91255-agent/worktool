@@ -3,6 +3,7 @@
 # The host only needs docker, git and just (ADR 0011); everything Codex and
 # the repo hooks need lives here: bash, git, gh (Codex's own account, #1164) and jq (the hooks parse
 # their payload with jq and fail closed without it, #1103), just and the docker CLI
+# with the pinned docker buildx plugin (`docker build` needs it for TARGETARCH, #1175)
 # (so `just test` inside the container reaches the HOST docker daemon through
 # the mounted socket: docker-outside-of-docker, never docker-in-docker), and
 # a pinned Codex CLI.
@@ -16,11 +17,13 @@
 # Single source of truth for the Codex CLI release; never `latest`.
 ARG CODEX_VERSION=0.173.0
 ARG JUST_VERSION=1.59.0
+ARG BUILDX_VERSION=0.38.1
 
 FROM alpine:3.24
 
 ARG CODEX_VERSION
 ARG JUST_VERSION
+ARG BUILDX_VERSION
 ARG TARGETARCH
 
 # just comes from the upstream release tarball (musl build), verified against a
@@ -32,9 +35,13 @@ RUN apk add --no-cache bash git jq github-cli docker-cli coreutils nodejs npm &&
     arch="${TARGETARCH:-$(uname -m)}" && \
     case "${arch}" in \
         amd64|x86_64) triple=x86_64-unknown-linux-musl; \
-            sum=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e ;; \
+            sum=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e; \
+            bx=amd64; \
+            bxsum=e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4 ;; \
         arm64|aarch64) triple=aarch64-unknown-linux-musl; \
-            sum=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d ;; \
+            sum=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d; \
+            bx=arm64; \
+            bxsum=3b83b3731916ba433feccaaa689fe5bcdc81c641d92c8e6c2ea865dfa141c97a ;; \
         *) echo "unsupported arch: ${arch}" >&2; exit 1 ;; \
     esac && \
     wget -q -O /tmp/just.tgz \
@@ -42,10 +49,16 @@ RUN apk add --no-cache bash git jq github-cli docker-cli coreutils nodejs npm &&
     echo "${sum}  /tmp/just.tgz" | sha256sum -c - && \
     tar -xzf /tmp/just.tgz -C /usr/local/bin just && \
     rm -f /tmp/just.tgz && \
+    mkdir -p /usr/libexec/docker/cli-plugins && \
+    wget -q -O /usr/libexec/docker/cli-plugins/docker-buildx \
+        "https://github.com/docker/buildx/releases/download/v${BUILDX_VERSION}/buildx-v${BUILDX_VERSION}.linux-${bx}" && \
+    echo "${bxsum}  /usr/libexec/docker/cli-plugins/docker-buildx" | sha256sum -c - && \
+    chmod 0755 /usr/libexec/docker/cli-plugins/docker-buildx && \
     npm install -g "@openai/codex@${CODEX_VERSION}" && \
     npm cache clean --force && \
     codex --version >/dev/null && \
-    jq --version >/dev/null && just --version >/dev/null
+    jq --version >/dev/null && just --version >/dev/null && \
+    docker buildx version >/dev/null
 
 ENV CODEX_VERSION=${CODEX_VERSION}
 ENTRYPOINT []
