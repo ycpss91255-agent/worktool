@@ -1,8 +1,8 @@
 # Dockerfile.agent - container that runs Codex for `just agent codex` (#1163)
 #
 # The host only needs docker, git and just (ADR 0011); everything Codex and
-# the repo hooks need lives here: bash, git and jq (the hooks parse their
-# payload with jq and fail closed without it, #1103), just and the docker CLI
+# the repo hooks need lives here: bash, git, gh (Codex's own account, #1164) and jq (the hooks parse
+# their payload with jq and fail closed without it, #1103), just and the docker CLI
 # (so `just test` inside the container reaches the HOST docker daemon through
 # the mounted socket: docker-outside-of-docker, never docker-in-docker), and
 # a pinned Codex CLI.
@@ -28,7 +28,7 @@ ARG TARGETARCH
 # source_file(), set working-directory), newer than the Alpine stable package,
 # and old apk revisions get dropped.
 # hadolint ignore=DL3018
-RUN apk add --no-cache bash git jq docker-cli coreutils nodejs npm && \
+RUN apk add --no-cache bash git jq github-cli docker-cli coreutils nodejs npm && \
     arch="${TARGETARCH:-$(uname -m)}" && \
     case "${arch}" in \
         amd64|x86_64) triple=x86_64-unknown-linux-musl; \

@@ -6,6 +6,6 @@ set positional-arguments
 default:
     @just --justfile script/agent/justfile.agent --list
 
-# Launch Codex without GitHub authentication: just agent codex -- exec <prompt>.
+# Launch Codex in docker with only its own GitHub account token: just agent codex -- exec <prompt>.
 codex *args:
     @./script/agent/codex.sh "$@"

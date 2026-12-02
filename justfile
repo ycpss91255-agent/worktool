@@ -17,7 +17,7 @@ mod? test 'script/test/justfile.test'
 mod? box 'script/box/justfile.box'
 # Acceptance checks; just --list verify lists its recipes.
 mod? verify 'script/verify/justfile.verify'
-# Agent launch without GitHub authentication; just --list agent lists its recipes.
+# Agent launch in docker with its own GitHub account token; just --list agent lists its recipes.
 mod? agent 'script/agent/justfile.agent'
 
 # Cleanup merged linked worktrees (dry-run by default); just --list worktree lists its recipes.

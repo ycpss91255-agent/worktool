@@ -17,6 +17,15 @@ printf '%s\n' "$@" >>"${DOCKER_LOG}"
 exit 0
 STUB
     chmod +x "${BIN}/docker"
+    # gh is only asked for the codex account token (#1164): `gh auth token --user X`
+    cat >"${BIN}/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${GH_LOG}"
+[[ -n "${GH_STUB_FAIL:-}" ]] && { echo 'no account' >&2; exit 1; }
+printf '%s\n' "${GH_STUB_TOKEN-codex-acct-sentinel}"
+STUB
+    chmod +x "${BIN}/gh"
+    export GH_LOG="${BATS_TEST_TMPDIR}/gh.log"
     export DOCKER_LOG="${LOG}"
     # a rootful engine stats the socket, so default to an existing file
     : >"${BATS_TEST_TMPDIR}/default.sock"
@@ -108,10 +117,11 @@ _run_agent() {
 }
 
 @test "GitHub credentials of the caller never reach the container" {
+    # the codex account token itself is injected, but never as an env var or argument (#1164)
     _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" GH_TOKEN=sentinel GITHUB_TOKEN=sentinel \
         GH_ENTERPRISE_TOKEN=sentinel GITHUB_ENTERPRISE_TOKEN=sentinel
     assert_success
-    run grep -E 'sentinel|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN' "${LOG}"
+    run grep -E 'sentinel|codex-acct-sentinel|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN' "${LOG}"
     assert_failure
     run grep -E '^GH_CONFIG_DIR=' "${LOG}"
     assert_success
@@ -336,4 +346,112 @@ STUB
     refute_output --partial 'unbound variable'
     run find "${FAKE}/.agents/state" -maxdepth 1 -name 'codex-no-gh.*'
     assert_output ''
+}
+
+@test "the codex account token is read on the host with gh auth token --user ycpss91256-agent" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx 'auth token --user ycpss91256-agent' "${GH_LOG}"
+    assert_success
+}
+
+@test "WORKTOOL_CODEX_GH_USER selects another codex account" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" WORKTOOL_CODEX_GH_USER=other-bot
+    assert_success
+    run grep -Fx 'auth token --user other-bot' "${GH_LOG}"
+    assert_success
+    run grep -F ycpss91256-agent "${GH_LOG}"
+    assert_failure
+}
+
+@test "no token for the codex account stops with exit 1 before docker run" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" GH_STUB_FAIL=1
+    assert_failure 1
+    assert_output --partial 'ycpss91256-agent'
+    assert_output --partial 'gh auth login'
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "an empty token stops with exit 1 before docker run" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" GH_STUB_TOKEN=
+    assert_failure 1
+    assert_output --partial 'ycpss91256-agent'
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "gh missing on the host stops with exit 1 and a clear message" {
+    rm -f "${BIN}/gh"
+    # PATH holds only the stub dir, so no real gh can be found; bash by absolute path
+    run env CODEX_HOME="${BATS_TEST_TMPDIR}/ch" PATH="${BIN}" \
+        "$(command -v bash)" "${REPO_ROOT}/script/agent/codex.sh" -- exec hello
+    assert_failure 1
+    assert_output --partial 'gh not found on host'
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "the token reaches gh in the container through a 0600 hosts.yml, not an env var named TOKEN" {
+    cat >"${BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "CALL $1" >>"${DOCKER_LOG}"
+printf '%s\n' "$@" >>"${DOCKER_LOG}"
+if [[ "$1" == run ]]; then
+    for a in "$@"; do
+        [[ "$a" == GH_CONFIG_DIR=* ]] || continue
+        cp "${a#GH_CONFIG_DIR=}/hosts.yml" "${CAPTURED}"
+        stat -c %a "${a#GH_CONFIG_DIR=}/hosts.yml" >"${CAPTURED}.mode"
+    done
+fi
+[[ "$1" == info ]] && printf '%s\n' '[name=seccomp]'
+exit 0
+STUB
+    export CAPTURED="${BATS_TEST_TMPDIR}/hosts.captured"
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" CAPTURED="${CAPTURED}"
+    assert_success
+    run grep -F 'oauth_token: codex-acct-sentinel' "${CAPTURED}"
+    assert_success
+    run grep -F 'user: ycpss91256-agent' "${CAPTURED}"
+    assert_success
+    run cat "${CAPTURED}.mode"
+    assert_output 600
+    run grep -Ei '^[A-Z_]*TOKEN[A-Z_]*=' "${LOG}"
+    assert_failure
+}
+
+@test "git inside the container authenticates through gh auth git-credential" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    run grep -Fx 'GIT_CONFIG_KEY_0=credential.https://github.com.helper' "${LOG}"
+    assert_success
+    run grep -F 'GIT_CONFIG_VALUE_0=!gh auth git-credential' "${LOG}"
+    assert_success
+    run grep -Fx 'GIT_CONFIG_COUNT=1' "${LOG}"
+    assert_success
+}
+
+@test "Dockerfile.agent installs the GitHub CLI" {
+    run grep -E '\bgithub-cli\b' "${DOCKERFILE}"
+    assert_success
+}
+
+@test "docs describe the codex account, the missing-token failure and the fork push" {
+    run grep -F 'WORKTOOL_CODEX_GH_USER' "${REPO_ROOT}/doc/contract.md"
+    assert_success
+    run grep -F 'ycpss91256-agent' "${REPO_ROOT}/doc/contract.md"
+    assert_success
+    run grep -F 'exit 1' "${REPO_ROOT}/doc/contract.md"
+    assert_success
+    run grep -F 'hosts.yml' "${REPO_ROOT}/doc/contract.md"
+    assert_success
+    run grep -F 'https://github.com/ycpss91256-agent/worktool.git' "${REPO_ROOT}/doc/structure.md"
+    assert_success
+}
+
+@test "AGENTS.md says each agent uses its own account instead of the maintainer token" {
+    run grep -F '維護者的 token 發留言' "${REPO_ROOT}/AGENTS.md"
+    assert_failure
+    run grep -F '各用自己的 GitHub 帳號' "${REPO_ROOT}/AGENTS.md"
+    assert_success
 }
