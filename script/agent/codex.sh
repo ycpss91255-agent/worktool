@@ -6,8 +6,8 @@
 set -euo pipefail
 
 main() {
-    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common _user
-    local -a _args=() _mounts=() _tty=()
+    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common _user _gid
+    local -a _args=() _mounts=() _tty=() _group=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h|--help) _help=1; shift ;;
@@ -55,9 +55,17 @@ main() {
     _user="$(id -u):$(id -g)"
     if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q 'name=rootless'; then
         _user="0:0"
+    else
+        # Rootful: the socket is group-owned (e.g. docker); the caller uid:gid
+        # needs that group inside the container to reach the daemon.
+        if ! _gid="$(stat -c %g -- "${_sock}")"; then
+            printf 'codex.sh: cannot stat the docker socket %s\n' "${_sock}" >&2
+            return 1
+        fi
+        _group=(--group-add "${_gid}")
     fi
     docker run --rm -i "${_tty[@]}" \
-        --user "${_user}" \
+        --user "${_user}" "${_group[@]}" \
         "${_mounts[@]}" -w "${PWD}" \
         -e "HOME=${_scratch}" -e "CODEX_HOME=${_codex_home}" -e "DOCKER_HOST=unix://${_sock}" \
         -e "GH_CONFIG_DIR=${_scratch}/gh" -e "XDG_CONFIG_HOME=${_scratch}/config" \

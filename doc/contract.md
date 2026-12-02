@@ -63,6 +63,7 @@
 - **host 依賴最小。** 除了驅動與 GUI app，host 只需要 `docker` 與 `just`；其餘一切在盒內（不變量 8）。
   - 驗證：人類驗收見 `doc/acceptance.md` M2「通用指令」前提（只檢查 `just` 與 `docker`）。自動檢查：待驗。
   - agent 例外情形：`just agent codex` 把 codex 放進 docker 容器（`dockerfile/Dockerfile.agent`，內含 jq 等 hooks 工具），host 只需 `docker`、`git` 與 `just`（#1163）。驗證：`test/unit/script/agent_codex_spec.bats`。
+  - agent 容器的 docker socket：容器掛載 host 的 docker socket（docker-outside-of-docker），所以容器內的 agent 擁有等同 host 的 docker 權限（可起任意容器、掛載 host 路徑），這是 `just test` 能在容器內跑的代價，不是隔離邊界。rootless 引擎以 `0:0` 執行；rootful 引擎以呼叫者 uid:gid 執行，並以 `stat -c %g` 取得 socket 的群組、加上 `--group-add <gid>` 才連得上 socket（#1163）。驗證：`test/unit/script/agent_codex_spec.bats`。
 - **正確性不綁單一平台。** 同一版 repo 在每個支援平台（amd64、arm64；Ubuntu 26.04，之後追加 24.04）得到等價結果（不變量 9）。
   - 驗證：`test/unit/ci_yml_spec.bats`（CI 每個 gate 都同時跑 amd64 與 arm64 兩種 runner，`ci-passed` 要求兩者都綠）。24.04：待驗（#148）。
 
