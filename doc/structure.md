@@ -262,7 +262,7 @@ docker 管理），並掛載 CODEX_HOME（預設 `~/.codex`）沿用登入狀態
 GH_CONFIG_DIR 與 XDG_CONFIG_HOME，退出刪除暫存目錄。codex 改用自己的唯讀帳號 `ycpss91256-agent`（`WORKTOOL_CODEX_GH_USER` 可改，#1164）：
 host 以 `gh auth token --user` 取 token，寫成 0600 的 `hosts.yml` 放進 scratch 的 GH_CONFIG_DIR（codex 會濾掉名稱含 TOKEN 的環境變數，所以不用環境變數）；
 取不到 token 就 exit 1。容器內 git 以 `gh auth git-credential` 認證；因為該帳號對本 repo 只有 pull 權限，
-codex push 要推到它自己的 fork：`git push https://github.com/ycpss91256-agent/worktool.git <分支>`，再從 fork 開 PR。
+codex push 要推到它自己的 fork：`git push https://github.com/ycpss91256-agent/worktool.git <分支>`，再從 fork 開 PR。credential helper 對任何 github.com URL 都有效，擋住 push 到主 repo 的是帳號的 pull-only 權限；token 以明文（0600）留在 `.agents/state/` 的 scratch 目錄直到退出。
 沒有建立使用者層級設定。這隔離預設 gh 認證，仍保留網路；不是阻止同一使用者
 刻意指定原始憑證絕對路徑的 sandbox，沿用 #242／#190 的已知限制。
 原始 Codex read-only sandbox 在此主機遭 bubblewrap 拒絕，agy sandbox
