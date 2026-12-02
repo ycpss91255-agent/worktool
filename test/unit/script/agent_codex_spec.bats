@@ -59,7 +59,7 @@ _run_agent() {
     run grep -Fx 'CALL run' "${LOG}"
     assert_success
     # codex and its arguments come last, after the image name
-    run tail -n 7 "${LOG}"
+    run tail -n 8 "${LOG}"
     assert_output $'codex\n--no-daemon\n-s\ndanger-full-access\n-a\non-request\nexec\nhello'
 }
 
