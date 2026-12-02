@@ -465,7 +465,7 @@ _matrix() {
     assert_equal "$(stat -c '%a' "${TMUX_CONF}")" "600"
 }
 
-# --- #179 (codex round 4 on PR #232): the box's tmux environment -----------
+# --- #179 (codex round 4 on PR #232): the box's host herdr environment ------
 #
 # `distrobox enter` copies the caller's environment into the box, including
 # HERDR_SOCKET_PATH from a host herdr pane. setup.sh keeps a managed block
@@ -511,7 +511,7 @@ _matrix() {
     local _conf="${HOME}/.config/distrobox/distrobox.conf" _legacy _migrated
     mkdir -p "$(dirname -- "${_conf}")"
     printf '%s\n' '# user prefix' "${BEGIN}" \
-        '[ "${1:-}" != dev ] || unset TMUX TMUX_PANE' "${END}" '# user suffix' >"${_conf}"
+        "[ \"\${1:-}\" != dev ] || unset TMUX TMUX_PANE" "${END}" '# user suffix' >"${_conf}"
     _legacy="$(cat "${_conf}")"
 
     run "${SETUP}" --box dev --terminal none --dry-run

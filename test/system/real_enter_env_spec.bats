@@ -69,10 +69,10 @@ _assert_host_herdr_present() {
     local -a _args
     local -a _table=(
         "dev"
-        "dev -- sh -l"
-        "dev -- env printenv"
+        "dev -- herdr status"
+        "dev -- herdr session list"
         "dev -- /usr/bin/herdr --help"
-        "dev -- sh -c printenv"
+        "dev -- sh -c herdr"
         "dev -- sh -l"
         "dev -- fish -l"
         "--name dev -- /usr/bin/herdr --help"
@@ -99,12 +99,12 @@ _assert_host_herdr_present() {
     local _row _target _n=0
     local -a _args
     local -a _table=(
-        "-n dev" "--name dev -- sh -l" "-n other" "--name other -- dev"
+        "-n dev" "--name dev -- herdr status" "-n other" "--name other -- dev"
         "-a dev" "-a dev other" "--additional-flags dev other -- herdr"
         "-a dev dev" "--additional-flags other dev" "-a --tty -n dev" "-a dev -n other"
         "dev" "other dev" "dev other" "-n dev other" "-n other dev"
         "-nw dev" "--no-workdir -T dev" "-r -d --clean-path -Y -H dev"
-        "dev --" "dev -- /usr/bin/env printenv" "dev -e other"
+        "dev --" "dev -- /usr/bin/herdr session list" "dev -e other"
         "other -- dev" "-e dev" "--exec dev" "--name other --exec -n dev"
         "" "-nw" "devx"
     )
@@ -127,7 +127,7 @@ _assert_host_herdr_present() {
 @test "after setup.sh, another box keeps upstream behaviour: the block names the box" {
     run "${SETUP}" --terminal none --box dev
     assert_success
-    run _request other -- sh -l
+    run _request other -- herdr status
     assert_success
     _assert_host_herdr_present
 }
