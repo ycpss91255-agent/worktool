@@ -97,7 +97,10 @@ case "${1:-}" in
     ps)   [[ -n "${FAKE_DEV:-}" ]] && printf 'dev\n'; exit 0 ;;
     rm)   exit 0 ;;
     # The box image build (issue #843): the Dockerfile arrives on stdin.
-    build) cat >"${FAKE_LOG}.dockerfile"; [[ -z "${FAKE_BUILD_FAIL:-}" ]]; exit ;;
+    build) case " $* " in
+               *" -f - "*) cat >"${FAKE_LOG}.dockerfile" ;;
+           esac
+           [[ -z "${FAKE_BUILD_FAIL:-}" ]]; exit ;;
     *)    exit 1 ;;
 esac
 EOF
@@ -329,6 +332,34 @@ _with_entry() {
     assert [ -n "${_prep}" ]
     assert [ "${_wait}" -lt "${_prep}" ]
     assert [ "${_prep}" -lt "${_gate}" ]
+}
+
+# --- box image herdr layer (issue #1126) --------------------------------------
+
+@test "_bake_herdr_image layers herdr over the manifest's image in place, through the repo's Dockerfile.box" {
+    _with_entry _bake_herdr_image
+    assert_success
+    assert_output --partial "box image ubuntu:26.04: herdr"
+    run cat "${FAKE_LOG}"
+    assert_output --regexp "^docker build --build-arg http_proxy --build-arg BASE_IMAGE=ubuntu:26\\.04 -t ubuntu:26\\.04 -f .*/dockerfile/Dockerfile\\.box .*\$"
+}
+
+@test "_bake_herdr_image fails the run when the herdr layer cannot be built" {
+    FAKE_BUILD_FAIL=1 _with_entry _bake_herdr_image
+    assert_failure 1
+    assert_output --partial "[system-real] ERROR: could not build the herdr layer of the box image ubuntu:26.04"
+}
+
+@test "main bakes herdr after the apt-source rebuild and before the gate runs" {
+    run bash -c "source '${ENTRY}'; declare -f main"
+    assert_success
+    local _prep _bake _gate
+    _prep="$(printf '%s\n' "${output}" | grep -n '_prepare_box_image' | cut -d: -f1)"
+    _bake="$(printf '%s\n' "${output}" | grep -n '_bake_herdr_image' | cut -d: -f1)"
+    _gate="$(printf '%s\n' "${output}" | grep -n -- '--ci-system-real' | cut -d: -f1)"
+    assert [ -n "${_bake}" ]
+    assert [ "${_prep}" -lt "${_bake}" ]
+    assert [ "${_bake}" -lt "${_gate}" ]
 }
 
 # --- _cleanup ------------------------------------------------------------------

@@ -95,9 +95,12 @@ ARG DISTROBOX_VERSION
 #           (test/unit/fixture/workflow_run.mjs) to prove its arg checks,
 #           shell quoting and fail-closed control flow
 # util-linux - script provides the PTY for managed terminal failure specs
+# curl    - box/herdr-install.sh downloads with it; test/unit/
+#           herdr_supply_spec.bats runs the installer against a file:// release
 # hadolint ignore=DL3018
 RUN apk add --no-cache \
         bash \
+        curl \
         git \
         grep coreutils \
         ncurses \
