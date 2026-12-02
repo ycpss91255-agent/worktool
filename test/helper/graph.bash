@@ -61,6 +61,9 @@ graph_modules() {
         exec {_fd}<"${_tree}/${_f}" || return 1
         while IFS= read -r _line <&"${_fd}"; do
             [[ "${_line}" =~ ^[[:space:]]*(source|\.)[[:space:]]+([^[:space:]]+) ]] || continue
+            # The repo name file is plain KEY=value data with no sources and
+            # no functions: not a module of the graph (issue #1147).
+            [[ "${BASH_REMATCH[2]}" != '"${WORKTOOL_REPO_FILE:-${REPO_ROOT}/.agents/repo.env}"' ]] || continue
             if ! _t="$(_graph_target "${BASH_REMATCH[2]}" "$2")"; then
                 printf 'unresolved source line in %s: %s\n' "${_f}" "${_line}" >&2
                 exec {_fd}<&-
