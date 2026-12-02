@@ -18,6 +18,9 @@ exit 0
 STUB
     chmod +x "${BIN}/docker"
     export DOCKER_LOG="${LOG}"
+    # a rootful engine stats the socket, so default to an existing file
+    : >"${BATS_TEST_TMPDIR}/default.sock"
+    export DOCKER_HOST="unix://${BATS_TEST_TMPDIR}/default.sock"
 }
 
 _run_agent() {
@@ -88,7 +91,8 @@ _run_agent() {
 }
 
 @test "the host docker socket from DOCKER_HOST is mounted and exported (docker-outside-of-docker)" {
-    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST=unix:///run/user/4242/docker.sock
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST=unix:///run/user/4242/docker.sock \
+        DOCKER_INFO_OUT='[name=rootless]'
     assert_success
     run grep -Fx '/run/user/4242/docker.sock:/run/user/4242/docker.sock' "${LOG}"
     assert_success
@@ -97,7 +101,7 @@ _run_agent() {
 }
 
 @test "without DOCKER_HOST the default /var/run/docker.sock is mounted" {
-    _run_agent -u DOCKER_HOST CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    _run_agent -u DOCKER_HOST CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_INFO_OUT='[name=rootless]'
     assert_success
     run grep -Fx '/var/run/docker.sock:/var/run/docker.sock' "${LOG}"
     assert_success
@@ -218,4 +222,39 @@ _run_fake() {
     assert_output --partial 'codex.sh:'
     run grep -Fx 'CALL run' "${LOG}"
     assert_failure
+}
+
+@test "a rootful engine adds the docker socket group so the container can use the socket" {
+    local _sock="${BATS_TEST_TMPDIR}/docker.sock"
+    : >"${_sock}"
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${_sock}"
+    assert_success
+    run grep -A1 -Fx -- '--group-add' "${LOG}"
+    assert_success
+    assert_output --partial "$(stat -c %g "${_sock}")"
+}
+
+@test "a rootless engine does not add a socket group" {
+    local _sock="${BATS_TEST_TMPDIR}/docker.sock"
+    : >"${_sock}"
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${_sock}" \
+        DOCKER_INFO_OUT='[name=seccomp,profile=builtin name=rootless]'
+    assert_success
+    run grep -Fx -- '--group-add' "${LOG}"
+    assert_failure
+}
+
+@test "a rootful engine with an unreadable socket path stops with a clear error" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_HOST="unix://${BATS_TEST_TMPDIR}/missing.sock"
+    assert_failure 1
+    assert_output --partial 'docker socket'
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure
+}
+
+@test "doc/contract.md documents the socket group and host-equivalent docker access" {
+    run grep -F -- '--group-add' "${REPO_ROOT}/doc/contract.md"
+    assert_success
+    run grep -F '等同 host 的 docker 權限' "${REPO_ROOT}/doc/contract.md"
+    assert_success
 }
