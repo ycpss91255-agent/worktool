@@ -5,8 +5,11 @@
 # just, the docker CLI and a pinned Codex.
 set -euo pipefail
 
+# global: the EXIT trap runs after main returns
+_scratch=""
+
 main() {
-    local _help=0 _root _scratch _rc=0 _image _codex_home _sock _docker_host _common _user _gid _workdir
+    local _help=0 _root _rc=0 _image _codex_home _sock _docker_host _common _user _gid _workdir
     local -a _args=() _mounts=() _tty=() _group=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -38,7 +41,7 @@ main() {
         || { printf 'codex.sh: docker build of the agent image failed\n' >&2; return 1; }
     mkdir -p "${_root}/.agents/state"
     _scratch="$(mktemp -d "${_root}/.agents/state/codex-no-gh.XXXXXX")"
-    trap "rm -rf -- ${_scratch@Q}" EXIT
+    trap 'rm -rf -- "${_scratch:-}"' EXIT
     _mounts=(-v "${_root}:${_root}" -v "${_codex_home}:${_codex_home}" -v "${_sock}:${_sock}")
     # A linked worktree keeps its git data in the main clone: mount it at the
     # same path too so git inside the container resolves the same repository.
