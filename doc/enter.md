@@ -35,7 +35,7 @@ init 安裝 manifest 的 fish 套件後，在盒內解析執行檔並設定使�
 因此 host 的 `SHELL=/bin/bash` 不會改變盒內預設：Ghostty 受管命令與
 `just box enter` 都由 distrobox 進入盒內 fish；不要求 host 安裝 fish。
 這項設定在建盒時生效，既有 bash 盒須由使用者移除後重新 assemble。
-enter 的明確命令、首次初始化進度與逾時，以及 tmux 環境隔離維持原流程。
+enter 的明確命令、首次初始化進度與逾時，以及盒內環境隔離各由既有進盒流程處理。
 
 M3 實機驗收(PR #157)出現**假成功**:受管命令原本是
 `'<distrobox>' enter dev -- tmux new -A -s main`,而 `distrobox-create` 固定把
@@ -48,59 +48,22 @@ grilling)的目標行為:
 1. **開終端**:`ghostty -> enter.sh wrapper -> '<distrobox>' enter dev -> 盒內 fish`(盒內使用者的登入
    shell)。不自動啟動、不自動附著 tmux;**沒有**任何 tmux 相關的決策或選項
    (`--tmux inside|host` 移除,setup 不再寫 `tmux` 這個 key,舊 key 保留為非受管資料)。
-2. **盒內自己開 tmux**:得到**盒子自己的 tmux server**,永遠不連到 host 的 server
-   或 session。機制在 distrobox 建立容器時就定好:`box/dev.ini` 以 `additional_flags` 設容器環境
-   變數 `TMUX_TMPDIR`,以 `--env TMUX_TMPDIR` 繼承 assemble 傳入的值。
-   assemble 用實際盒子 HOME 決定 `<盒子 HOME>/.cache/tmux`(#361),
-   自訂 `--home` 或已記錄的 HOME 都適用;清單不另寫盒名或 HOME(ADR 0005)。
-   盒內**任何方式**啟動的 tmux(互動 shell、`distrobox enter dev -- tmux`)
-   都繼承它;`init_hooks` 在每次盒子啟動時以盒內使用者身分建立該目錄(mode
-   0700),並在之後明確 `chown` 成盒內使用者、`chmod 0700`(`mkdir -p -m` 不會改正
-   已存在目錄的權限與擁有者)——目錄不存在時 tmux 會**無聲**退回 `/tmp`,所以不能
-   省。不採用「規定使用
-   `tmux -L`」這種靠記憶的做法。依據:不變量「host 與盒子互不干擾」(#200);共用
-   `/tmp` 的問題見 distrobox upstream issue #824。
-   從 **host 的 tmux pane 裡**進盒也一樣。這個洩漏在**環境**,不在執行檔:
-   `distrobox enter` 會把呼叫端的環境變數整批帶進盒內(鎖定版 1.8.2.5 的
-   `distrobox-enter` 把 `printenv` 逐一轉成 `docker exec --env=`,只跳過 HOME、
-   PATH、PWD 等固定幾個),`TMUX`(指向 host server 的 socket)與 `TMUX_PANE`
-   也在其中,而 tmux 先看 `TMUX` 才看 `TMUX_TMPDIR`。任何包在 tmux 執行檔外面的
-   wrapper 都能被「直接執行真執行檔」繞過(codex 第 1–4 輪,PR #232:
-   `distrobox enter dev -- <真 tmux>` 時盒內沒有任何 shell 介入),所以 worktool
-   不包 tmux(盒內的 `/usr/bin/tmux` 就是套件原本的執行檔),而是在環境建立的
-   地方把它拿掉,兩道:
-   - **第一道,`distrobox-enter` 本身**:`just box setup` 每次執行(不論
-     auto-enter / terminal 怎麼選)都在 distrobox 自己的使用者設定
-     `$XDG_CONFIG_HOME/distrobox/distrobox.conf` 維護一個受管區塊。
-     `distrobox-enter` 在讀參數、組 `exec` 請求**之前**就以 shell source 這個檔,
-     區塊裡的一行在這次要進的是 **worktool 管理的那個盒**(`just box setup` 的
-     `box` 決策,預設 `dev`)時 `unset TMUX TMUX_PANE`,被 unset 的變數就不會被
-     轉成 `--env`;**其他任何盒子**都維持上游行為。「要進哪個盒」照
-     `distrobox-enter` 自己的選項文法判定(鎖定版 1.8.2.5),不是「某個參數剛好
-     等於盒名」(codex 第 4 輪):`-n` / `--name` 與 `-a` / `--additional-flags`
-     帶值,只有 `-n` / `--name` 的值是盒名;其餘選項都不帶值;每個位置參數都會
-     設定盒名,所以**最後一個**為準;`--`、`-e`、`--exec` 之後是命令;命令列完全
-     沒給盒名時才看 `DBX_CONTAINER_NAME`。該行不動 `distrobox-enter` 的
-     `"$@"`,用完的變數也 unset。每次寫入 / 未變都照其他受管檔案的格式記錄
-     (`[INFO] wrote: ...` / `[INFO] unchanged: ...`,`--dry-run` 印
-     `would write`),這個檔案不會被移除。上游沒有可設定
-     的跳過清單、也沒有 `--unset`;`--additional-flags "--env TMUX="` 仍會帶進
-     空的 `TMUX`;只在受管命令前面加 `env -u TMUX` 則只顧得到那一條命令——所以
-     選 distrobox.conf。
-   - **第二道,盒內的登入 shell**:`init_hooks` 把
-     [`box/tmux-env.sh`](../box/tmux-env.sh)(`/etc/profile.d`,sh / bash)與
-     [`box/tmux-env.fish`](../box/tmux-env.fish)(`/etc/fish/conf.d`,fish)裝進盒內:
-     `TMUX` 指向盒子自己 `TMUX_TMPDIR` 底下的 socket(盒子自己 server 的 pane)才
-     保留,否則連同 `TMUX_PANE` 丟掉;`TMUX_TMPDIR` 空也丟。給沒讀到第一道的情況
-     (另一個 `XDG_CONFIG_HOME`、使用者刪了該區塊)。
+2. **盒內自己開 herdr**時，以盒子 HOME 下的 `.config/herdr/herdr.sock` 連線。
+   assemble 在建盒時將這個路徑傳入 `HERDR_SOCKET_PATH`（#1129、ADR-0026）。
+   由於 `distrobox enter` 會轉送呼叫端的 pane 環境，worktool 在兩處清除它。
+   - **第一道，host 側的 `distrobox-enter`**由 `just box setup` 維護
+     `$XDG_CONFIG_HOME/distrobox/distrobox.conf` 的受管區塊（#1131）。
+     `distrobox-enter` 在產生 `exec` 請求前讀取區塊，只有目標為受管盒時才清除
+     herdr 0.9.5 的環境變數。盒名依上游 1.8.2.5 的參數規則判定，最後一個盒名為準，
+     沒有指定盒名時才使用 `DBX_CONTAINER_NAME`。區塊保留呼叫端的參數與 shell 選項。
+   - **第二道，盒內的登入 shell**由 `init_hooks` 安裝
+     [`box/herdr-env.sh`](../box/herdr-env.sh)（sh / bash）與
+     [`box/herdr-env.fish`](../box/herdr-env.fish)（fish）。
+     `HERDR_SOCKET_PATH` 恰好等於盒子 HOME 下的 `.config/herdr/herdr.sock` 時保留
+     herdr pane 環境，其餘情況清除匯出的 `HERDR_*`，包括指向 host 設定檔旁 socket 的路徑。
 
-   涵蓋的進盒路徑(system-real 以矩陣驗證,見下方「測試」):受管的 ghostty
-   命令、`distrobox enter dev`、`distrobox enter dev -- <命令>`、
-   `distrobox enter dev -- <真 tmux>`、盒內的登入 shell(`sh -l`、`fish -l`)——前四種
-   都經過 `distrobox-enter`(第一道),登入 shell 另有第二道。不涵蓋:不經
-   distrobox、自己下 `docker exec -e TMUX=... dev tmux`(`docker exec` 本身不帶
-   呼叫端環境,這是刻意把 host 的 socket 傳進去);以及沒跑過 `just box setup`
-   (或讀不到該 distrobox.conf)時、`-- <命令>` 不經登入 shell 的路徑。
+   受管 Ghostty 命令、`distrobox enter dev` 與 `distrobox enter dev -- <命令>`
+   都經過第一道。盒內登入 shell 另有第二道，涵蓋 host 受管區塊缺少或未讀取的情況。
 3. **tmux 設定**:worktool **不讀也不寫** host 的 `~/.tmux.conf`;tmux 設定屬於工具
    設定,放在盒子自己的 HOME(#196,M5)。
 
@@ -577,14 +540,9 @@ host tmux server 的部分在 system-real):
   取代 / 未變 / 移除)× 受管檔案(ghostty 設定 / distrobox.conf)每格 exit 1、檔案
   逐位元組不變、其他檔案(含設定檔)都沒寫,加上錯誤訊息的行號、`--dry-run`、
   `status` 的 MALFORMED;
-  `test/unit/box_tmux_env_spec.bats` —— 盒內沒有 tmux wrapper(沒有 guard、沒有
-  dpkg-divert)、`TMUX_TMPDIR` hook 明確設擁有者與 mode、distrobox.conf 那一行照
-  distrobox-enter 的選項文法判定目標盒(帶值選項 `-n` / `--name` / `-a` /
-  `--additional-flags` × 值等於盒名 × 是否進該盒、最後一個位置參數為準、
-  分隔符、`DBX_CONTAINER_NAME` 只在沒給盒名時生效)只在進該盒時丟掉 `TMUX` 與
-  `TMUX_PANE`、不改呼叫端的參數與選項、`set -u` 下安全;`box/tmux-env.sh` 對 `TMUX` × `TMUX_TMPDIR`
-  等價類表的保留 / 丟棄規則(含 `TMUX_PANE`),以及兩個 snippet 與清單 blob
-  逐位元組相同;
+  `test/unit/box_herdr_env_spec.bats` —— 驗證 distrobox.conf 受管區塊的目標盒判定、
+  sh 對 herdr socket 和 pane 環境的保留及清除規則，以及兩個 snippet 與清單內的 blob
+  逐位元組相同。fish 的啟動行為由 `test/system/real_engine_spec.bats` 驗證。
   `test/unit/status_spec.bats` —— 無設定檔的預設報告、
   有設定檔的逐行輸出與順序、缺 key 回預設、`XDG_CONFIG_HOME`、只印 stdout、
   `--help` / 未知選項,以及 `distrobox:` 那行的四種狀態(runnable / NOT
