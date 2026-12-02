@@ -59,8 +59,19 @@ _run_agent() {
     run grep -Fx 'CALL run' "${LOG}"
     assert_success
     # codex and its arguments come last, after the image name
-    run tail -n 3 "${LOG}"
-    assert_output $'codex\nexec\nhello'
+    run tail -n 8 "${LOG}"
+    assert_output $'codex\n--no-daemon\n-s\ndanger-full-access\n-a\non-request\nexec\nhello'
+}
+
+@test "codex runs with --no-daemon, the container as sandbox and on-request approval (#1176)" {
+    _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
+    assert_success
+    # the launcher's defaults come before the caller arguments
+    run grep -Fx -e '--no-daemon' -e 'danger-full-access' -e 'on-request' "${LOG}"
+    assert_success
+    assert_line --index 0 -- '--no-daemon'
+    run grep -Fx -e 'workspace-write' -e 'read-only' -e 'untrusted' -e 'never' "${LOG}"
+    assert_failure
 }
 
 @test "the container mounts the repo root at the same path and runs as the caller uid:gid" {
@@ -186,6 +197,14 @@ STUB
     run "${REPO_ROOT}/script/agent/codex.sh" --help
     assert_success
     assert_output --partial 'docker'
+}
+
+@test "codex.sh --help documents the defaults and the docker socket risk (#1176)" {
+    run "${REPO_ROOT}/script/agent/codex.sh" --help
+    assert_success
+    assert_output --partial '--no-daemon'
+    assert_output --partial 'danger-full-access'
+    assert_output --partial 'on-request'
 }
 
 @test "Dockerfile.agent carries the hook tools, docker CLI and a pinned codex" {

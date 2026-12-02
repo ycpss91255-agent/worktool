@@ -29,6 +29,10 @@ main() {
         printf 'token --user) is injected, or exit 1 when it is missing.\n'
         printf 'The worktree is mounted at the same path, the caller uid:gid is used, the host docker socket and\n'
         printf 'CODEX_HOME are mounted. The host needs docker, git, just and gh.\n'
+        printf 'codex always starts with --no-daemon (no pid-managed app-server in the\n'
+        printf 'container), -s danger-full-access (bwrap cannot run in the container, so\n'
+        printf 'the container is the sandbox) and -a on-request (the supervisor still\n'
+        printf 'approves commands). The mounted docker socket equals host docker rights.\n'
         return 0
     fi
     command -v docker >/dev/null 2>&1 \
@@ -112,7 +116,7 @@ main() {
         -e "GH_CONFIG_DIR=${_scratch}/gh" -e "XDG_CONFIG_HOME=${_scratch}/config" \
         -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=credential.https://github.com.helper \
         -e 'GIT_CONFIG_VALUE_0=!gh auth git-credential' \
-        "${_image}" codex "${_args[@]}" || _rc=$?
+        "${_image}" codex --no-daemon -s danger-full-access -a on-request "${_args[@]}" || _rc=$?
     rm -rf -- "${_scratch}"
     trap - EXIT
     return "${_rc}"
