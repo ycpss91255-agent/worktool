@@ -129,7 +129,7 @@ _item_title() {
         3.4) printf '%s\n' 'bad input is refused and nothing is created' ;;
         3.5) printf '%s\n' 'no distrobox on PATH is refused; --distrobox names one' ;;
         3.6) printf '%s\n' 'the four remaining states of the status distrobox line' ;;
-        3.7) printf '%s\n' 'distrobox.conf isolates host TMUX and keeps user content' ;;
+        3.7) printf '%s\n' 'distrobox.conf isolates host herdr variables and keeps user content' ;;
         3.8) printf '%s\n' '--terminal none removes the profile and preserves isolation' ;;
         3.9) printf '%s\n' 'existing config.ghostty receives the legacy block without content loss' ;;
         3.13) printf '%s\n' 'identical decisions report unchanged blocks without replacement' ;;
@@ -157,7 +157,7 @@ DISTROBOX_LINES_SEEN=() # 3.6: the `distrobox:` line each case actually got
 MANAGED_CMD="command = '<repo>/script/box/enter.sh' --distrobox '<D>' --box 'dev'"
 
 # Pin the isolation body independently of the product.
-ISOLATION_BODY="_worktool_n=; _worktool_v=; for _worktool_a in \"\$@\"; do if [ -n \"\${_worktool_v}\" ]; then [ \"\${_worktool_v}\" = n ] && [ -n \"\${_worktool_a}\" ] && _worktool_n=\"\${_worktool_a}\"; _worktool_v=; continue; fi; case \"\${_worktool_a}\" in --|-e|--exec) break ;; -n|--name) _worktool_v=n ;; -a|--additional-flags) _worktool_v=a ;; -*) ;; *) _worktool_n=\"\${_worktool_a}\" ;; esac; done; [ \"\${_worktool_n:-\${DBX_CONTAINER_NAME:-}}\" != 'dev' ] || unset TMUX TMUX_PANE; unset _worktool_a _worktool_n _worktool_v"
+ISOLATION_BODY="_worktool_n=; _worktool_v=; for _worktool_a in \"\$@\"; do if [ -n \"\${_worktool_v}\" ]; then [ \"\${_worktool_v}\" = n ] && [ -n \"\${_worktool_a}\" ] && _worktool_n=\"\${_worktool_a}\"; _worktool_v=; continue; fi; case \"\${_worktool_a}\" in --|-e|--exec) break ;; -n|--name) _worktool_v=n ;; -a|--additional-flags) _worktool_v=a ;; -*) ;; *) _worktool_n=\"\${_worktool_a}\" ;; esac; done; [ \"\${_worktool_n:-\${DBX_CONTAINER_NAME:-}}\" != 'dev' ] || unset HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH; unset _worktool_a _worktool_n _worktool_v"
 
 # The line `_apply_no_terminal` logs instead of writing a profile (item
 # 3.8). The BARE `distrobox` in it is deliberate and is pinned here as
@@ -279,7 +279,7 @@ Items:
   3.4  bad input is refused and nothing is created
   3.5  no distrobox on PATH is refused; --distrobox names one
   3.6  the four remaining states of the status distrobox line
-  3.7  distrobox.conf isolates host TMUX and keeps user content
+  3.7  distrobox.conf isolates host herdr variables and keeps user content
   3.8  --terminal none removes the profile and preserves isolation
   3.9  existing config.ghostty receives the legacy block without content loss
   3.10 atomic profile failure preserves bytes, cleans up and recovers
@@ -1399,12 +1399,12 @@ _item_3_7() {
     [[ "${_blocks}" -eq 1 ]] || _bad=1
     _check_user_content 3.7 after-write distrobox.conf "${_conf}" '# acceptance user config' 'container_manager=docker' || _bad=1
     # The config is sourced by a child shell, not by this checker's source graph.
-    local _isolation=". \"\$1\"; printf 'TMUX=%s TMUX_PANE=%s\n' \"\${TMUX-unset}\" \"\${TMUX_PANE-unset}\""
-    _run_norm env TMUX=host TMUX_PANE=pane sh -c "${_isolation}" sh "${_conf}" dev || return 1
-    _expect_lines 3.7 'TMUX=unset TMUX_PANE=unset' || _bad=1
+    local _isolation=". \"\$1\"; printf 'HERDR_SOCKET_PATH=%s HERDR_PANE_ID=%s\n' \"\${HERDR_SOCKET_PATH-unset}\" \"\${HERDR_PANE_ID-unset}\""
+    _run_norm env HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane sh -c "${_isolation}" sh "${_conf}" dev || return 1
+    _expect_lines 3.7 'HERDR_SOCKET_PATH=unset HERDR_PANE_ID=unset' || _bad=1
     [[ "${LAST_RC}" -eq 0 ]] || _bad=1
-    _run_norm env TMUX=host TMUX_PANE=pane sh -c "${_isolation}" sh "${_conf}" other || return 1
-    _expect_lines 3.7 'TMUX=host TMUX_PANE=pane' || _bad=1
+    _run_norm env HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane sh -c "${_isolation}" sh "${_conf}" other || return 1
+    _expect_lines 3.7 'HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane' || _bad=1
     [[ "${LAST_RC}" -eq 0 ]] || _bad=1
     _expect_user_content 3.7 after-write || _bad=1
     return "${_bad}"

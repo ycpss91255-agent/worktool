@@ -18,12 +18,13 @@
 # (TMUX_TMPDIR, box/dev.ini). worktool never reads or writes the host's
 # tmux config.
 #
-# The box's tmux environment (issue #179, codex round 4 on PR #232):
+# The box's host herdr environment (issue #179, codex round 4 on PR #232,
+# updated in #1131):
 #   enter_distrobox_conf_body <box> -> the ONE line setup.sh keeps in the
 #                             managed block of distrobox's own user config,
-#                             so no `distrobox enter <box>` ever hands the
-#                             box the caller's TMUX / TMUX_PANE (see the
-#                             function comment).
+#                             so no `distrobox enter <box>` hands the box
+#                             the caller's herdr socket path or pane context
+#                             (see the function comment).
 #
 # Decisions (the keys of the state file) and their defaults:
 #   auto-enter  yes|no        default yes
@@ -315,30 +316,28 @@ enter_body_wrapper() {
     printf '%s\n' "${_prog}"
 }
 
-# --- The box's tmux environment (issue #179) ---------------------------------
+# --- The box's host herdr environment (#179, #1131) -------------------------
 
 # The managed body of distrobox.conf for box $1: ONE line of POSIX sh that
-# drops TMUX and TMUX_PANE when the distrobox run it is sourced into
+# drops the host herdr variables when the distrobox run it is sourced into
 # targets box $1.
 #
-# WHY THE ENVIRONMENT, NOT THE BINARY (codex rounds 1-4 on PR #232): the
-# leak is not a tmux binary. `distrobox enter` copies the caller's whole
-# environment into the box (distrobox-enter's generate_enter_command turns
-# `printenv` into one `--env` per variable; only a fixed list - HOME, PATH,
-# PWD, ... - is skipped, and TMUX is not on it). Entered from a HOST tmux
-# pane, the box therefore inherits TMUX, which names the host server's
-# socket on the /tmp distrobox shares with the host, and tmux prefers the
-# socket in $TMUX over TMUX_TMPDIR. Any wrapper around the tmux binary is
-# bypassed by running the real binary (`distrobox enter dev -- <real
-# tmux>`, where no box shell ever runs). The only place every entry passes
-# through is distrobox-enter itself, before it builds the `exec` request.
+# WHY THE ENVIRONMENT, NOT THE BINARY (codex rounds 1-4 on PR #232):
+# `distrobox enter` copies the caller's whole environment into the box
+# (distrobox-enter's generate_enter_command turns `printenv` into one
+# `--env` per variable, skipping a fixed list such as HOME, PATH and PWD).
+# From a host herdr pane the request would carry HERDR_SOCKET_PATH, naming
+# the host server's socket, along with the rest of the host pane context.
+# A wrapper around herdr is bypassed by running the real binary
+# (`distrobox enter dev -- /usr/bin/herdr --help`, where no box shell runs).
+# Every entry passes through distrobox-enter before it builds the exec request.
 #
 # WHY distrobox.conf: distrobox-enter SOURCES its config files as shell,
-# before it reads its own arguments and before that `printenv`; there is
-# no skip-list option and no `--unset` flag (an `--additional-flags "--env
-# TMUX="` would still pass an empty TMUX, and a managed terminal command
-# prefixed with `env -u TMUX` covers that one command only). An `unset`
-# there is simply never copied.
+# before reading its arguments and before that `printenv`. There is no
+# skip-list option or `--unset` flag. Setting HERDR_SOCKET_PATH to an empty
+# string would still pass the variable, and prefixing the managed terminal
+# command with `env -u HERDR_SOCKET_PATH` covers that command alone.
+# Unsetting the variable here keeps it out of the environment distrobox copies.
 #
 # ONLY THE BOX WORKTOOL MANAGES: the line applies to box $1 - the box
 # `just box setup` is configured for (`box`, default dev) - and to no other
@@ -360,10 +359,9 @@ enter_body_wrapper() {
 enter_distrobox_conf_body() {
     local _box _line
     _box="$(enter_sh_squote "$1")"
-    _line="$(cat <<'EOF'
-_worktool_n=; _worktool_v=; for _worktool_a in "$@"; do if [ -n "${_worktool_v}" ]; then [ "${_worktool_v}" = n ] && [ -n "${_worktool_a}" ] && _worktool_n="${_worktool_a}"; _worktool_v=; continue; fi; case "${_worktool_a}" in --|-e|--exec) break ;; -n|--name) _worktool_v=n ;; -a|--additional-flags) _worktool_v=a ;; -*) ;; *) _worktool_n="${_worktool_a}" ;; esac; done; [ "${_worktool_n:-${DBX_CONTAINER_NAME:-}}" != @BOX@ ] || unset TMUX TMUX_PANE; unset _worktool_a _worktool_n _worktool_v
+    IFS= read -r _line <<'EOF'
+_worktool_n=; _worktool_v=; for _worktool_a in "$@"; do if [ -n "${_worktool_v}" ]; then [ "${_worktool_v}" = n ] && [ -n "${_worktool_a}" ] && _worktool_n="${_worktool_a}"; _worktool_v=; continue; fi; case "${_worktool_a}" in --|-e|--exec) break ;; -n|--name) _worktool_v=n ;; -a|--additional-flags) _worktool_v=a ;; -*) ;; *) _worktool_n="${_worktool_a}" ;; esac; done; [ "${_worktool_n:-${DBX_CONTAINER_NAME:-}}" != @BOX@ ] || unset HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH; unset _worktool_a _worktool_n _worktool_v
 EOF
-)"
     printf '%s\n' "${_line//@BOX@/${_box}}"
 }
 

@@ -2,22 +2,15 @@
 # test/unit/box_tmux_env_spec.bats - the box's tmux ENVIRONMENT (issue #179)
 #
 # WHAT THIS PROVES
-#   The box has its own tmux server because box/dev.ini sets TMUX_TMPDIR.
-#   But tmux prefers the socket named in $TMUX over TMUX_TMPDIR, and
-#   `distrobox enter` copies the caller's whole environment into the box:
-#   entered from a HOST tmux pane, the box inherits TMUX (and TMUX_PANE),
-#   which names the host server's socket on the /tmp distrobox shares with
-#   the host. That is an ENVIRONMENT leak, not a binary one: codex rounds
-#   1-4 on PR #232 showed that every wrapper around the tmux binary is
-#   bypassed by running the real binary (`distrobox enter dev -- <real
-#   tmux>`). So the fix is where the environment is built:
+#   Distrobox copies the caller's environment before launching a command
+#   in the box. A host herdr pane exports HERDR_SOCKET_PATH and other
+#   HERDR_* variables that would otherwise reach the box.
 #
-#   (1) distrobox-enter itself. It sources distrobox's user config
-#       ($XDG_CONFIG_HOME/distrobox/distrobox.conf) as shell BEFORE it
-#       copies the environment; `just box setup` keeps a managed block
-#       there (lib/enter.sh enter_distrobox_conf_body) that unsets TMUX and
-#       TMUX_PANE when the run targets the box. Every `distrobox enter
-#       <box>` passes through it - whatever runs after `--`.
+#   (1) distrobox-enter itself sources distrobox's user config
+#       ($XDG_CONFIG_HOME/distrobox/distrobox.conf) before it copies the
+#       environment. `just box setup` keeps a managed block there that
+#       clears the host herdr variables for the selected box.
+#
 #   (2) the box's login shells, as a second line for a run that did not
 #       read that config: box/tmux-env.sh (/etc/profile.d, sh / bash) and
 #       box/tmux-env.fish (/etc/fish/conf.d) drop a TMUX that does not name
@@ -27,17 +20,12 @@
 #   packaged binary, not moved aside, not replaced.
 #
 # HOW
-#   The two rules are equivalence-class tables. (1) sources the managed
-#   line in a POSIX sh with distrobox-enter's argument shapes as "$@" (the
-#   file is sourced with the script's own arguments), with TMUX /
-#   TMUX_PANE set, and reads what is left. (2) sources box/tmux-env.sh
-#   with every class of TMUX x TMUX_TMPDIR. The real distrobox-enter path
-#   is proven by test/system/real_enter_env_spec.bats (the pinned
-#   distrobox, dry-run) and test/system/real_engine_spec.bats (a real box).
+#   (1) sources the managed line in POSIX sh with distrobox-enter's
+#   argument shapes and host HERDR_SOCKET_PATH / HERDR_PANE_ID set.
+#   (2) sources box/tmux-env.sh with every class of TMUX x TMUX_TMPDIR.
+#   The real distrobox-enter path is proven by
+#   test/system/real_enter_env_spec.bats (the pinned distrobox, dry-run).
 #
-# Written test-first: RED against the guard design (tmux-guard.sh, the
-# dpkg-divert hooks, no distrobox.conf body in lib/enter.sh).
-
 load "${BATS_TEST_DIRNAME}/../helper/common"
 
 setup() {
@@ -71,12 +59,12 @@ setup() {
     assert_failure
 }
 
-# --- (1) the distrobox.conf line: drops TMUX / TMUX_PANE for the box only ----
+# --- (1) the distrobox.conf line: drops HERDR_SOCKET_PATH / HERDR_PANE_ID for the box only ----
 
 # Sources the managed line for box $1 in a POSIX sh under `set -u` (the
 # line must be nounset-safe), with the rest of the arguments as "$@" - the
-# arguments distrobox-enter was given - and TMUX (TMUX_IN, default the host
-# pane's) / TMUX_PANE set. Prints what is left, and whether the positional
+# arguments distrobox-enter was given - and HERDR_SOCKET_PATH (SOCKET_IN, default the host
+# pane's) / HERDR_PANE_ID set. Prints what is left, and whether the positional
 # parameters, the shell options and the loop variable are untouched.
 _source_conf() {
     local _box="$1"
@@ -87,26 +75,26 @@ _source_conf() {
     cat >"${_probe}" <<'EOF'
 conf="$1"
 shift
-[ -n "${TMUX}" ] || unset TMUX
+[ -n "${HERDR_SOCKET_PATH}" ] || unset HERDR_SOCKET_PATH
 set -u
 before_opts="$(set +o)"
 before_args="$*"
 . "${conf}"
-printf 'TMUX=%s\n' "${TMUX-<unset>}"
-printf 'TMUX_PANE=%s\n' "${TMUX_PANE-<unset>}"
+printf 'HERDR_SOCKET_PATH=%s\n' "${HERDR_SOCKET_PATH-<unset>}"
+printf 'HERDR_PANE_ID=%s\n' "${HERDR_PANE_ID-<unset>}"
 [ "$*" = "${before_args}" ] && echo "args=unchanged"
 [ "$(set +o)" = "${before_opts}" ] && echo "options=unchanged"
 [ -z "${_worktool_a+x}${_worktool_n+x}${_worktool_v+x}" ] && echo "vars=unset"
 EOF
-    TMUX="${TMUX_IN-${HOST_TMUX}}" TMUX_PANE="%3" sh "${_probe}" "${_conf}" "$@"
+    HERDR_SOCKET_PATH="${SOCKET_IN-/host/herdr.sock}" HERDR_PANE_ID="%3" sh "${_probe}" "${_conf}" "$@"
 }
 
-@test "the managed line is ONE line, names the box single-quoted, and unsets TMUX and TMUX_PANE" {
+@test "the managed line is ONE line, names the box single-quoted, and unsets HERDR_SOCKET_PATH and HERDR_PANE_ID" {
     run enter_distrobox_conf_body dev
     assert_success
     assert_equal "${#lines[@]}" 1
     assert_output --partial "'dev'"
-    assert_output --partial "unset TMUX TMUX_PANE"
+    assert_output --partial "unset HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH"
 }
 
 # The target box is decided by distrobox-enter's OWN option grammar (pinned
@@ -118,7 +106,7 @@ EOF
 #   - every positional argument sets the name, so the LAST one wins;
 #   - `--`, `-e`, `--exec` end the options: what follows is the command;
 #   - with no name at all, DBX_CONTAINER_NAME (then upstream's default).
-# `drop` = the run targets the box, so TMUX and TMUX_PANE must not reach
+# `drop` = the run targets the box, so HERDR_SOCKET_PATH and HERDR_PANE_ID must not reach
 # it; `keep` = another box, upstream behaviour.
 @test "the line targets the box by distrobox-enter's option grammar (value-taking option x value = box x targeted)" {
     local _row _want _got
@@ -126,13 +114,13 @@ EOF
     local -a _table=(
         # -n / --name: the value IS the box
         "drop|-n dev"
-        "drop|--name dev -- tmux ls"
+        "drop|--name dev -- sh -l"
         "keep|-n other"
         "keep|--name other -- dev"
         # -a / --additional-flags: a value equal to the box name is NOT the box
         "keep|-a dev"
         "keep|-a dev other"
-        "keep|--additional-flags dev other -- tmux"
+        "keep|--additional-flags dev other -- herdr"
         "drop|-a dev dev"
         "drop|--additional-flags other dev"
         "drop|-a --tty -n dev"
@@ -149,7 +137,7 @@ EOF
         "drop|-r -v -d --clean-path -Y -H dev"
         # the separator ends the options
         "drop|dev --"
-        "drop|dev -- /usr/bin/tmux new -A -s main"
+        "drop|dev -- /usr/bin/env printenv"
         "drop|dev -e other"
         "keep|other -- dev"
         "keep|-e dev"
@@ -165,11 +153,11 @@ EOF
         read -r -a _args <<<"${_row#*|}"
         _got="$(_source_conf dev "${_args[@]}")"
         if [[ "${_want}" == "drop" ]]; then
-            [[ "${_got}" == *"TMUX=<unset>"*"TMUX_PANE=<unset>"* ]] \
-                || fail "args '${_args[*]}': expected TMUX / TMUX_PANE dropped, got: ${_got}"
+            [[ "${_got}" == *"HERDR_SOCKET_PATH=<unset>"*"HERDR_PANE_ID=<unset>"* ]] \
+                || fail "args '${_args[*]}': expected HERDR_SOCKET_PATH / HERDR_PANE_ID dropped, got: ${_got}"
         else
-            [[ "${_got}" == *"TMUX=${HOST_TMUX}"*"TMUX_PANE=%3"* ]] \
-                || fail "args '${_args[*]}': expected TMUX / TMUX_PANE kept, got: ${_got}"
+            [[ "${_got}" == *"HERDR_SOCKET_PATH=/host/herdr.sock"*"HERDR_PANE_ID=%3"* ]] \
+                || fail "args '${_args[*]}': expected HERDR_SOCKET_PATH / HERDR_PANE_ID kept, got: ${_got}"
         fi
         [[ "${_got}" == *"args=unchanged"*"options=unchanged"*"vars=unset"* ]] \
             || fail "args '${_args[*]}': the line changed the sourcing shell: ${_got}"
@@ -179,30 +167,30 @@ EOF
 @test "DBX_CONTAINER_NAME names the box only when the command line names none" {
     DBX_CONTAINER_NAME=dev run _source_conf dev
     assert_success
-    assert_line "TMUX=<unset>"
-    assert_line "TMUX_PANE=<unset>"
-    DBX_CONTAINER_NAME=dev run _source_conf dev -nw -- tmux
-    assert_line "TMUX=<unset>"
+    assert_line "HERDR_SOCKET_PATH=<unset>"
+    assert_line "HERDR_PANE_ID=<unset>"
+    DBX_CONTAINER_NAME=dev run _source_conf dev -nw -- herdr
+    assert_line "HERDR_SOCKET_PATH=<unset>"
     DBX_CONTAINER_NAME=dev run _source_conf dev other
-    assert_line "TMUX=${HOST_TMUX}"
+    assert_line "HERDR_SOCKET_PATH=/host/herdr.sock"
     DBX_CONTAINER_NAME=other run _source_conf dev dev
-    assert_line "TMUX=<unset>"
+    assert_line "HERDR_SOCKET_PATH=<unset>"
     DBX_CONTAINER_NAME=other run _source_conf dev
-    assert_line "TMUX=${HOST_TMUX}"
+    assert_line "HERDR_SOCKET_PATH=/host/herdr.sock"
 }
 
 @test "the box name is matched literally: a name with a dot does not match any character" {
     run _source_conf 'dev.1' devX1
-    assert_line "TMUX=${HOST_TMUX}"
-    run _source_conf 'dev.1' dev.1 -- tmux
-    assert_line "TMUX=<unset>"
-    assert_line "TMUX_PANE=<unset>"
+    assert_line "HERDR_SOCKET_PATH=/host/herdr.sock"
+    run _source_conf 'dev.1' dev.1 -- herdr
+    assert_line "HERDR_SOCKET_PATH=<unset>"
+    assert_line "HERDR_PANE_ID=<unset>"
 }
 
-@test "with no TMUX in the caller the line is a no-op and does not fail" {
-    TMUX_IN="" run _source_conf dev dev
+@test "with no HERDR_SOCKET_PATH in the caller the line is a no-op and does not fail" {
+    SOCKET_IN="" run _source_conf dev dev
     assert_success
-    assert_line "TMUX=<unset>"
+    assert_line "HERDR_SOCKET_PATH=<unset>"
     assert_line "args=unchanged"
 }
 
