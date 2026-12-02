@@ -135,3 +135,19 @@ _check_range() {
     assert_line "${_b}"
     assert_line "^${_default}"
 }
+
+@test "range accepts merge_group base..head and fails closed on bad input (#1146)" {
+    local _a='1111111111111111111111111111111111111111'
+    local _b='2222222222222222222222222222222222222222'
+    local _default='refs/remotes/origin/main'
+
+    run commit_attribution_range merge_group "${_a}" "${_b}" ignored ignored "${_default}"
+    assert_success
+    assert_output "${_a}..${_b}"
+    run commit_attribution_range merge_group '' "${_b}" '' '' "${_default}"
+    assert_failure 1
+    run commit_attribution_range merge_group "${_a}" '0000000000000000000000000000000000000000' '' '' "${_default}"
+    assert_failure 1
+    run commit_attribution_range merge_group "${_a}" "${_b}" '' '' ''
+    assert_failure 1
+}

@@ -146,3 +146,41 @@ _introduce_refs_rule() {
     assert_failure 1
     assert_output --partial 'fail closed'
 }
+
+# Merge queue (issue #1146): the merge_group range is base_sha..head_sha;
+# the queue's own merge commit (GitHub default title, committer
+# noreply@github.com) passes, a PR commit without Refs still fails.
+_queue_fixture() {
+    _introduce_refs_rule
+    _commit_refs $'base\n\nRefs: #312'
+    git -C "${REPO}" update-ref refs/remotes/origin/main HEAD
+    QUEUE_BASE="$(git -C "${REPO}" rev-parse HEAD)"
+    git -C "${REPO}" switch -q -c topic
+    _commit_refs "$1"
+    git -C "${REPO}" switch -q main
+    GIT_COMMITTER_NAME='GitHub' GIT_COMMITTER_EMAIL='noreply@github.com' \
+        git -C "${REPO}" merge -q --no-ff topic -m 'Merge pull request #1146 from ycpss91255/topic'
+    QUEUE_HEAD="$(git -C "${REPO}" rev-parse HEAD)"
+}
+
+@test "merge_group: a queue merge commit with the GitHub default title passes" {
+    _queue_fixture $'work\n\nRefs: #1146'
+    local _range
+    _range="$(commit_refs_range merge_group "${QUEUE_BASE}" "${QUEUE_HEAD}" '' '' refs/remotes/origin/main)"
+    run commit_refs_check_commits "${REPO}" "${_range}"
+    assert_success
+}
+
+@test "merge_group: a PR commit without Refs still fails" {
+    _queue_fixture 'work without footer'
+    local _range
+    _range="$(commit_refs_range merge_group "${QUEUE_BASE}" "${QUEUE_HEAD}" '' '' refs/remotes/origin/main)"
+    run commit_refs_check_commits "${REPO}" "${_range}"
+    assert_failure 1
+    assert_output --partial 'missing Refs'
+}
+
+@test "merge_group: a missing range input fails closed" {
+    run commit_refs_range merge_group '' "${SHA_H:-1111111111111111111111111111111111111111}" '' '' refs/remotes/origin/main
+    assert_failure 1
+}

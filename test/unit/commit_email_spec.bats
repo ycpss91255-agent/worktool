@@ -423,7 +423,7 @@ _range_fails() {
 
 @test "range: an unknown, empty or miscased event fails closed" {
     local _ev
-    for _ev in '' workflow_dispatch Push PUSH pull_request_target 'push ' merge_group; do
+    for _ev in '' workflow_dispatch Push PUSH pull_request_target 'push ' Merge_Group merge-group; do
         _range_fails "${_ev}" "${SHA_A}" "${SHA_B}" "${SHA_A}" "${SHA_B}" "${DEF}"
     done
 }
@@ -436,6 +436,28 @@ _MALFORMED=('' 'abc' '111111111111111111111111111111111111111' '1111111111111111
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     '0000000000000000000000000000000000000000000000000000000000000000'
     'HEAD' 'main' '-n' "${SHA_A} " "${SHA_A}..${SHA_B}" "${SHA_A}^!")
+
+# merge_group (merge queue, issue #1146): GitHub's payload carries
+# base_sha and head_sha; the caller passes them in the PR base and head
+# slots, so the range is base..head and the other fields are ignored.
+@test "range: merge_group prints base..head and ignores before and after" {
+    local _v
+    for _v in '' junk "${SHA_A}"; do
+        run --separate-stderr commit_email_range merge_group "${SHA_A}" "${SHA_B}" "${_v}" "${_v}" "${DEF}"
+        assert_success
+        assert_output "${SHA_A}..${SHA_B}"
+    done
+}
+
+@test "range: merge_group with base or head missing, all-zero or malformed fails closed" {
+    local _v
+    for _v in "${_MALFORMED[@]}" "${ZERO}"; do
+        _range_fails merge_group "${_v}" "${SHA_B}" '' '' "${DEF}"
+        _range_fails merge_group "${SHA_A}" "${_v}" '' '' "${DEF}"
+    done
+    _range_fails merge_group "${SHA_A}" "${SHA_B}" '' '' ''
+    _range_fails merge_group "${SHA_A}" "${SHA_B}" '' ''
+}
 
 @test "range: push with before missing, empty or malformed fails closed (no new-ref fallback)" {
     local _b

@@ -71,6 +71,13 @@ on:
   pull_request:
     branches: [main, 'm*/*-acceptance']
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  # Merge queue (issue #1145): the queue builds a temporary merge-group
+  # commit and needs the required ci-passed check reported on it. There is
+  # no PR payload on this event; the routing expression sends it down the
+  # code path and every PR-only step or input is guarded by pull_request.
+  merge_group:
+    branches: [main]
+    types: [checks_requested]
 
 permissions:
   contents: read
