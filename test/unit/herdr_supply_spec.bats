@@ -104,7 +104,6 @@ _install() {
     _install --arch amd64
     assert_success
     assert [ -x "${DEST}/libexec/worktool/herdr" ]
-    assert [ ! -w "${DEST}/libexec/worktool/herdr" ] || [ "$(id -u)" -eq 0 ]
     assert [ "$(stat -c %a "${DEST}/libexec/worktool/herdr")" = 555 ]
     assert [ -x "${DEST}/bin/herdr" ]
     run "${DEST}/bin/herdr" --version
@@ -186,7 +185,7 @@ _wrapper_env() {
         run "${WRAPPER}" ${_args}
         assert_failure 2
         assert_output --partial "disabled"
-        assert_output --partial "0.9.5"
+        assert_output --partial "box/herdr.pins"
         refute_output --partial "real "
     done
 }
