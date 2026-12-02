@@ -34,7 +34,7 @@ main() {
         unix://*) _sock="${_docker_host#unix://}" ;;
         *) printf 'codex.sh: DOCKER_HOST must be a unix:// socket, got %s\n' "${_docker_host}" >&2; return 1 ;;
     esac
-    docker build -q -t "${_image}" -f "${_root}/dockerfile/Dockerfile.agent" "${_root}" >/dev/null \
+    docker build -q -t "${_image}" -f "${_root}/dockerfile/Dockerfile.agent" "${_root}/dockerfile" >/dev/null \
         || { printf 'codex.sh: docker build of the agent image failed\n' >&2; return 1; }
     mkdir -p "${_root}/.agents/state"
     _scratch="$(mktemp -d "${_root}/.agents/state/codex-no-gh.XXXXXX")"
