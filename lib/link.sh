@@ -11,8 +11,8 @@
 # the box, so the link resolves there too.
 #
 # Entries (HOME-relative paths):
-#   default  .gitconfig .gnupg .config/gh   (no .ssh: ADR-0026 decision 4,
-#            issue #1130; `link=.ssh` opts in)
+#   default  .gitconfig .gnupg .config/gh and individual herdr settings
+#            (no .ssh: ADR-0026 decision 4, issue #1130; `link=.ssh` opts in)
 #   extra    one `link=<path>` line each in the state file
 #            (lib/config.sh); `~/` and an absolute path
 #            under $HOME are accepted, anything outside HOME or holding a
@@ -49,7 +49,10 @@ _LINK_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${_LINK_LIB_DIR}/config.sh"
 
 # The default user config, one HOME-relative path per line.
-link_defaults() { printf '%s\n' .gitconfig .gnupg .config/gh; }
+link_defaults() {
+    printf '%s\n' .gitconfig .gnupg .config/gh \
+        .config/herdr/{config.toml,status.sh,lib_stat.sh,shell,plugins}
+}
 
 # Print each former default entry that is no longer an entry but still sits
 # in box HOME $1 as OUR link ($HOME/<rel>): an old default link (issue #1130
