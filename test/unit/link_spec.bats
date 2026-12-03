@@ -390,3 +390,20 @@ _expected_defaults() {
     [[ -d "${BOX_HOME}/.config/herdr" && ! -L "${BOX_HOME}/.config/herdr" ]]
     [[ ! -e "${BOX_HOME}/.config/herdr/herdr.sock" && ! -e "${BOX_HOME}/.config/herdr/sessions" ]]
 }
+
+@test "herdr sharing skips unavailable symlink trees with a warning (#1137)" {
+    local config="${HOME}/.config/herdr" outside="${BATS_TEST_TMPDIR}/outside"
+    mkdir -p "${config}/plugins" "${HOME}/helper-files" "${outside}" "${config}/sessions"
+    touch "${outside}/plugin.toml" "${HOME}/helper-files/herdr-machine.bash" "${config}/herdr.sock"
+    ln -s "${outside}" "${config}/plugins/outside"
+    ln -s ../../helper-files "${config}/shell"
+    ln -s missing.toml "${config}/config.toml"
+    ln -s herdr.sock "${config}/status.sh"
+    run --separate-stderr link_apply "${BOX_HOME}"
+    assert_success
+    assert_equal "$(readlink "${BOX_HOME}/.config/herdr/shell")" "${config}/shell"
+    for entry in plugins config.toml status.sh; do
+        [[ ! -L "${BOX_HOME}/.config/herdr/${entry}" ]] || fail "linked unsafe ${entry}"
+        [[ "${stderr}" == *"[WARN]"*"${config}/${entry}"*"skipped"* ]] || fail "${stderr}"
+    done
+}
