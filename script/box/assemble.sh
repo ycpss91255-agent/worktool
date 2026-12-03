@@ -332,8 +332,12 @@ _assemble_exec() {
             fi
         fi
         if [[ "${_resolved}" -ef "${REPO_ROOT}/${DEFAULT_MANIFEST}" ]]; then
-            local _host_config="${XDG_CONFIG_HOME:-${HOME%/}/.config}"
-            if [[ "${_host_config%/}" != "${HOME%/}/.config" ]]; then
+            local _host_config="${XDG_CONFIG_HOME:-${HOME%/}/.config}" _herdr_target
+            # An isolated config directory can refer to the same Herdr root.
+            # Require the exact absolute alias so the mounts below cover it.
+            if [[ "${_host_config%/}" != "${HOME%/}/.config" ]] &&
+                { ! IFS= read -r -d '' _herdr_target < <(readlink -z -- "${_host_config}/herdr") ||
+                    [[ "${_herdr_target}" != "${HOME%/}/.config/herdr" ]]; }; then
                 log_error "unsupported host Herdr config root: ${_host_config}; the dev box masks ${HOME%/}/.config/herdr"
                 return 1
             fi
