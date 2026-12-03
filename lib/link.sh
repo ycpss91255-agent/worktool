@@ -74,6 +74,7 @@ link_normalize() {
     elif [[ "${_e}" == "${HOME}/"* ]]; then
         _e="${_e#"${HOME}/"}"
     fi
+    while [[ "${_e}" == *//* ]]; do _e="${_e/\/\//\/}"; done
     while [[ "${_e}" == */ ]]; do _e="${_e%/}"; done
     [[ "${_e}" =~ [^[:space:]] && "${_e}" != \~ && "${_e}" != /* ]] || return 1
     case "/${_e}/" in
@@ -92,6 +93,12 @@ link_entries() {
             config_log warn "link: '${_raw}' in " " is not a path under \$HOME - skipped"
             continue
         fi
+        case "${_rel}" in
+            .config/herdr/config.toml|.config/herdr/status.sh|.config/herdr/lib_stat.sh|.config/herdr/shell|.config/herdr/plugins) ;;
+            .config|.config/herdr|.config/herdr/*)
+                config_log warn "link: '${_rel}' in " " would expose herdr state that is private to the box - skipped"
+                continue ;;
+        esac
         [[ -z "${_seen[${_rel}]:-}" ]] || continue
         _seen[${_rel}]=1
         printf '%s\n' "${_rel}"
