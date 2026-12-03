@@ -31,6 +31,7 @@ setup() {
     MOCKBIN="${BATS_TEST_TMPDIR}/bin"
     export RECORD="${BATS_TEST_TMPDIR}/distrobox.args"
     export ENV_RECORD="${BATS_TEST_TMPDIR}/distrobox.home"
+    export MOUNT_RECORD="${BATS_TEST_TMPDIR}/distrobox.mounts"
     mkdir -p "${MOCKBIN}"
     # Record-only stub: write each arg on its OWN line (per-arg, not $*), so a
     # path containing spaces or shell metachars stays a single recorded token.
@@ -40,6 +41,7 @@ setup() {
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"${RECORD}"
 printf '%s\n' "${DBX_CONTAINER_CUSTOM_HOME-<unset>}" >"${ENV_RECORD}"
+printf '%s\n' "${WORKTOOL_HERDR_MOUNTS-}" >"${MOUNT_RECORD}"
 exit "${FAKE_DBX_RC:-0}"
 EOF
     chmod +x "${MOCKBIN}/distrobox"
@@ -434,6 +436,9 @@ _user_config() {
     assert_success
     assert_line "[INFO] link: box dev shares the host HOME - user config already in place"
     [[ ! -L "${HOME}/.ssh" ]] || fail "the host .ssh was touched"
+    run cat "${MOUNT_RECORD}"
+    assert_output ''
+    assert [ ! -e "${HOME}/.config/herdr" ]
 }
 
 @test "#199: a failed create links nothing" {
@@ -535,4 +540,38 @@ _OWN_OUT='home=/srv/new\nlink=~/.aws\nlink=~/.aws\nhome.source=user\n   \nfuture
         [[ -L "${box_home}/${path}" ]] || fail "the existing link was removed"
         rm -- "${box_home}/${path}"
     done
+}
+
+@test "#1187: the shipped manifest refuses an alternate host XDG config before creating the box" {
+    export XDG_CONFIG_HOME="${BATS_TEST_TMPDIR}/alternate-config"
+    mkdir -p "${XDG_CONFIG_HOME}/herdr/sessions"
+    cd "${REPO_ROOT}"
+    run "${ASSEMBLE}"
+    assert_failure 1
+    assert_output --partial "unsupported host Herdr config root: ${XDG_CONFIG_HOME}"
+    assert [ ! -e "${RECORD}" ]
+    assert [ ! -e "${HOME}/.config/herdr" ]
+}
+
+@test "#1187: a custom manifest does not receive the shipped mount flags or create a mount point" {
+    local custom="${BATS_TEST_TMPDIR}/custom.ini"
+    printf '[dev]\nimage=ubuntu:26.04\n' >"${custom}"
+    run "${ASSEMBLE}" --file "${custom}"
+    assert_success
+    run cat "${MOUNT_RECORD}"
+    assert_output ''
+    assert [ ! -e "${HOME}/.config/herdr" ]
+}
+
+@test "#1187: the shipped manifest prepares a missing host mount point before create" {
+    local root="${HOME}/.config/herdr"
+    assert [ ! -e "${root}" ]
+    sed -i "/^exit /i test -d \"\${HOME}/.config/herdr\" || exit 1" "${MOCKBIN}/distrobox"
+    cd "${REPO_ROOT}"
+    run "${ASSEMBLE}"
+    assert_success
+    assert [ -d "${root}" ]
+    assert [ -O "${root}" ]
+    run cat "${MOUNT_RECORD}"
+    assert_output --partial 'type=tmpfs'
 }

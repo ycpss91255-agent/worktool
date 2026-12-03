@@ -437,3 +437,14 @@ _expected_defaults() {
     [[ ! -L "${BOX_HOME}/.config/herdr/plugins" ]] || fail "linked through a path outside HOME"
     [[ "${stderr}" == *"[WARN]"*"${config}/plugins"*"skipped"* ]] || fail "${stderr}"
 }
+
+@test "#1187: mount sources include only safe existing Herdr entries of the expected type" {
+    local config="${HOME}/.config/herdr"
+    mkdir -p "${config}/shell" "${config}/sessions"
+    touch "${config}/config.toml" "${config}/plugins" "${config}/sessions/runtime"
+    ln -s sessions/runtime "${config}/lib_stat.sh"
+
+    run link_herdr_mount_sources
+    assert_success
+    assert_output $'.config/herdr/config.toml\n.config/herdr/shell'
+}

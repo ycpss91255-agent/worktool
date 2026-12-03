@@ -267,6 +267,27 @@ _absolute_path() {
     printf '%s/%s\n' "$(cd -P -- "$(dirname -- "$1")" && pwd)" "$(basename -- "$1")"
 }
 
+# The delivered manifest passes these arguments to distrobox-create as one
+# additional-flags value. Its final shell evaluation consumes the escaping.
+_herdr_mount_flags() {
+    local _root="${HOME%/}/.config/herdr" _dest _source _rel _arg
+    local -a _sources
+    mapfile -t _sources < <(link_herdr_mount_sources)
+    for _dest in "${_root}" "/run/host${_root}"; do
+        _arg="type=tmpfs,\"destination=${_dest//\"/\"\"}\",tmpfs-mode=0755"
+        printf ' --mount %q' "${_arg}"
+        for _rel in "${_sources[@]}"; do
+            if ! _source="$(readlink -e -- "${HOME%/}/${_rel}")"; then
+                log_error "could not resolve the herdr mount source: ${HOME%/}/${_rel}"
+                return 1
+            fi
+            _arg="${_dest}/${_rel##*/}"
+            _arg="type=bind,\"source=${_source//\"/\"\"}\",\"destination=${_arg//\"/\"\"}\""
+            printf ' --mount %q' "${_arg}"
+        done
+    done
+}
+
 # Emit (dry-run) or execute the distrobox command for the resolved
 # manifest $1, then record the box home.
 _assemble_exec() {
@@ -290,14 +311,30 @@ _assemble_exec() {
     fi
 
     _check_existing_box || return 1
+    local _herdr_mounts=""
     if [[ "${BOX_HOME}" != "$(home_normalize "${HOME}")" ]]; then
         link_check_herdr_home "${BOX_HOME}" || return 1
+        if [[ "${_resolved}" -ef "${REPO_ROOT}/${DEFAULT_MANIFEST}" ]]; then
+            local _host_config="${XDG_CONFIG_HOME:-${HOME%/}/.config}"
+            if [[ "${_host_config%/}" != "${HOME%/}/.config" ]]; then
+                log_error "unsupported host Herdr config root: ${_host_config}; the dev box masks ${HOME%/}/.config/herdr"
+                return 1
+            fi
+            _herdr_mounts="$(_herdr_mount_flags)" || return 1
+            # Let the user own a missing mount point instead of having the
+            # container runtime create it through the host HOME bind.
+            if ! mkdir -p -- "${HOME%/}/.config/herdr"; then
+                log_error "could not prepare the herdr mount point: ${HOME%/}/.config/herdr"
+                return 1
+            fi
+        fi
     fi
     log_info "assembling box from ${_resolved}"
     local _rc=0
     # distrobox-create records SHELL's basename; init resolves fish in-box.
     SHELL=/usr/bin/fish DBX_CONTAINER_CUSTOM_HOME="${BOX_HOME}" \
-        HERDR_SOCKET_PATH="${BOX_HOME}/.config/herdr/herdr.sock" "${_cmd[@]}" || _rc=$?
+        HERDR_SOCKET_PATH="${BOX_HOME}/.config/herdr/herdr.sock" \
+        WORKTOOL_HERDR_MOUNTS="${_herdr_mounts}" "${_cmd[@]}" || _rc=$?
     [[ "${_rc}" -eq 0 ]] || return "${_rc}"
     if ! home_record "${BOX_HOME}" "${BOX_HOME_SRC}"; then
         config_log error "failed to record the box home in "
