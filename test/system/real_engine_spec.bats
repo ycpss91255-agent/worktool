@@ -201,6 +201,11 @@ _diag() {
     assert_output --partial "${pin}"
 }
 
+@test "preflight (#1133): the runner no longer ships tmux" {
+    run command -v tmux
+    assert_failure
+}
+
 @test "preflight: a real docker engine is live inside the runner" {
     run _docker info --format '{{.ServerVersion}} driver={{.Driver}} cgroup={{.CgroupDriver}}/{{.CgroupVersion}}'
     assert_success
