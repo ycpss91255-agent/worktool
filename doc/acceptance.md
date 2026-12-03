@@ -574,16 +574,17 @@ prereq-ok
       ```text
       ./script/verify/gate.sh "$@"
       ...(stdout：每層的 N 由來源掃描取得，1..N 全部 ok;沒有 not ok，skip 僅允許下列 unit 負載重現例外)
-      ok 7 real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)
-      ok 8 real engine: distrobox enter dev -- fish --version prints a fish version (auto-enter prerequisite)
-      ok 9 real engine (#1126): distrobox enter dev -- herdr --version prints the pinned version
+      ok 10 real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)
+      ok 11 real engine: distrobox enter dev -- fish --version prints a fish version (auto-enter prerequisite)
+      ok 12 real engine (#1126): distrobox enter dev -- herdr --version prints the pinned version
+      ...(省略其餘 herdr 與盒 HOME 案例)
       # bench: enter: min=91.1 median=93.8 max=102.0 ms
       # bench: shell: min=95.2 median=99.7 max=100.3 ms
       # bench: inbox: min=4.7 median=5.1 max=5.9 ms
       # bench: [INFO] shell median 99.7 ms within --max-ms 300
-      ok 10 real engine: bench.sh --box dev --runs 5 --warmup 2 --shell 'fish -c exit' --max-ms ENTER_MAX_MS exits 0 (enter-latency gate on fish) and prints the enter, shell and inbox metric lines
+      ok 16 real engine: bench.sh --box dev --runs 5 --warmup 2 --shell 'fish -c exit' --max-ms ENTER_MAX_MS exits 0 (enter-latency gate on fish) and prints the enter, shell and inbox metric lines
       # bench-gate: [ERROR] shell median 98.4 ms exceeds --max-ms 1
-      ok 11 real engine: bench.sh --box dev --runs 1 --warmup 0 --shell 'fish -c exit' --max-ms 1 exits 1 with the threshold message (the gate bites on a real box)
+      ok 17 real engine: bench.sh --box dev --runs 1 --warmup 0 --shell 'fish -c exit' --max-ms 1 exits 1 with the threshold message (the gate bites on a real box)
       ...(接著重播 stderr，以下省略其他階段的診斷)
       ./script/test/test.sh
       [ci] ShellCheck OK
