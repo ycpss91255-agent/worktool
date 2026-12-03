@@ -862,6 +862,30 @@ _start_host_herdr() {
 # Only the fixture starters set these per-test PID variables. Check the box
 # namespace before signaling a PID from the shared process namespace.
 teardown() {
+    local cleanup_rc=0
+    if [[ -n "${HOST_SSH_GUARD_PROBE:-}" ]]; then
+        _docker exec dev mv -T "${HOST_SSH_GUARD_PROBE}.original" "${HOST_SSH_GUARD_PROBE}" || cleanup_rc=$?
+    fi
+    if [[ -n "${HOST_SSHD_PID:-}" ]]; then
+        if kill -0 "${HOST_SSHD_PID}" 2>/dev/null; then
+            kill "${HOST_SSHD_PID}" || cleanup_rc=$?
+        fi
+        local sshd_rc=0
+        wait "${HOST_SSHD_PID}" || sshd_rc=$?
+        if [[ "${sshd_rc}" -ne 0 && "${sshd_rc}" -ne 143 ]]; then
+            diagnostic_lines remote-herdr "runner sshd exited with status ${sshd_rc}"
+            cleanup_rc="${sshd_rc}"
+        fi
+    fi
+    if [[ -n "${REMOTE_HERDR_CONTAINER:-}" ]]; then
+        _docker rm -f "${REMOTE_HERDR_CONTAINER}" >/dev/null || cleanup_rc=$?
+    fi
+    if [[ -n "${REMOTE_HERDR_SSH_DIR:-}" ]]; then
+        rm -rf -- "${REMOTE_HERDR_SSH_DIR}" || cleanup_rc=$?
+        if [[ -e "${BATS_TEST_TMPDIR}/saved-box-ssh" || -L "${BATS_TEST_TMPDIR}/saved-box-ssh" ]]; then
+            mv -T "${BATS_TEST_TMPDIR}/saved-box-ssh" "${REMOTE_HERDR_SSH_DIR}" || cleanup_rc=$?
+        fi
+    fi
     if [[ -s "${BOX_HERDR_PID_FILE:-}" ]]; then
         local _pid _pid_namespace _dev_namespace
         read -r _pid <"${BOX_HERDR_PID_FILE}"
@@ -884,6 +908,7 @@ teardown() {
         [[ "${_wait_rc}" -eq 0 || "${_wait_rc}" -eq 143 ]] \
             || fail "the runner's herdr fixture exited with status ${_wait_rc}"
     fi
+    [[ "${cleanup_rc}" -eq 0 ]] || fail "SSH fixture cleanup failed with status ${cleanup_rc}"
 }
 
 @test "#179 chain (#1133): the delivered Ghostty command enters the box with a host herdr server running" {
@@ -1281,10 +1306,14 @@ PROBE
     mkdir -p "${shell_dir}"
     cat >"${shell_dir}/herdr-machine.bash" <<'HELPER'
 worktool_herdr_machine_probe() { printf '%s\n' 'sh machine helper'; }
+worktool_herdr_machine_status() { herdr machine status "$1" --json; }
 HELPER
     cat >"${shell_dir}/herdr-machine.fish" <<'HELPER'
 function worktool_herdr_machine_probe
     echo 'fish machine helper'
+end
+function worktool_herdr_machine_status
+    herdr machine status $argv[1] --json
 end
 HELPER
     run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
@@ -1299,6 +1328,284 @@ HELPER
         fish -c worktool_herdr_machine_probe
     assert_success
     assert_output 'fish machine helper'
+}
+
+# --- SSH remote fixture (#1135) --------------------------------------------
+# The dev box shares the runner's network. The sibling's bridge address is
+# reachable from that namespace without publishing a port on the runner.
+_box_remote_herdr() {
+    _docker exec -e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config" \
+        -e "XDG_STATE_HOME=${BATS_TEST_TMPDIR}/client-state" dev herdr "$@"
+}
+
+_prepare_remote_client() {
+    if [[ -e "${BOX_HOME}/.ssh" || -L "${BOX_HOME}/.ssh" ]]; then
+        mv "${BOX_HOME}/.ssh" "${BATS_TEST_TMPDIR}/saved-box-ssh"
+    fi
+    REMOTE_HERDR_SSH_DIR="${BOX_HOME}/.ssh"
+    install -d -m 0700 "${REMOTE_HERDR_SSH_DIR}"
+}
+
+_start_remote_herdr() {
+    _prepare_remote_client
+    local key="${REMOTE_HERDR_SSH_DIR}/fixture_key" ip host_key deadline
+    _docker exec dev ssh-keygen -q -t ed25519 -N '' -f "${key}"
+    # The runner also tags its customised dev image ubuntu:26.04.
+    # Resolve the sibling's base from the registry, outside that setup.
+    QUERY_TIMEOUT="${ASSEMBLE_TIMEOUT}" _docker build --pull \
+        --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
+        -t worktool-herdr-remote:local -f "${REPO_ROOT}/dockerfile/Dockerfile.herdr-remote" "${REPO_ROOT}"
+
+    REMOTE_HERDR_NAME="ci-sibling-${BATS_RUN_TMPDIR##*-}-${BATS_TEST_NUMBER}"
+    REMOTE_HERDR_CONTAINER="$(_docker run -d --network bridge --hostname "${REMOTE_HERDR_NAME}" \
+        --mount "type=bind,src=${key}.pub,dst=/fixture/authorized_key,readonly" \
+        worktool-herdr-remote:local "${REMOTE_HERDR_NAME}")"
+    ip="$(_docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' "${REMOTE_HERDR_CONTAINER}")"
+    [[ -n "${ip}" ]] || fail "the sibling did not receive a bridge address"
+    deadline=$((SECONDS + 30))
+    until timeout 1 bash -c "exec 9<>\"/dev/tcp/\$1/22\"" bash "${ip}" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            _docker logs "${REMOTE_HERDR_CONTAINER}"
+            fail "the sibling SSH server did not start"
+        fi
+        sleep 0.1
+    done
+    host_key="$(_docker exec "${REMOTE_HERDR_CONTAINER}" cat /run/sshd/fixture_key.pub)"
+    printf '%s %s\n' "${ip}" "${host_key}" >"${REMOTE_HERDR_SSH_DIR}/known_hosts"
+    cat >"${REMOTE_HERDR_SSH_DIR}/config" <<CONFIG
+Host ci-sibling
+    HostName ${ip}
+    User root
+    IdentityFile "${key}"
+    IdentitiesOnly yes
+    UserKnownHostsFile "${REMOTE_HERDR_SSH_DIR}/known_hosts"
+    StrictHostKeyChecking yes
+    BatchMode yes
+    ConnectTimeout 5
+CONFIG
+}
+@test "real engine (#1135): machine add without a TTY reaches the sibling herdr server" {
+    _start_remote_herdr
+
+    run _box_remote_herdr machine add ci-sibling --remote-session ci --label ci-remote </dev/null
+    if [[ "${status}" -ne 0 ]]; then
+        _docker logs "${REMOTE_HERDR_CONTAINER}"
+    fi
+    assert_success
+    diagnostic_lines remote-herdr "machine add completed without a TTY"
+
+    run _box_remote_herdr machine status --json
+    assert_success
+    jq -e 'any(.[]; .label == "ci-remote" and .status == "reachable")' <<<"${output}"
+
+    run _box_remote_herdr --machine ci-remote workspace list
+    assert_success
+    jq -e --arg name "${REMOTE_HERDR_NAME}" \
+        'any(.result.workspaces[]; .label == $name)' <<<"${output}"
+}
+
+@test "real engine (#1135): the saved machine reports an agent from the sibling process" {
+    _start_box_herdr "${BATS_TEST_TMPDIR}/box-probe"
+    _start_host_herdr
+    _start_remote_herdr
+
+    run _box_remote_herdr machine add ci-sibling --remote-session ci --label ci-remote </dev/null
+    assert_success
+    run _box_remote_herdr --machine ci-remote agent list
+    assert_success
+    jq -e 'any(.result.agents[]; .name == "ci-remote-only-agent")' <<<"${output}"
+
+    local list_agents
+    for list_agents in _box_remote_herdr _host_herdr; do
+        run "${list_agents}" agent list
+        assert_success
+        jq -e 'all(.result.agents[]; .name != "ci-remote-only-agent")' <<<"${output}"
+    done
+
+    local remote_host remote_pid box_pid
+    remote_host="$(_docker exec "${REMOTE_HERDR_CONTAINER}" cat /proc/sys/kernel/hostname)"
+    assert_equal "${remote_host}" "${REMOTE_HERDR_NAME}"
+    assert [ "${remote_host}" != "$(hostname)" ]
+    assert [ "${remote_host}" != "$(_docker exec dev hostname)" ]
+
+    # docker top reports PIDs as seen by the runner, so all three PIDs
+    # are compared in the same namespace.
+    remote_pid="$(_docker top "${REMOTE_HERDR_CONTAINER}" -eo pid,args |
+        awk '$2 ~ /(^|\/)herdr$/ && $3 == "--session" && $4 == "ci" && $5 == "server" {print $1}')"
+    [[ "${remote_pid}" =~ ^[0-9]+$ ]] || fail "expected one sibling Herdr PID, got '${remote_pid}'"
+    read -r box_pid <"${BOX_HERDR_PID_FILE}"
+    assert [ "${remote_pid}" != "${box_pid}" ]
+    assert [ "${remote_pid}" != "${HOST_HERDR_PID}" ]
+    diagnostic_lines remote-herdr "hostname=${remote_host}; pid=${remote_pid}; box pid=${box_pid}; runner pid=${HOST_HERDR_PID}"
+}
+
+_start_host_sshd() {
+    local key="${BATS_TEST_TMPDIR}/host-sshd-key" port
+    # GNU parallel already brings Perl into the runner. Ask the kernel for
+    # an unused loopback port before handing it to sshd.
+    port="$(perl -MIO::Socket::INET -e \
+        'print IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 0, Listen => 1)->sockport')"
+    HOST_SSHD_PORT="${port}"
+    _prepare_remote_client
+    install -D -m 0755 "${BATS_TEST_DIRNAME}/fixture/herdr-ssh-probe.sh" "${BATS_TEST_TMPDIR}/bin/ssh"
+    ssh-keygen -q -t ed25519 -N '' -f "${key}"
+    install -d -m 0755 /run/sshd
+    /usr/sbin/sshd -D -e -f /dev/null -h "${key}" -p "${port}" \
+        -o ListenAddress=127.0.0.1 -o PidFile=none -o AuthorizedKeysFile=none \
+        -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o LogLevel=VERBOSE \
+        </dev/null >"${BATS_TEST_TMPDIR}/host-sshd.log" 2>&1 3>&- &
+    HOST_SSHD_PID=$!
+    local deadline=$((SECONDS + 10))
+    until grep -Fq "Server listening on 127.0.0.1 port ${port}." "${BATS_TEST_TMPDIR}/host-sshd.log"; do
+        if ! kill -0 "${HOST_SSHD_PID}" 2>/dev/null || (( SECONDS >= deadline )); then
+            cat "${BATS_TEST_TMPDIR}/host-sshd.log"
+            fail "the runner sshd failed to bind its ephemeral port"
+        fi
+        sleep 0.1
+    done
+    # The TCP probe must succeed from the box before checking Herdr's refusal.
+    until _docker exec dev timeout 1 bash -c "exec 9<>\"/dev/tcp/127.0.0.1/\$1\"" bash "${port}" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            cat "${BATS_TEST_TMPDIR}/host-sshd.log"
+            fail "the runner SSH listener is not reachable from dev"
+        fi
+        sleep 0.1
+    done
+    kill -0 "${HOST_SSHD_PID}"
+    # Wait for the successful TCP control probe to appear in sshd's log.
+    until grep -q '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log"; do
+        if (( SECONDS >= deadline )); then
+            cat "${BATS_TEST_TMPDIR}/host-sshd.log"
+            fail "the runner SSH listener did not log the TCP control probe"
+        fi
+        sleep 0.1
+    done
+    printf 'Host localhost\n    Port %s\n    BatchMode yes\n    ConnectTimeout 5\n' "${port}" \
+        >"${REMOTE_HERDR_SSH_DIR}/config"
+}
+
+_seed_host_machine() {
+    # Machine add itself requires a working SSH target. Use a catalog fixture
+    # to exercise the user's saved-machine path after a target points at host.
+    local catalog="${BATS_TEST_TMPDIR}/client-state/herdr/client"
+    install -d -m 0700 "${catalog}"
+    (umask 077; cat >"${catalog}/endpoints.json" <<'JSON'
+{"version":1,"ssh":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","label":"ci-host","target":"localhost","session":"default","enabled":true}]}
+JSON
+    )
+}
+
+_herdr_host_ssh() {
+    _docker exec -e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config" \
+        -e "XDG_STATE_HOME=${BATS_TEST_TMPDIR}/client-state" \
+        -e "PATH=${BATS_TEST_TMPDIR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        -e "WORKTOOL_SSH_PORT_LOG=${BATS_TEST_TMPDIR}/herdr-ssh-ports" \
+        -e "WORKTOOL_SSH_REFUSAL_LOG=${BATS_TEST_TMPDIR}/host-ssh-refusals" \
+        -e "WORKTOOL_SSH_CONTROL=${WORKTOOL_SSH_CONTROL:-0}" dev herdr "$@"
+}
+
+_install_host_ssh_guard_probe() {
+    local guard=/usr/local/libexec/worktool/ssh-host-guard
+    local probe="${BATS_TEST_TMPDIR}/guard-probe"
+    install -m 0555 "${BATS_TEST_DIRNAME}/fixture/herdr-ssh-guard-probe.sh" "${probe}"
+    _docker exec dev mv -T "${guard}" "${guard}.original"
+    HOST_SSH_GUARD_PROBE="${guard}"
+    _docker exec dev install -m 0555 "${probe}" "${guard}"
+}
+
+_assert_herdr_ssh_targets_listener() {
+    local -a ports
+    mapfile -t ports <"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    assert [ "${#ports[@]}" -gt 0 ]
+    local port
+    for port in "${ports[@]}"; do
+        assert_equal "${port}" "${HOST_SSHD_PORT}"
+    done
+}
+
+_assert_herdr_ssh_reaches_listener() {
+    local before after
+    before="$(grep -c '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log")"
+    : >"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    WORKTOOL_SSH_CONTROL=1 run _herdr_host_ssh "$@" </dev/null
+    # The listener accepts the TCP connection and rejects authentication.
+    assert_failure 1
+    _assert_herdr_ssh_targets_listener
+    after="$(grep -c '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log")"
+    assert [ "${after}" -gt "${before}" ]
+}
+
+@test "real engine (#1135): host sshd listens on a port from the ephemeral range" {
+    _start_host_sshd
+    local first last
+    read -r first last </proc/sys/net/ipv4/ip_local_port_range
+    assert [ "${HOST_SSHD_PORT}" -ge "${first}" ]
+    assert [ "${HOST_SSHD_PORT}" -le "${last}" ]
+}
+
+@test "real engine (#1135): Herdr rejects the runner SSH endpoint without changing its server" {
+    _start_host_herdr
+    _start_host_sshd
+    _seed_host_machine
+    _install_host_ssh_guard_probe
+
+    local status_before workspaces_before
+    status_before="$(_host_herdr status server --json)"
+    workspaces_before="$(_host_herdr workspace list | jq -c '.result.workspaces')"
+
+    run _box_remote_herdr machine list --json
+    assert_success
+    jq -e 'any(.[]; .label == "ci-host" and .target == "localhost" and .enabled)' <<<"${output}"
+
+    : >"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    run _herdr_host_ssh --remote localhost </dev/null
+    assert_failure 1
+    _assert_herdr_ssh_targets_listener
+    run grep -F 'ssh: refused to connect to localhost:' "${BATS_TEST_TMPDIR}/host-ssh-refusals"
+    assert_success
+    assert_output --partial '00-worktool-host-guard.conf'
+    : >"${BATS_TEST_TMPDIR}/host-ssh-refusals"
+    : >"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    run _herdr_host_ssh --machine ci-host workspace list
+    assert_failure 1
+    _assert_herdr_ssh_targets_listener
+    run grep -F 'ssh: refused to connect to localhost:' "${BATS_TEST_TMPDIR}/host-ssh-refusals"
+    assert_success
+    assert_output --partial '00-worktool-host-guard.conf'
+
+    # Herdr can collapse the proxy's stderr into a transport error. The TCP
+    # control is the only connection sshd should have received.
+    run grep -c '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log"
+    assert_success
+    assert_output 1
+
+    _assert_herdr_ssh_reaches_listener --remote localhost
+    _assert_herdr_ssh_reaches_listener --machine ci-host workspace list
+
+    kill -0 "${HOST_HERDR_PID}"
+    assert_equal "$(_host_herdr status server --json)" "${status_before}"
+    assert_equal "$(_host_herdr workspace list | jq -c '.result.workspaces')" "${workspaces_before}"
+    diagnostic_lines remote-herdr "both routes rejected the runner's SSH endpoint"
+}
+
+@test "real engine (#1137): installed sh, Bash and fish helpers query the remote fixture" {
+    _start_remote_herdr
+    run _box_remote_herdr machine add ci-sibling --remote-session ci --label ci-remote </dev/null
+    assert_success
+
+    local shell
+    local -a env_args=(-e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config"
+        -e "XDG_STATE_HOME=${BATS_TEST_TMPDIR}/client-state")
+    for shell in sh bash; do
+        run _docker exec "${env_args[@]}" dev "${shell}" -ec \
+            '. /etc/profile.d/worktool-herdr.sh; worktool_herdr_machine_status ci-remote'
+        assert_success
+        jq -e 'any(.[]; .label == "ci-remote" and .status == "reachable")' <<<"${output}"
+    done
+    run _docker exec "${env_args[@]}" dev fish -c 'worktool_herdr_machine_status ci-remote'
+    assert_success
+    jq -e 'any(.[]; .label == "ci-remote" and .status == "reachable")' <<<"${output}"
+    diagnostic_lines remote-herdr "sh, Bash and fish helpers reported ci-remote reachable"
 }
 
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------

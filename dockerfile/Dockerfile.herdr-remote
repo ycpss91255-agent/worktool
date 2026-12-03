@@ -1,0 +1,21 @@
+# Isolated SSH endpoint for the system-real remote Herdr contract.
+ARG ALPINE_TAG=3.24
+ARG UBUNTU_TAG=26.04
+FROM alpine:${ALPINE_TAG} AS herdr-src
+ARG TARGETARCH
+# hadolint ignore=DL3018
+RUN apk add --no-cache bash curl coreutils
+COPY box/herdr.pins box/herdr-install.sh box/herdr-wrapper.sh /box/
+RUN /box/herdr-install.sh --arch "${TARGETARCH}" --dest /out
+
+FROM ubuntu:${UBUNTU_TAG}
+ARG APT_MIRROR=
+# hadolint ignore=DL3008
+RUN --mount=type=bind,source=script/test/apt-mirror.sh,target=/tmp/apt-mirror.sh \
+    bash /tmp/apt-mirror.sh "${APT_MIRROR}" && \
+    apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server jq && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=herdr-src /out/ /usr/local/
+COPY test/system/fixture/herdr-remote.sh /usr/local/bin/herdr-remote-fixture
+ENTRYPOINT ["/bin/bash", "/usr/local/bin/herdr-remote-fixture"]
