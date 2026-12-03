@@ -853,15 +853,20 @@ _start_host_herdr() {
     fail "the runner's herdr fixture did not start"
 }
 
+# Only the fixture starters set these per-test PID variables. Check the box
+# namespace before signaling a PID from the shared process namespace.
 teardown() {
     if [[ -s "${BOX_HERDR_PID_FILE:-}" ]]; then
         local _pid _pid_namespace _dev_namespace
         read -r _pid <"${BOX_HERDR_PID_FILE}"
         if [[ -d "/proc/${_pid}" ]]; then
-            _pid_namespace="$(readlink "/proc/${_pid}/ns/mnt")"
-            _dev_namespace="$(_dev_mntns)"
-            assert_equal "${_pid_namespace}" "${_dev_namespace}"
-            kill "${_pid}"
+            if _pid_namespace="$(readlink "/proc/${_pid}/ns/mnt")" &&
+                _dev_namespace="$(_dev_mntns)" &&
+                [[ "${_pid_namespace}" == "${_dev_namespace}" ]]; then
+                kill "${_pid}"
+            else
+                diagnostic_lines box-herdr "could not verify fixture PID ${_pid}; leaving cleanup to the runner"
+            fi
         fi
     fi
     if [[ -n "${HOST_HERDR_PID:-}" ]]; then
@@ -977,6 +982,8 @@ _start_box_herdr() {
     [[ -s "${BOX_HERDR_PID_FILE}" ]] || fail "the box herdr fixture did not write its PID"
     local _pid _pid_namespace _dev_namespace
     read -r _pid <"${BOX_HERDR_PID_FILE}"
+    [[ -e "/proc/${_pid}/ns/mnt" ]] \
+        || fail "the box herdr PID ${_pid} is not visible in the runner's /proc; the fixture requires a shared PID namespace"
     _pid_namespace="$(readlink "/proc/${_pid}/ns/mnt")"
     _dev_namespace="$(_dev_mntns)"
     assert_equal "${_pid_namespace}" "${_dev_namespace}"
