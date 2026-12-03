@@ -157,29 +157,69 @@ link_check_herdr_home() {
     done
 }
 
-# The box can follow a host symlink only when the target is visible under
-# the mounted host HOME. Check directory contents too, including symlinked
-# subdirectories. Stop at the first unusable path, before descending into it.
-_link_herdr_source_unsafe() {
-    local _src="$1" _host_home _host_config _invalid
+# Walk the path from host HOME, expanding links in place. A final canonical
+# path inside HOME is insufficient: the box must resolve each intermediate hop.
+_link_herdr_hops_in_home() {
+    local _logical_home="$2" _home="$3" _dir="$3" _pending="${1#"$2"/}"
+    local _part _target _hops=0
+    while [[ -n "${_pending}" ]]; do
+        _part="${_pending%%/*}"
+        _pending="${_pending#"${_part}"}"
+        _pending="${_pending#/}"
+        case "${_part}" in
+            ''|.) continue ;;
+            ..)
+                [[ "${_dir}" != "${_home}" ]] || return 1
+                _dir="${_dir%/*}"
+                continue ;;
+        esac
+        if [[ ! -L "${_dir}/${_part}" ]]; then
+            _dir="${_dir}/${_part}"
+            continue
+        fi
+        _hops=$((_hops + 1))
+        [[ "${_hops}" -le 40 ]] || return 1
+        _target="$(readlink -- "${_dir}/${_part}")" || return 1
+        case "${_target}" in
+            "${_logical_home}"/*) _dir="${_home}"; _target="${_target#"${_logical_home}"/}" ;;
+            "${_home}"/*) _dir="${_home}"; _target="${_target#"${_home}"/}" ;;
+            /*) return 1 ;;
+        esac
+        _pending="${_target}/${_pending}"
+    done
+}
+
+_link_herdr_target_usable() {
+    local _path="$1" _src="$2" _logical_home="$3" _home="$4" _config="$5" _state="$6" _resolved
+    [[ ! -S "${_path}" ]] || return 1
+    if [[ "${_path}" != "${_src}" && ! -L "${_path}" ]]; then
+        return 0
+    fi
+    _resolved="$(readlink -e -- "${_path}")" || return 1
+    [[ "${_resolved}" == "${_home}/"* ]] || return 1
+    case "${_config}" in "${_resolved}"|"${_resolved}"/*) return 1 ;; esac
+    case "${_state}" in "${_resolved}"|"${_resolved}"/*) return 1 ;; esac
+    case "${_resolved}" in
+        "${_config}"/config.toml|"${_config}"/status.sh|"${_config}"/lib_stat.sh) ;;
+        "${_config}"/shell|"${_config}"/shell/*|"${_config}"/plugins|"${_config}"/plugins/*) ;;
+        "${_config}"/*|"${_state}"/*) return 1 ;;
+    esac
+    _link_herdr_hops_in_home "${_path}" "${_logical_home}" "${_home}"
+}
+
+# Check directory contents too, including symlinked subdirectories. Stop
+# at the first unusable path, before descending into it.
+_link_herdr_source_unsafe() (
+    local _src="$1" _host_home _host_config _host_state _invalid
     [[ -e "${_src}" || -L "${_src}" ]] || return 1
     _host_home="$(readlink -e -- "${HOME}")" || return 0
     _host_config="$(readlink -e -- "${HOME}/.config/herdr")" || return 0
-    _invalid="$(find -L "${_src}" -exec sh -c '
-        if [ "$1" != "$4" ] && [ ! -L "$1" ] && [ ! -S "$1" ]; then
-            exit 0
-        fi
-        [ ! -S "$1" ] || exit 1
-        resolved="$(readlink -e -- "$1")" || exit 1
-        case "$resolved" in "$2"/*) ;; *) exit 1 ;; esac
-        case "$3" in "$resolved"|"$resolved"/*) exit 1 ;; esac
-        case "$resolved" in
-            "$3"/config.toml|"$3"/status.sh|"$3"/lib_stat.sh|"$3"/shell|"$3"/shell/*|"$3"/plugins|"$3"/plugins/*) ;;
-            "$3"/*) exit 1 ;;
-        esac
-    ' sh '{}' "${_host_home}" "${_host_config}" "${_src}" \; -o -print -quit)" || return 0
+    _host_state="$(readlink -m -- "${HOME}/.local/state/herdr")" || return 0
+    export -f _link_herdr_target_usable _link_herdr_hops_in_home
+    _invalid="$(find -L "${_src}" -exec bash -c '_link_herdr_target_usable "$@"' bash '{}' \
+        "${_src}" "${HOME%/}" "${_host_home}" "${_host_config}" "${_host_state}" \; -o -print -quit)" || return 0
     [[ -n "${_invalid}" ]]
-}
+)
 
 # The state of entry $1 (HOME-relative) in box HOME $2:
 #   linked          <box home>/<rel> is our link and the source exists
