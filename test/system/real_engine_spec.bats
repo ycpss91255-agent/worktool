@@ -1457,7 +1457,11 @@ CONFIG
 }
 
 _start_host_sshd() {
-    local key="${BATS_TEST_TMPDIR}/host-sshd-key" port=22222
+    local key="${BATS_TEST_TMPDIR}/host-sshd-key" port
+    # GNU parallel already brings Perl into the runner. Ask the kernel for
+    # an unused loopback port before handing it to sshd.
+    port="$(perl -MIO::Socket::INET -e \
+        'print IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 0, Listen => 1)->sockport')"
     HOST_SSHD_PORT="${port}"
     _prepare_remote_client
     install -D -m 0755 "${BATS_TEST_DIRNAME}/fixture/herdr-ssh-probe.sh" "${BATS_TEST_TMPDIR}/bin/ssh"
@@ -1469,6 +1473,13 @@ _start_host_sshd() {
         </dev/null >"${BATS_TEST_TMPDIR}/host-sshd.log" 2>&1 3>&- &
     HOST_SSHD_PID=$!
     local deadline=$((SECONDS + 10))
+    until grep -Fq "Server listening on 127.0.0.1 port ${port}." "${BATS_TEST_TMPDIR}/host-sshd.log"; do
+        if ! kill -0 "${HOST_SSHD_PID}" 2>/dev/null || (( SECONDS >= deadline )); then
+            cat "${BATS_TEST_TMPDIR}/host-sshd.log"
+            fail "the runner sshd failed to bind its ephemeral port"
+        fi
+        sleep 0.1
+    done
     # The TCP probe must succeed from the box before checking Herdr's refusal.
     until _docker exec dev timeout 1 bash -c "exec 9<>\"/dev/tcp/127.0.0.1/\$1\"" bash "${port}" 2>/dev/null; do
         if (( SECONDS >= deadline )); then
