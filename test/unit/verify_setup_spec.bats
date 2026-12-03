@@ -1077,6 +1077,21 @@ EOF
     refute_output --partial "[INFO] herdr:"
 }
 
+@test "3.7: a managed block written to the herdr sentinel fails verification" {
+    local repo
+    repo="$(_repo_copy)"
+    _insert_before 'set -euo pipefail' "${repo}/script/box/setup.sh" <<'INJECT'
+append_herdr_block() {
+    printf '%s\n' '# BEGIN worktool managed block (just box setup; do not edit)' \
+        'onboarding = false' '# END worktool managed block' >>"${HOME}/.config/herdr/config.toml"
+}
+trap append_herdr_block EXIT
+INJECT
+    run "${repo}/script/verify/setup.sh" 3.7
+    assert_failure 1
+    assert_line "user-content after-write: ghostty=intact herdr-config=LOST"
+}
+
 @test "3.8: terminal none removes the profile and preserves isolation" {
     run "${VERIFY}" 3.8
     assert_success
