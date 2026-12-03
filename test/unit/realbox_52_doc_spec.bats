@@ -109,3 +109,10 @@ _compare_52_doc() {
     run sed -n '/^  - \[ \] 5\.2 開終端/,/^  - \[ \] 5\.3 /p' "${REPO_ROOT}/doc/acceptance.md"
     assert_output --partial 'm3-human-review.md#vm-遠端實機證據'
 }
+
+@test "VM remote evidence checks the box socket before adding a machine" {
+    local step
+    step="$(sed -n '/^3\. /p' "${REPO_ROOT}/doc/m3-human-review.md")"
+    run grep -E '確認 `HERDR_SOCKET_PATH`.*\.config/herdr/herdr\.sock.*`herdr machine add ' <<<"${step}"
+    assert_success
+}
