@@ -447,3 +447,36 @@ STUB
     assert_line "type=tmpfs,\"destination=${_root}\",tmpfs-mode=0755"
     assert_line "type=tmpfs,\"destination=/run/host${_root}\",tmpfs-mode=0755"
 }
+
+_assert_unsupported_herdr_root() {
+    printf '#!/usr/bin/env bash\n[[ "$1" == ps || "$1" == info ]]\n' >"${MOCKBIN}/docker"
+    chmod +x "${MOCKBIN}/docker"
+
+    run env XDG_CONFIG_HOME="$1" DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
+    assert_failure 1
+    assert_output --partial 'unsupported host Herdr config root'
+    assert [ ! -e "${MARKER}" ]
+}
+
+@test "#1208: assemble rejects a real Herdr directory under scratch config" {
+    mkdir -p "${TMP}/scratch/herdr"
+    _assert_unsupported_herdr_root "${TMP}/scratch"
+}
+
+@test "#1208: assemble rejects an absolute Herdr alias to a different directory" {
+    mkdir -p "${TMP}/scratch" "${TMP}/other-herdr"
+    ln -s "${TMP}/other-herdr" "${TMP}/scratch/herdr"
+    _assert_unsupported_herdr_root "${TMP}/scratch"
+}
+
+@test "#1208: assemble rejects a relative Herdr alias even to the masked directory" {
+    mkdir -p "${TMP}/scratch" "${HOME}/.config/herdr"
+    ln -s ../home/.config/herdr "${TMP}/scratch/herdr"
+    _assert_unsupported_herdr_root "${TMP}/scratch"
+}
+
+@test "#1208: assemble rejects a dangling Herdr alias to a different path" {
+    mkdir -p "${TMP}/scratch"
+    ln -s "${TMP}/absent-herdr" "${TMP}/scratch/herdr"
+    _assert_unsupported_herdr_root "${TMP}/scratch"
+}
