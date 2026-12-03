@@ -17,7 +17,7 @@ worktool 對 tmux 的依賴多半是隔離而非功能：產品從不自動啟�
 
 ## 決策
 
-1. 盒內多工器為 herdr，不裝 tmux。tmux 完全移除、無過渡；host 的 `~/.tmux.conf` 與 `~/.config/herdr/` 一樣不讀不寫（ADR 0004、ADR 0006）。
+1. 盒內多工器為 herdr，不裝 tmux。tmux 完全移除、無過渡；host 的 `~/.tmux.conf` 保持原狀（ADR 0004、ADR 0006）。
 2. 隔離機制（本機 socket 層，保證並有測試）：
    - 盒子使用自己的 HOME（ADR 0002 決策 1），盒內 herdr 的 socket 與 sessions 因此落在盒 HOME 底下。
    - 建立盒子時釘死 `HERDR_SOCKET_PATH` 指向盒 HOME 底下的 socket（#1129）。
@@ -28,10 +28,12 @@ worktool 對 tmux 的依賴多半是隔離而非功能：產品從不自動啟�
 4. 遠端模型：box 可經 `herdr --remote` 或 `herdr machine`（ssh）連遠端 herdr server。盒預設不連結 host 的 `~/.ssh`，使用者在盒內自建專用金鑰連遠端與 GitHub；盒內 ssh 設定盡力拒絕解析到 host 的目標（#1130）。遠端正向案例由 CI 替身（sibling 容器含 sshd 與固定版本 herdr，#1135）與實機（VM）證據各驗一次。
 5. 保證邊界：本機 socket 層（決策 2）是保證，有測試。網路層不在保證內：使用者蓄意把 host 已授權的金鑰放進盒內，再 ssh 回 host，不在保證內。distrobox 照原樣使用、不修改，也不另開網路命名空間。
 6. 舊 tmux 隔離產物的遷移：host `distrobox.conf` 中 ADR 0002 補記建立的 tmux 受管區塊，在 `just box setup` 時遷移為 herdr 區塊或清除，不留 tmux 殘餘（#1131）；盒內 `TMUX_TMPDIR` 與 tmux 套件隨 `box/dev.ini` 移除（#1128）。
+7. 盒內設定共享（#1137）。有獨立 HOME 的盒子從 host 的 `~/.config/herdr/` 逐項連結 `config.toml`、`status.sh`、`lib_stat.sh`、`shell/`、`plugins/`。這五項是使用者已安裝的 user config。盒 HOME 下的 `.config/herdr` 是實體目錄，存放 socket 與 `sessions/`，machine catalog 則留在盒 HOME 的 `.local/state/herdr/`。狀態檔 `link=` 只能共享前述五個 herdr 設定項目，會略過指向其父目錄或執行期狀態的項目。來源的連結鏈若懸空、經過 host HOME 以外或指向 herdr 執行期狀態，會警告並略過該項。盒內 sh／Bash 及 fish 的啟動設定從盒 HOME 下的 `shell/` 載入各自的 `herdr-machine` 輔助檔。
+   - 連結守門保護盒 HOME 下 herdr 使用的路徑。Distrobox 仍可用絕對路徑存取掛載的 host HOME 和 `/run/host`。
 
 ## 影響
 
-- ADR 0002 決策 3 的預設 user config 清單移除 `.ssh`（由 #1130 實作）。herdr 設定只以個別檔案共享到盒 HOME（例如 `config.toml`、`status.sh`、`lib_stat.sh`、`shell/`、`plugins`），不共享整個 `~/.config/herdr`：盒 HOME 的 `.config/herdr` 為私有真實目錄，socket 與 sessions 不共享，`link` 機制拒絕連結該目錄、socket 與 sessions（#1137）。
+- ADR 0002 決策 3 的預設 user config 清單移除 `.ssh`（#1130），並加入決策 7 的五個 herdr 設定項目（#1137）。
 - 多一個供應鏈與網路依賴：二進位來源、版本與 sha256 要隨 box 映像維護，與 ADR 0011（host 最小依賴）、ADR 0013（相容性）、ADR 0021 至 0023（套件快取與映像建置）一併考量。
 - 誤對 host server 下 `herdr server stop` 會殺掉 host 全部 pane，風險高於 tmux，所以洩漏矩陣必須涵蓋 `session list`、`status`、`pane list`、`server stop`。
 - 測試判準由「`tmux ls` 不列對方」改為決策 2 的判準；`herdr` 無參數會開 TUI，測試只用 `server`、`session list`、`status`、`api` 等非互動入口。

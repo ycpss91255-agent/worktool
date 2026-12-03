@@ -5,3 +5,7 @@ if test -z "$HOME"; or test "$HERDR_SOCKET_PATH" != "$HOME/.config/herdr/herdr.s
         set --erase --global $_worktool_herdr_name
     end
 end
+
+if test -n "$HOME"; and test -f "$HOME/.config/herdr/shell/herdr-machine.fish"; and test -r "$HOME/.config/herdr/shell/herdr-machine.fish"
+    source "$HOME/.config/herdr/shell/herdr-machine.fish"
+end

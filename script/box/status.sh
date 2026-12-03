@@ -176,6 +176,7 @@ _report_links() {
         case "$(link_state "${_rel}" "${_box_home}")" in
             linked)         _state="linked" ;;
             missing-source) _state="missing source" ;;
+            unsafe-source)  _state="unsafe herdr source" ;;
             blocked)        _state="blocked by existing file" ;;
             *)              _state="not linked yet; run: just box assemble" ;;
         esac

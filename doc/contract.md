@@ -3,7 +3,7 @@
 本文件是 worktool 對使用者的契約：要解決什麼、做什麼、不做什麼、承諾什麼。內容全部來自 #200 的定案，以及之後已採納的 ADR（[`adr/0002-box-owns-its-home.md`](adr/0002-box-owns-its-home.md)、[`adr/0003-latency-gate-inconclusive.md`](adr/0003-latency-gate-inconclusive.md)）；未定案的事不寫進來。
 
 - 契約放在 `doc/contract.md`，是本 repo 文件結構唯一偏離 skill 慣例之處：契約要與程式在同一個 PR 審查，避免兩者悄悄脫鉤（#200 第 8 點）。
-- 名詞：**tool config** 是盒內工具的設定（例如 tmux、fish、nvim）；**user config** 是使用者自己的設定與憑證（例如 `~/.ssh`、金鑰、token）。避免說「dotfiles」：它同時指這兩種，而 worktool 對兩者的承諾正好相反。
+- 名詞：**tool config** 是盒內工具的設定（例如 fish、nvim）；**user config** 是使用者自己的設定與憑證（例如 `~/.ssh`、金鑰、token）。避免說「dotfiles」：它同時指這兩種，而 worktool 對兩者的承諾正好相反。
 - 每條承諾都附「驗證：」一行，寫明由哪個測試或哪個人類驗收項目檢查；還沒有檢查的標「待驗」（不變量 7：對外承諾必須黑箱可驗）。「待驗」不是豁免，是還沒兌現的檢查。
 
 ## 1. 要解決的痛點
@@ -15,7 +15,7 @@
 ## 2. worktool 做的事
 
 - **核心承諾：驅動裝好之後，一個指令建好 worktool 環境。** 建好的意思是：開終端即在盒內、盒內工具可用、tool config 就位。驅動與 GUI app 是例外，各自是獨立的 host install script，不在那一個指令內（見第 3 節）。目前 assemble（`just box assemble`）與終端進盒設定（`just box setup`）還是兩個指令，tool config 要到 M5 才開始放進盒子 HOME。
-  - 驗證：待驗（整條承諾尚無從公開入口一次跑完的測試）。已有的部分檢查：`test/system/real_engine_spec.bats` 以真實 docker 引擎從 `box/dev.ini` 建出 dev 盒並在盒內執行 `rg`／`fzf`／`tmux`／`fish`，並以真的 ghostty 視窗證明受管區塊的指令會在盒內跑起 fish（ghostty chain 案例）。
+  - 驗證：待驗（整條承諾尚無從公開入口一次跑完的測試）。已有的部分檢查：`test/system/real_engine_spec.bats` 以真實 docker 引擎從 `box/dev.ini` 建出 dev 盒並在盒內執行 `rg --version`／`fzf --version`／`herdr --version`／`fish --version`，並以真的 ghostty 視窗證明受管區塊的指令會在盒內跑起 fish（ghostty chain 案例）。
 - **tool config 隨重建回來。** tool config 在 repo 內只有一份（不變量 2），重建時就位在盒子自己的 HOME。盒子使用獨立 HOME（[ADR 0002](adr/0002-box-owns-its-home.md)，預設 `~/<盒名>-box`，dev 盒為 `~/dev-box`，可用 `just box assemble --home <路徑>` 指定），tool config 只放在盒子 HOME。
   - 驗證：待驗（tool config 從 M5 起才放進盒子 HOME，尚無「重建後 tool config 仍在」的測試）。盒子 HOME 本身已有檢查：`test/system/real_engine_spec.bats` 的 #198 案例（盒內 `$HOME` 就是 `--home` 指定的路徑；已存在的盒子給了不同的 `--home` 以結束碼 1 拒絕且盒子 HOME 不變）；`test/unit/assemble_spec.bats` 的 #198 案例（預設路徑、`--home` 的驗證與紀錄）。
 
@@ -27,8 +27,8 @@
 
 ## 3. worktool 不做的事
 
-- **不管 user config。** `~/.ssh`、金鑰、token 等 worktool 不寫、不進 repo。依 ADR 0002 決策 3，#199 以 symlink 從 host HOME 帶入預設的 `.gitconfig`、`.gnupg`、`.config/gh`（預設不含 `.ssh`，ADR-0026 決策 4、#1130；要的話在狀態檔寫 `link=.ssh`）及狀態檔 `link=` 指定的有效項目，不複製或修改 host 那份。來源不存在、盒內同名項目非預期連結，或盒子 HOME／項目的父目錄不安全時會跳過。
-  - 驗證：`test/integration/assemble_spec.bats`（建立連結與既有項目保留）；`test/unit/link_spec.bats`（既有檔案與外來連結不覆蓋）。
+- **不管 user config。** `~/.ssh`、金鑰、token 等 worktool 不寫、不進 repo。依 ADR 0002 決策 3，#199 以 symlink 從 host HOME 帶入預設的 `.gitconfig`、`.gnupg`、`.config/gh`（預設不含 `.ssh`，ADR-0026 決策 4、#1130；可在狀態檔明確選用 `link=.ssh`）、ADR-0026 決策 7 的五個 herdr 設定項目，以及狀態檔 `link=` 指定的有效項目。worktool 不複製或修改 host 原始檔，也保留盒內既有使用者資料。來源不存在、盒內已有同名項目或父目錄不安全時會略過。獨立盒 HOME 的 herdr 執行期目錄須保持獨立，assemble 會拒絕已存在的不安全路徑。見 [herdr 設定共享](manifest.md#herdr-設定共享)。
+  - 驗證：`test/integration/assemble_spec.bats`（建立連結與既有項目保留）；`test/unit/link_spec.bats`（既有檔案與外來連結不覆蓋、herdr 設定共享與連結限制）。
 - **不在 host 用 apt 裝 CLI／TUI 工具。** CLI／TUI 工具一律裝在盒內，盒子清單只有 `box/dev.ini` 一份。
   - 驗證：待驗（尚無檢查「沒有任何腳本在 host 呼叫 apt」的測試）。盒內安裝的部分由 `test/system/real_assemble_spec.bats` 檢查：真實 distrobox 送到容器管理器的建立容器的請求帶有清單裡的套件。
 - **不寫 host shell 設定。** host 與盒子互不干擾：用非 ghostty 開的終端拿到的是 worktool 沒碰過的 host shell。`just box setup` 只寫 worktool 自己的狀態檔與終端設定裡標記的受管區塊（見 [`enter.md`](enter.md)）。盒子使用獨立 HOME 是這條的機制（#196、[ADR 0002](adr/0002-box-owns-its-home.md)）；ADR 0002 也寫明 `--home` 不是隔離，盒內仍能以絕對路徑讀寫 host HOME。

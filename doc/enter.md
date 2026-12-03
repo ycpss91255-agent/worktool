@@ -23,11 +23,9 @@ profile** 的邊界最乾淨(不影響 ssh、cron、非互動 shell、scp);host 
 只動 HOME / `XDG_CONFIG_HOME` 底下的檔案;不裝任何東西、不動 host 的 shell rc、
 不需要 root。
 
-盒內前提:fish 與 tmux。`box/dev.ini` 自 M3(issue #160)起在 `additional_packages`
-裝 `tmux fish`(與 M2 的 `ripgrep fzf` 並列)。M3 只裝套件;它們的設定
-(dotfiles、主題、plugin)留 M5。
+盒內登入 shell 為 fish，由 `box/dev.ini` 宣告安裝。多工器 herdr 由映像預烘，進盒後可手動啟動。
 
-## 決策:終端不自動開 tmux;盒內的 tmux 用盒子自己的 server(issue #179)
+## 終端直接進盒，herdr 使用盒內 socket
 
 建盒時，`just box assemble` 僅在呼叫 distrobox assemble 的環境中固定
 `SHELL=/usr/bin/fish`（#472）。distrobox 1.8 create 記錄其 basename `fish`，
@@ -37,17 +35,8 @@ init 安裝 manifest 的 fish 套件後，在盒內解析執行檔並設定使�
 這項設定在建盒時生效，既有 bash 盒須由使用者移除後重新 assemble。
 enter 的明確命令、首次初始化進度與逾時，以及盒內環境隔離各由既有進盒流程處理。
 
-M3 實機驗收(PR #157)出現**假成功**:受管命令原本是
-`'<distrobox>' enter dev -- tmux new -A -s main`,而 `distrobox-create` 固定把
-host 的 `/tmp` 掛進盒內(`--volume /tmp:/tmp`),tmux 的預設 socket
-(`/tmp/tmux-<uid>/default`)因此盒內外共用。host 上已經有 tmux server 時,`-A`
-直接附著到 host 的 session:使用者看到 fish prompt、以為進了盒,其實在 host。
-CI 沒抓到,因為測試環境沒有既有的 host tmux server。維護者定案(2026-09-29
-grilling)的目標行為:
-
-1. **開終端**:`ghostty -> enter.sh wrapper -> '<distrobox>' enter dev -> 盒內 fish`(盒內使用者的登入
-   shell)。不自動啟動、不自動附著 tmux;**沒有**任何 tmux 相關的決策或選項
-   (`--tmux inside|host` 移除,setup 不再寫 `tmux` 這個 key,舊 key 保留為非受管資料)。
+1. **開終端**：Ghostty 透過 `enter.sh` 呼叫 distrobox，直接進入盒內 fish。
+   進盒流程只啟動登入 shell（或執行明確傳入的命令），不會啟動或附著多工器（#179、#1134）。
 2. **盒內自己開 herdr**時，以盒子 HOME 下的 `.config/herdr/herdr.sock` 連線。
    assemble 在建盒時將這個路徑傳入 `HERDR_SOCKET_PATH`（#1129、ADR-0026）。
    由於 `distrobox enter` 會轉送呼叫端的 pane 環境，worktool 在兩處清除它。
@@ -64,12 +53,15 @@ grilling)的目標行為:
 
    受管 Ghostty 命令、`distrobox enter dev` 與 `distrobox enter dev -- <命令>`
    都經過第一道。盒內登入 shell 另有第二道，涵蓋 host 受管區塊缺少或未讀取的情況。
-3. **tmux 設定**:worktool **不讀也不寫** host 的 `~/.tmux.conf`;tmux 設定屬於工具
-   設定,放在盒子自己的 HOME(#196,M5)。
+3. **遠端與保證邊界**：在盒內用 `herdr --remote` 或 `herdr machine` 經 SSH
+   連遠端 server，金鑰由使用者在盒內自建。本機 socket 隔離以盒子有獨立 HOME 為前提。若以 `--home ~` 共用
+   host HOME，socket 路徑也會共用。盒子與 host
+   共用網路，盒內 SSH 預設盡力拒絕連回 host；自行設定 SSH 或放入 host 已授權金鑰
+   的情況超出保證範圍。見 [ADR-0026](adr/0026-box-multiplexer-herdr.md)。
 
-舊版留下的東西:設定檔裡的 `tmux=` / `tmux.source=` 行**不再是決策**——不報告、
-不當成壞值拒絕,`just box setup` 更新時保留為非受管 key;`~/.tmux.conf` 裡若有
-舊版寫的受管區塊,worktool 不會動它,請自行刪除(M3 尚未發布,只有驗收機器上會有)。
+歷史相容性：舊版 `tmux=`／`tmux.source=` 保留為非受管資料，status 略過；
+`--tmux` 已移除。早期受管命令曾因共用 `/tmp` 而附著到 host 的 tmux
+（PR #157、#179）。setup 會遷移舊的 distrobox.conf 受管區塊（#1131）。
 
 ## 進盒設定(just box setup / status)
 
@@ -80,7 +72,7 @@ grilling)的目標行為:
 | 選項 | 值 | 預設 | 意義 |
 |------|----|------|------|
 | `--auto-enter` | `yes` \| `no` | `yes` | 要不要自動進盒。`no` = 還原 host shell:移除受管區塊,並印出移除了什麼 |
-| `--terminal` | `ghostty` \| `none` | PATH 上有 **ghostty 執行檔** -> `ghostty`;否則 `$XDG_CONFIG_HOME/ghostty` 或 `~/.config/ghostty` 存在 -> `ghostty`;都沒有才 `none`(見下方「偵測 ghostty:看執行檔,不是看設定目錄」) | 要管理哪個終端的 profile。`ghostty` = 受管 command `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box '<盒>'`,得到盒內的登入 shell(fish),後面不接 tmux;`<distrobox>` 是 setup 當下解析出的**絕對路徑**,且已 quote(見下方「受管 command 寫絕對路徑」與「受管 command 的 shell quoting」)。`none` = 不寫任何終端 profile(決策照樣存進設定檔;log 會告訴你手動進盒的指令) |
+| `--terminal` | `ghostty` \| `none` | PATH 上有 **ghostty 執行檔** -> `ghostty`;否則 `$XDG_CONFIG_HOME/ghostty` 或 `~/.config/ghostty` 存在 -> `ghostty`;都沒有才 `none`(見下方「偵測 ghostty:看執行檔,不是看設定目錄」) | 要管理哪個終端的 profile。`ghostty` = 受管 command `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box '<盒>'`,直接進入盒內登入 shell（fish）;`<distrobox>` 是 setup 當下解析出的**絕對路徑**,且已 quote(見下方「受管 command 寫絕對路徑」與「受管 command 的 shell quoting」)。`none` = 不寫任何終端 profile(決策照樣存進設定檔;log 會告訴你手動進盒的指令) |
 | `--box` | 容器名(`[A-Za-z0-9][A-Za-z0-9_.-]*`) | `dev` | 要進哪個盒 |
 | `--distrobox` | 絕對路徑的可執行檔 | PATH 上解析到的那一個 | 要寫進受管 command 的 distrobox。PATH 上找不到、又沒給這個選項時,整次執行被拒絕(見下方「受管 command 寫絕對路徑」) |
 | `--dry-run` | — | — | 印出每個決策與每個會寫 / 會移除的檔案,**什麼都不寫**(連設定檔都不寫) |
@@ -100,7 +92,7 @@ exit 2。
 |------|------|
 | `$XDG_CONFIG_HOME/worktool/config`(預設 `~/.config/worktool/config`) | **單一設定檔**:每個決策一行 `key=value` 加一行 `key.source=default\|user`(`auto-enter`、`terminal`、`box`);另有 assemble 寫的 `home` / `home.source` 與使用者的 `link=`。讀寫一律經過 `lib/config.sh`,setup 只就地更新自己的 key,其他行逐位元組保留 |
 | `$XDG_CONFIG_HOME/ghostty/config.ghostty`（已存在時），否則 legacy `ghostty/config` | 受管區塊:`command = '<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box '<盒>'` |
-| `$XDG_CONFIG_HOME/distrobox/distrobox.conf` | 受管區塊(**每次**都寫,`--auto-enter no` 也保留):進 `<盒>` 時 `unset TMUX TMUX_PANE` 的一行 shell,`distrobox-enter` 組 `exec` 請求前 source 它(issue #179,見上方「決策」第 2 點) |
+| `$XDG_CONFIG_HOME/distrobox/distrobox.conf` | 受管區塊(**每次**都寫,`--auto-enter no` 也保留):進 `<盒>` 時清除 host herdr pane 環境的一行 shell，`distrobox-enter` 組 `exec` 請求前讀取（#1131，見上方第 2 點） |
 
 Ghostty 選檔規則（#173）：`config.ghostty` 已存在就用它，否則用 legacy
 `config`；兩檔都不存在時只建立 legacy，永不主動建立 `config.ghostty`。
@@ -126,7 +118,7 @@ Ghostty 已在執行時，必須先重新載入設定（Linux 預設快捷鍵 `C
 保留使用者原有視窗；setup 不會關閉它們。還原 host shell 後也需重新載入還原的設定。
 未改動 Ghostty 設定（`unchanged`、沒有區塊可移除或 `--dry-run`）時不印此提示。
 
-`~/.tmux.conf` 不在清單裡:worktool 不讀也不寫它(issue #179)。
+host 的 `~/.config/herdr` 由使用者管理。盒內設定見 [herdr 設定共享](manifest.md#herdr-設定共享)。
 
 受管區塊以兩行標記包住,**一個檔案恰好一個**,重跑時**原地取代**(不會重複、
 使用者自己的行原封不動),`--auto-enter no` 時整塊移除。改寫既有檔案時保留它原本的
@@ -348,7 +340,7 @@ $ just box setup --dry-run --box work
 [INFO] box: work (user)
 [INFO] distrobox: /home/me/.local/bin/distrobox (absolute path written into the managed command)
 [INFO] dry-run: would write /home/me/.config/worktool/config
-[INFO] dry-run: would write /home/me/.config/distrobox/distrobox.conf (managed block: for _worktool_a in "$@"; do ... 'work') unset TMUX TMUX_PANE; ...)
+[INFO] dry-run: would write /home/me/.config/distrobox/distrobox.conf (managed block: for _worktool_a in "$@"; do ...; done; [ ... != 'work' ] || unset HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH; ...)
 [INFO] dry-run: would write /home/me/.config/ghostty/config.ghostty (managed block: command = '/home/me/worktool/script/box/enter.sh' --distrobox '/home/me/.local/bin/distrobox' --box 'work')
 ```
 
@@ -389,15 +381,22 @@ distrobox: not found on PATH (install distrobox, then re-run: just box setup)
 但使用者機器上可能還有先前寫入的區塊,所以報告仍然認得並指出它。
 
 `home:` 前面是 user config 連結(issue #199,由 `just box assemble` 建立,見
-[`manifest.md`](manifest.md)「user config 連結」),每一項一行,四種狀態(`.aws` 那行是 `link=.aws` 的例子;最後一行是舊版預設 `.ssh` 連結的提示,#1130):
+[`manifest.md`](manifest.md)「user config 連結」)，每一項一行。下列 `.aws` 為自訂的 `link=.aws`，其餘設定項目為預設，最後一行是舊版 `.ssh` 連結的提示。
 
 ```text
 link: /home/me/dev-box/.gitconfig -> /home/me/.gitconfig (linked)
 link: /home/me/dev-box/.gnupg -> /home/me/.gnupg (blocked by existing file)
 link: /home/me/dev-box/.aws -> /home/me/.aws (missing source)
 link: /home/me/dev-box/.config/gh -> /home/me/.config/gh (not linked yet; run: just box assemble)
+link: /home/me/dev-box/.config/herdr/plugins -> /home/me/.config/herdr/plugins (unsafe herdr source)
 link: /home/me/dev-box/.ssh -> /home/me/.ssh (old default link, no longer managed; remove it, or add link=.ssh to keep it)
 ```
+
+若盒內仍有舊版預設建立的 `.ssh` 連結，且目前未以 `link=.ssh` 選用，status
+會另外回報狀態 `old default link, no longer managed`。
+
+預設略過 host 的 `~/.ssh`（#1130）。依 #1137，herdr 設定按項目共享，盒內 socket、
+sessions 與 machine 設定留在盒子自己的目錄。見 [共享規則](manifest.md#herdr-設定共享)。
 
 盒子 HOME 就是 `home:` 那行的值,也就是 `just box assemble` 記下的那一個(#198),
 連結報告與 `home:` 讀的是設定檔裡同一個 `home=`。還沒記錄時連結只有一行;記錄的
@@ -432,9 +431,8 @@ wrapper 遺失時需先還原 repo；執行權限遺失時，setup 會恢復執�
 distrobox。可手動執行 `just box enter`;它最後
 `exec <distrobox> enter <盒> [-- <指令>...]`。依 issues #179／#180／#360,
 `just box setup` 寫出的終端受管 command 呼叫 repo 內 wrapper 的絕對路徑,明確傳入
-已引用的 distrobox 絕對路徑與盒名。wrapper 最後進盒內 fish,不自動開 tmux。
-wrapper 仍呼叫 distrobox enter,因此 distrobox.conf 的受管區塊繼續清除
-TMUX／TMUX_PANE。首次進度、log 與逾時也適用於 Ghostty 自動進盒。
+已引用的 distrobox 絕對路徑與盒名。wrapper 直接進盒內 fish。
+distrobox.conf 的受管區塊會清除呼叫端帶入的 herdr 環境。首次進度、log 與逾時也適用於 Ghostty 自動進盒。
 
 ### 選項
 
@@ -514,8 +512,7 @@ $ just box enter
 絕不讀寫真實 home。只有「偵測」會碰到執行檔:自 issue #175 起 setup 會
 `command -v ghostty` / `command -v distrobox`,所以相關案例在自己的 tmpdir 裡放
 一支假的、再把那個目錄接到 PATH 前面(單元與整合層沒有任何測試需要**真的**
-distrobox 或 tmux 跑起來;真 ghostty 的部分在 integration 的 ghostty 組,真盒與
-host tmux server 的部分在 system-real):
+distrobox 跑起來。真 Ghostty 的部分在 integration 的 ghostty 組，真盒在 system-real：
 
 - 單元:`test/unit/setup_spec.bats` —— 預設值與每行 `[INFO]` log、user 覆蓋標
   `(user)`、`--key=value`、user 選擇跨次保留 / default 重算、ghostty 區塊只寫一次且
@@ -531,7 +528,7 @@ host tmux server 的部分在 system-real):
   無效值、`--terminal none` / `--auto-enter no` 在沒有 distrobox 的機器上照常可用、
   安裝路徑含空白 / `$` 與反引號 / 雙引號三種 quoting 案例(都實際執行寫出來的
   command,並斷言 `$(...)` 與反引號的 sentinel 檔沒有被建立)與單引號;issue #179
-  一組:受管 command 後面不接任何東西(沒有 tmux)、`--tmux` 是未知選項(exit 2)、
+  一組:受管 command 直接進盒。歷史相容案例另驗 `--tmux` 是未知選項(exit 2)、
   `~/.tmux.conf` 不論哪種決策都不被讀寫(內容與權限不變)、舊設定檔的 `tmux=` 行被
   忽略並保留為非受管 key;distrobox.conf 受管區塊每次都寫、`--terminal none` /
   `--auto-enter no` 保留且冪等、跟著 `--box` 改、`--dry-run` 不寫;
@@ -548,13 +545,13 @@ host tmux server 的部分在 system-real):
   `--help` / 未知選項,以及 `distrobox:` 那行的四種狀態(runnable / NOT
   RUNNABLE / 裸名字 / PATH 上找不到)與記錄形狀的解碼(單引號、舊版沒有 quote 的
   絕對路徑、舊版後接 `-- tmux new -A -s main` 的形狀);未記錄盒子 HOME 時報告是九行(含
-  `distrobox.conf:` 區塊 present / absent)、沒有 tmux 行,
+  `distrobox.conf:` 區塊 present / absent)，沒有多工器決策。歷史相容案例驗證
   舊設定檔的 `tmux=` 行與 `~/.tmux.conf` 裡的區塊既不報告也不拒絕;
   `test/unit/justfile_spec.bats` —— `just box setup` / `just box status` 原封轉發
   argv、真腳本在暫時 HOME 下的 `--dry-run` / `status`、壞選項由腳本而非 justfile
   拒絕。三個都是 `test.sh` 的**必要 spec**。
 - 整合:`test/integration/setup_spec.bats` —— `setup` 之後 `status` 的來回:ghostty
-  區塊 present、沒有 tmux 行也沒有 `~/.tmux.conf`、`--terminal none` 與
+  區塊 present、沒有多工器決策、`--terminal none` 與
   `--auto-enter no` 後 absent、`--dry-run` 後什麼都沒存、setup 的 log 與 status 的
   報告逐行一致;issue #175 再加兩案:setup 真的寫出來的 ghostty command(先從
   **已 quote 的**形狀解回來)在 `env -i
@@ -563,46 +560,18 @@ host tmux server 的部分在 system-real):
   `runnable` 變成 `NOT RUNNABLE`。
   `test/integration/ghostty_config_spec.bats`(ghostty 組)—— 真的 ghostty
   `+show-config` 解析出的生效 `command` 是**絕對路徑**(並 refute 裸名字那一行)、
-  後面不接 tmux(issue #179),
+  直接進盒(issue #179),
   絕對路徑版本仍被 `+validate-config` 接受,PATH 上沒有 distrobox 時整次執行被
   拒絕(不再寫任何檔案),以及安裝路徑含空白 / `$(...)` / 雙引號時,把**真 ghostty
   回報的生效值**丟進 `/bin/sh -c` 仍只會執行那一個執行檔(sentinel 檔不存在)。
-- 系統:`test/system/real_assemble_spec.bats` —— 真 distrobox 把 `box/dev.ini` 解成
-  的 create 請求帶 `--env TMUX_TMPDIR`(在 image 之前,
-  是 docker 的容器環境,值由 assemble 依盒子 HOME 傳入)與建立該目錄的 `--init-hooks`;
-  `test/system/real_enter_env_spec.bats` —— 真的 distrobox-enter(`--dry-run`,印出
-  它會送出的 `exec` 請求):對照案例先證明沒有 distrobox.conf 區塊時請求裡**有**
-  host pane 的 `--env=TMUX=` / `--env=TMUX_PANE=`;交付的 setup.sh 寫出區塊後,
-  每種進盒形狀(`enter dev`、`-- tmux ...`、`-- /usr/bin/tmux ...`、`-- sh -l`、
-  `--name dev`、`-n dev -e ...`)的請求都沒有這兩個,呼叫端其他變數照常帶進;
-  其他盒維持上游行為;另以真的 distrobox-enter 當**判定目標盒的 oracle**:同一張
-  選項文法表逐列跑 `--dry-run`,請求裡的容器名是 `dev` 時不得帶 `TMUX` /
-  `TMUX_PANE`,是其他盒時必須帶;
-  `test/system/real_engine_spec.bats`(system-real,真 engine + 真 ghostty)——
-  ghostty 鏈的標記檔斷言回答的是盒內 fish、寫檔的程序在 dev 容器的 mount namespace
-  (不是 runner 的)、不在 tmux 底下、節點名等於 `docker inspect dev`(runner 自己
-  沒有 fish,preflight 先證明;`/run/.containerenv` 是 podman 的檔案,docker 建的
-  盒子沒有,所以不拿它當證據);issue #179 兩案:**runner(host 端)先開
-  一個 tmux server(session `main`,正是舊命令 `-A` 會附著的名字)**,再以
-  setup.sh 實際寫出的受管 command 原樣開窗、由 ghostty `input` 把 payload 打進落地的
-  shell,證明仍落在盒內 fish;以及 host 有 tmux server 時盒內 `tmux` 得到的是盒子
-  自己的 server(pid 不同、mount namespace 等於 dev 容器、socket 在
-  `TMUX_TMPDIR` 底下、`tmux ls` 只列盒內 session);再加 issue #179 的**矩陣**
-  (codex 第 4 輪):進盒路徑(受管 ghostty 命令、`distrobox enter dev`、
-  `-- <命令>`、`-- <真 tmux>`、`sh -l` / `fish -l` 登入 shell)× host 狀態(沒有
-  host tmux / host tmux server 在跑且呼叫端環境帶著它的 `TMUX`、`TMUX_PANE`)×
-  tmux 呼叫(`tmux ls`、`tmux new`、`tmux new -A -s main`、`tmux attach`,後兩者
-  在 script(1) 給的終端上),每格都要:盒內看不到 `TMUX` / `TMUX_PANE`、盒子
-  server 停著時 `tmux ls` 什麼都不列、四種呼叫都到同一個 server——socket 在盒子
-  `TMUX_TMPDIR` 底下、行程在 dev 容器的 mount namespace 且根目錄有引擎的容器檔、
-  不是 host server 的 pid——且 host server 只列自己的 `main`。每格另驗 issue 的
-  目標 1(進盒後、probe 自己的 tmux 之前,盒內 mount namespace 裡沒有任何 tmux
-  行程;h1 時 host server 沒有 client、h0 時沒有被啟動任何 host server)與目標 3
-  (host 端的 `~/.tmux.conf` sentinel 在 setup.sh 與每格之後逐位元組不變;盒內
-  server 以 `#{config_files}` 證明讀的是盒子自己的 `$HOME/.tmux.conf`——#198 給盒子
-  獨立 HOME 之前,盒子的 `$HOME` 就是 host HOME,所以同一個檔案;斷言綁的是盒子的
-  `$HOME`,#198 之後自動跟著換)。另一案把既有的 `TMUX_TMPDIR` 改成 mode 755、
-  擁有者 1:1,重啟盒子後斷言回到 700 與盒內使用者。
+- 系統：`test/system/real_assemble_spec.bats` 驗證 create 請求帶
+  `--env HERDR_SOCKET_PATH`，值由 assemble 依盒子 HOME 傳入。
+  `test/system/real_enter_env_spec.bats` 使用真實 `distrobox-enter --dry-run`，
+  驗證未設定受管區塊時會轉送 host herdr 環境，以及設定後只對目標盒清除。
+  `test/system/real_engine_spec.bats` 驗證 Ghostty 直接進入盒內 fish、真盒的
+  socket 路徑，以及 fish 啟動時保留盒內 pane 環境、清除外來環境。
+  #1133 待驗的矩陣涵蓋 `session list`、`status`、`pane list` 與 `server stop`，
+  判準是只能操作盒內 server。
 - 延遲 gate(#374):`just box bench` 在隔離的暫存設定中執行 setup,讀取真正寫出的
   受管 command,再透過 `enter.sh` wrapper 執行 enter / shell / inbox 各指標的
   payload。enter 與 shell 在 host 計時,包含 wrapper 與首次啟動檢查;inbox

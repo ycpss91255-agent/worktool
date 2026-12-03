@@ -517,3 +517,22 @@ _OWN_OUT='home=/srv/new\nlink=~/.aws\nlink=~/.aws\nhome.source=user\n   \nfuture
     assert_success
     assert_equal "$(stat -c %a "${CONFIG}")" "640"
 }
+
+@test "assemble refuses existing symlinks that expose host herdr state (#1137)" {
+    local box_home="${HOME}/dev-box" host_config="${HOME}/.config/herdr" path
+    mkdir -p "${host_config}/sessions/host-probe"
+    touch "${host_config}/herdr.sock"
+
+    for path in .config .config/herdr .config/herdr/herdr.sock .config/herdr/sessions \
+        .config/herdr/sessions/host-probe; do
+        mkdir -p "$(dirname -- "${box_home}/${path}")"
+        ln -s "${HOME}/${path}" "${box_home}/${path}"
+        run "${ASSEMBLE}"
+        assert_failure 1
+        assert_output --partial "${box_home}/${path}"
+        assert_output --partial 'private herdr'
+        [[ ! -e "${RECORD}" ]] || fail "distrobox create was called"
+        [[ -L "${box_home}/${path}" ]] || fail "the existing link was removed"
+        rm -- "${box_home}/${path}"
+    done
+}

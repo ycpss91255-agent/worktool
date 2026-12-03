@@ -7,8 +7,9 @@
 # implemented to pass (GREEN).
 #
 # Contract under test:
-#   - The default list is ~/.gitconfig ~/.gnupg ~/.config/gh (no ~/.ssh,
-#     ADR-0026 decision 4, issue #1130); the state file ($XDG_CONFIG_HOME/worktool/config) extends it with
+#   - The default list includes ~/.gitconfig, ~/.gnupg, ~/.config/gh, and
+#     individual herdr settings. It excludes ~/.ssh (ADR-0026 decision 4).
+#     The state file ($XDG_CONFIG_HOME/worktool/config) extends it with
 #     `link=<path>` lines (HOME-relative, `~/` allowed). An entry outside
 #     HOME or holding a `..` component is warned about and skipped.
 #   - Each entry becomes <box home>/<path> -> $HOME/<path>, an ABSOLUTE
@@ -91,20 +92,26 @@ _host_fingerprint() {
 
 # --- the list ------------------------------------------------------------------
 
-@test "the default list is .gitconfig .gnupg .config/gh and never names .ssh (#1130)" {
+_expected_defaults() {
+    printf '%s\n' .gitconfig .gnupg .config/gh \
+        .config/herdr/config.toml .config/herdr/status.sh .config/herdr/lib_stat.sh \
+        .config/herdr/shell .config/herdr/plugins
+}
+
+@test "the default list includes herdr settings and never names .ssh (#1130, #1137)" {
     run link_defaults
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
+    assert_output "$(_expected_defaults)"
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
+    assert_output "$(_expected_defaults)"
 }
 
 @test "link=.ssh still opts in explicitly, after the defaults (#1130)" {
     _write_config 'link=.ssh'
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh\n.ssh')"
+    assert_output "$(_expected_defaults; printf '%s\n' .ssh)"
 }
 
 @test "without link=.ssh a host ~/.ssh is not linked into the box HOME (#1130)" {
@@ -155,14 +162,14 @@ _host_fingerprint() {
     _write_config 'box=dev' 'link=~/.aws' 'link=.config/nvim/' 'link=.gitconfig' "link=${HOME}/.netrc"
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh\n.aws\n.config/nvim\n.netrc')"
+    assert_output "$(_expected_defaults; printf '%s\n' .aws .config/nvim .netrc)"
 }
 
 @test "an entry outside HOME or with a .. component is warned about and skipped" {
     _write_config 'link=/etc/passwd' 'link=../escape' 'link=.config/../../x' 'link=' 'link=~'
     run --separate-stderr link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
+    assert_output "$(_expected_defaults)"
     [[ "${stderr:-}" == *"[WARN]"*"/etc/passwd"* ]] || fail "no warning for /etc/passwd: ${stderr}"
     [[ "${stderr:-}" == *"../escape"* ]] || fail "no warning for ../escape: ${stderr}"
     [[ "${stderr:-}" == *".config/../../x"* ]] || fail "no warning for .config/../../x: ${stderr}"
@@ -356,4 +363,77 @@ _host_fingerprint() {
     printf 'box-own\n' >"${BOX_HOME}/.gitconfig"
     run link_state .gitconfig "${BOX_HOME}"
     assert_output "blocked"
+}
+
+@test "herdr state and its parent directories are refused as link entries (#1137)" {
+    _write_config 'link=.config' 'link=~/.config/herdr/' \
+        "link=${HOME}/.config/herdr/herdr.sock" 'link=.config//herdr//sessions' \
+        'link=.config/herdr/sessions/host-probe' 'link=.config/herdr/machines'
+    run --separate-stderr link_entries
+    assert_success
+    for path in .config .config/herdr .config/herdr/herdr.sock \
+        .config/herdr/sessions .config/herdr/sessions/host-probe .config/herdr/machines; do
+        refute_line "${path}"
+        [[ "${stderr}" == *"'${path}'"*"private to the box"* ]] || fail "${stderr}"
+    done
+}
+
+@test "assemble links individual herdr settings and keeps runtime paths private (#1137)" {
+    local config="${HOME}/.config/herdr" entry
+    mkdir -p "${config}/"{shell,plugins,sessions/host-probe}
+    touch "${config}/"{config.toml,status.sh,lib_stat.sh,herdr.sock}
+    run link_apply "${BOX_HOME}"
+    assert_success
+    for entry in config.toml status.sh lib_stat.sh shell plugins; do
+        assert_equal "$(readlink "${BOX_HOME}/.config/herdr/${entry}")" "${config}/${entry}"
+    done
+    [[ -d "${BOX_HOME}/.config/herdr" && ! -L "${BOX_HOME}/.config/herdr" ]]
+    [[ ! -e "${BOX_HOME}/.config/herdr/herdr.sock" && ! -e "${BOX_HOME}/.config/herdr/sessions" ]]
+}
+
+@test "herdr sharing skips unavailable symlink trees with a warning (#1137)" {
+    local config="${HOME}/.config/herdr" outside="${BATS_TEST_TMPDIR}/outside"
+    mkdir -p "${config}/plugins" "${HOME}/helper-files" "${outside}" "${config}/sessions"
+    touch "${outside}/plugin.toml" "${HOME}/helper-files/herdr-machine.bash" "${config}/herdr.sock"
+    ln -s "${outside}" "${config}/plugins/outside"
+    ln -s ../../helper-files "${config}/shell"
+    ln -s missing.toml "${config}/config.toml"
+    ln -s herdr.sock "${config}/status.sh"
+    run --separate-stderr link_apply "${BOX_HOME}"
+    assert_success
+    assert_equal "$(readlink "${BOX_HOME}/.config/herdr/shell")" "${config}/shell"
+    for entry in plugins config.toml status.sh; do
+        [[ ! -L "${BOX_HOME}/.config/herdr/${entry}" ]] || fail "linked unsafe ${entry}"
+        [[ "${stderr}" == *"[WARN]"*"${config}/${entry}"*"skipped"* ]] || fail "${stderr}"
+    done
+}
+
+@test "box herdr state gets its own directory even when the host installed no settings (#1137)" {
+    run link_apply "${BOX_HOME}"
+    assert_success
+    [[ -d "${BOX_HOME}/.config/herdr" && ! -L "${BOX_HOME}/.config/herdr" ]]
+    [[ ! -e "${HOME}/.config/herdr" ]]
+}
+
+@test "the herdr machine catalog and its ancestors are refused as link entries (#1137)" {
+    _write_config 'link=.local' 'link=.local/state' 'link=.local/state/herdr' \
+        'link=.local/state/herdr/client/endpoints.json'
+    run --separate-stderr link_entries
+    assert_success
+    for path in .local .local/state .local/state/herdr .local/state/herdr/client/endpoints.json; do
+        refute_line "${path}"
+        [[ "${stderr}" == *"'${path}'"*"private to the box"* ]] || fail "${stderr}"
+    done
+}
+
+@test "a herdr link chain that leaves host HOME and returns is skipped (#1137)" {
+    local config="${HOME}/.config/herdr" outside="${BATS_TEST_TMPDIR}/outside"
+    mkdir -p "${config}/plugins" "${outside}" "${HOME}/available"
+    touch "${HOME}/available/plugin.toml"
+    ln -s "${HOME}/available" "${outside}/bridge"
+    ln -s "${outside}/bridge" "${config}/plugins/probe"
+    run --separate-stderr link_apply "${BOX_HOME}"
+    assert_success
+    [[ ! -L "${BOX_HOME}/.config/herdr/plugins" ]] || fail "linked through a path outside HOME"
+    [[ "${stderr}" == *"[WARN]"*"${config}/plugins"*"skipped"* ]] || fail "${stderr}"
 }
