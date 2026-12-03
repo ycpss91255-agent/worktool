@@ -31,7 +31,7 @@ worktool/
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)
 ├── box/                 distrobox 盒子清單
 │   ├── dev.ini          共用 dev 盒清單(distrobox-assemble 格式;M2 最小工具集)
-│   ├── herdr.pins       預烘 herdr 的唯一釘選處:版本與 amd64 / arm64 的 sha256(#1126)
+│   ├── herdr.pins       herdr 的唯一釘選處:版本與 amd64 / arm64 的 sha256(#1126)
 │   ├── herdr-install.sh 驗證釘選檔、下載、核對 sha256 後安裝(缺漏或不符即失敗)
 │   └── herdr-wrapper.sh 盒內 PATH 上的 herdr:拒絕 update / channel set,其餘 exec 真正的二進位
 ├── tool/                host 端 GUI/驅動 install script(M11/M12 佔位,.gitkeep)
@@ -124,7 +124,7 @@ worktool/
 │       ├── diagnostics.bash / interrupt_load.bash / realbox_window.bash  驗收診斷、負載與視窗測試 helper
 │       └── hook.bash    hook spec 共用:hook_json / run_hook / disable_line
 ├── dockerfile/
-│   ├── Dockerfile.box   box 映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
+│   ├── Dockerfile.box   system-real 測試盒映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
 │   ├── Dockerfile.rootless-home  rootless Docker 盒 HOME 的離線 ACL 輔助映像（#1202）
 │   ├── Dockerfile.agent  `just dev agent codex` 的 docker 容器映像:bash + git + jq + just + docker CLI + 鎖定版 codex(#1163)
 │   ├── Dockerfile.test  測試映像(bash + bats + shellcheck + just + jq + 鎖定版 distrobox)
@@ -404,7 +404,7 @@ namespace 與 recipe 前的選項），可能連純文字提及或 help 也拒�
 | `just test ui [args]` | `./script/verify/ui.sh [args]`（檢查 box 動詞與 help） |
 | `just test gate [args]` | `./script/verify/gate.sh [args]`（檢查自動 gate 與 TDD 證據） |
 | `just test evidence [args]` | `./script/verify/evidence.sh [args]`（查驗 M3 外部 CI 與流程證據） |
-| `just test realbox [args]` | `./script/verify/realbox.sh [args]`（在測試機直接執行實機驗收；需 `--allow-real-box`） |
+| `just test realbox [args]` | `./script/verify/realbox.sh [args]`（在測試機直接執行實機驗收；需 `--allow-real-box`）。5.2 視窗搜尋預算為 20 秒，清理共用期限為 10 秒，詳見 [驗收](acceptance.md) |
 | `just test publish [args] <紀錄檔>` | `./script/verify/publish.sh [args] <紀錄檔>`（開發機發佈實機紀錄到 #22 並逐位元組讀回驗證；測試機不需要 gh） |
 | `just box` | 列出 box 的動詞(`just --justfile script/box/justfile.box --list`) |
 | `just box assemble [args]` | `./script/box/assemble.sh [args]`(`--dry-run`、`--file <清單>`、`--home <路徑>`、`--help`) |
@@ -468,7 +468,7 @@ user config 以 symlink 從 host 帶入;解析、記錄與連結規則見
     入口 `script/test/system-real-entry.sh` 起巢狀 dockerd)內,以同一鎖定版 distrobox
     與**真實 docker 引擎**把交付的 `box/dev.ini` 建成真正的 `dev` 盒
     (`ubuntu:26.04`),斷言 `distrobox enter dev -- rg --version` / `fzf --version`
-    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出映像釘選版本、盒內 `command -v tmux` 找不到舊版多工器（#1128 移除套件的回歸檢查）、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
+    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出釘選版本、首次進盒的安裝紀錄與二進位檔 SHA-256 符合釘選、盒內 `command -v tmux` 找不到舊版多工器（#1128 移除套件的回歸檢查）、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
     `distrobox rm -f dev` 清理乾淨;慢(約 2-3 分鐘)。
     測試建立的容器/映像/volume 都在巢狀 daemon 內、隨 runner 銷毀,host daemon
     只留下 runner 映像 `worktool-system-real:local` 與建置快取(見

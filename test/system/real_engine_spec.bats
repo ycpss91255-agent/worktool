@@ -324,10 +324,9 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
 
 # --- (c2) the box's own HOME (issue #198) -------------------------------------
 
-# Issue #1126 (ADR-0026 decision 3): herdr is baked into the box image at the
-# version box/herdr.pins pins; self-update is refused. The case is RED until
-# the entry layers dockerfile/Dockerfile.box over the box image.
-@test "real engine (#1126): distrobox enter dev -- herdr --version prints the pinned version" {
+# The runner image prep also bakes Herdr into the box. Require init logs
+# from the delivered installer so the baked layer alone cannot satisfy this.
+@test "real engine (#1201): default assemble initializes Herdr with the pinned version and SHA-256" {
     cd "${REPO_ROOT}"
     local _pin
     _pin="$(sed -n 's/^HERDR_VERSION=//p' "${REPO_ROOT}/box/herdr.pins")"
@@ -335,8 +334,20 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- herdr --version </dev/null
     [[ "${status}" -eq 0 ]] || _diag
     assert_success
-    assert_output --partial "${_pin}"
+    assert_output "herdr ${_pin}"
     diagnostic_lines herdr "${lines[@]}"
+
+    local _arch _sha
+    run _docker exec dev dpkg --print-architecture
+    assert_success
+    _arch="${output}"
+    _sha="$(sed -n "s/^HERDR_SHA256_${_arch^^}=//p" "${REPO_ROOT}/box/herdr.pins")"
+    run _docker exec dev sha256sum /usr/local/libexec/worktool/herdr
+    assert_success
+    assert_output "${_sha}  /usr/local/libexec/worktool/herdr"
+    run _docker logs dev
+    assert_success
+    assert_line "herdr-install: herdr ${_pin} (${_arch}) verified and installed under /usr/local"
 }
 
 @test "real engine (#1126): distrobox enter dev -- herdr update is refused and the binary is not writable" {

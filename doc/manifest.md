@@ -35,7 +35,7 @@ init_hooks=mkdir -p /etc/fish/conf.d && echo <box/herdr-env.fish 的 base64> | b
 `additional_packages` 目前三個套件的來歷:`ripgrep fzf` 是 M2 為驗證 assemble 流程
 放的最小工具集;`fish` 是 **M3(issue #160)** 加的 —— `just box setup` 預設把
 終端指到 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,#5 的驗收要求「開終端即盒內 fish」。
-盒內多工器為映像預烘的 herdr（#1126、ADR-0026）。fish 的設定留在 M5。
+盒內多工器為釘選版 herdr（ADR-0026）。`just box assemble` 以唯讀方式掛載安裝器，第一次進盒時由 init hook 驗證 SHA-256 並安裝（#1201）。fish 的設定留在 M5。
 
 `additional_flags` 是 **#1129（ADR-0026）** 的盒內 socket 釘定。herdr 的預設 socket
 位於 `~/.config/herdr/herdr.sock`。host 的 herdr pane 會匯出
@@ -453,10 +453,13 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 
 ## herdr 映像層與版本升級(issue #1126,ADR-0026 決策 3)
 
-herdr 沒有 apt 套件,所以不在 `additional_packages` 裡(清單屬 #1128),而是以固定版本二進位預烘進 box 映像:
+herdr 沒有 apt 套件,所以不在 `additional_packages` 裡(清單屬 #1128)。預設 `just box assemble` 與共用這條路徑的 realbox 在第一次進盒時安裝釘選的二進位檔。
+
+- **預設盒初始化**:Worktool 將 checkout 的 `box/` 唯讀掛載至 `/usr/local/share/worktool/herdr`。盒子存在期間須保留這個 checkout 路徑，以便容器重新啟動時掛載。首次進盒時，init hook 依盒內的 dpkg 架構呼叫安裝器，驗證並安裝成功後才寫入 `/usr/local/libexec/worktool/herdr-init-done`。有此標記便跳過安裝，已成功安裝的盒子須重建才會採用新 pin。
+- **失敗與重試**:離線、下載失敗或 SHA-256 不符時，預設盒不會裝入 herdr，也不會寫入完成標記。初始化回報錯誤，之後每次嘗試進盒都會重新執行安裝。直接呼叫原生 distrobox assemble 時，若無安裝器掛載，init hook 會在 stderr 顯示警告並跳過安裝，盒子仍可繼續初始化。
 
 - **單一記錄處**:`box/herdr.pins` 記 `HERDR_VERSION`(目前 0.9.5)、`HERDR_SHA256_AMD64`、`HERDR_SHA256_ARM64`(上游 release 資產 `herdr-linux-x86_64`、`herdr-linux-aarch64` 的 sha256)。
-- **建置**:`dockerfile/Dockerfile.box` 在 `BASE_IMAGE`(`box/dev.ini` 的 `image=`)上疊一層。`box/herdr-install.sh` 依 `TARGETARCH` 以 curl 下載(所以建置的 `http_proxy` build arg 照常生效,見 ADR-0023)、核對 sha256 後才安裝;不用 `curl | sh`。缺雜湊、雜湊不是 64 個小寫十六進位字元、版本不是 `x.y.z`、下載失敗、雜湊不符,全部以明確訊息讓建置失敗(ADR-0007),且什麼都不安裝。`herdr-install.sh --check` 只驗證釘選檔。
+- **測試映像建置**:`dockerfile/Dockerfile.box` 只供 system-real runner 在巢狀 daemon 中準備測試盒映像。它依 `TARGETARCH` 使用同一個 `box/herdr-install.sh`，在 `BASE_IMAGE` 上疊加驗證過的 herdr。映像建置時的 `http_proxy` build arg 照常生效（ADR-0023）。安裝器以 curl 下載二進位檔，核對 SHA-256 後才安裝。pin 格式不合法、下載失敗或雜湊不符都會回報錯誤（ADR-0007）。`herdr-install.sh --check` 只驗證釘選檔。
 - **安裝位置**:真正的二進位在 `/usr/local/libexec/worktool/herdr`(root 擁有、模式 0555),`/usr/local/bin/herdr` 是 `box/herdr-wrapper.sh`。wrapper 拒絕 `herdr update`(含 `--session`/`--machine`/`--remote` 之後的寫法)與 `herdr channel set`,結束碼 2 並指向本節;其餘指令原樣 exec 真正的二進位。herdr 的背景檢查只會通知有新版(「waiting for explicit install」),從不自行安裝;二進位唯讀且屬 root,也無法自我替換。通知本身(`[update] version_check`)屬使用者的 herdr 設定,不在映像層處理。
 - **測試**:`test/unit/herdr_supply_spec.bats`(釘選檔格式、缺漏與不符即失敗、wrapper、Dockerfile)、`test/unit/system_real_entry_spec.bats`(`_bake_herdr_image`)、`test/system/real_engine_spec.bats`(`distrobox enter dev -- herdr --version` 印釘選版本、`herdr update` 被拒絕)。system-real gate 的巢狀 daemon 內,entry 以同一個 tag 重建 box 映像並疊上 herdr 層。
 
@@ -828,7 +831,7 @@ M2 的人類 gate 依此表逐項填寫。「版本(commit)」填當時審核的
 |------|--------------|------|------|------|------|
 | 自動化全綠(lint + unit + matrix + integration + system + acceptance + system-real) | main(#146 合併後;審核時填 SHA) | GitHub Actions `ubuntu-latest`;Docker 測試映像 `worktool-test:local`(alpine + bash + bats + shellcheck + distrobox 1.8.2.5)與 DinD runner `worktool-system-real:local`(docker:29.8.0-dind + bash + bats 1.14.0 + distrobox 1.8.2.5) | `ci-passed` 綠:七個 tier 的 CI 結果皆通過,無非預期 skip、無零案例 | 待審核填寫 | main 最新 run 的 checks(`ci-passed` job 記錄;`gh pr checks 146`) |
 | 一鍵自檢 `just test selfcheck`(= `./script/test/selfcheck.sh`)印出 `ALL PASS` | main(#146 合併後;審核時填 SHA) | 任一有 bash + just 的機器(clone 後於 repo 根目錄執行;不需 distrobox;沒有 just 時直接跑 `./script/test/selfcheck.sh`) | 9 個 `PASS` 行 + `ALL PASS`、exit 0 | 待審核填寫 | 貼上 `just test selfcheck; echo rc=$?` 的輸出 |
-| 真實可用盒(`script/box/assemble.sh` 真的 assemble 盒子 -> `distrobox enter dev -- rg --version` / `fzf --version` 可執行、第二次 assemble 冪等、`distrobox rm -f dev` 可清理;另驗 `fish --version`（#160）與 `herdr --version`（#1126）) | main(#146 合併後;審核時填 SHA) | CI 內 docker-in-docker(`test-system-real` job;`docker run --rm --privileged` 的 runner,巢狀 dockerd + 真實 distrobox 1.8.2.5 + 真實 `ubuntu:26.04`);本機 `just test system-real` 同一 runner | `test/system/real_engine_spec.bats` 全部案例 `ok`(案例數依目前 spec 的 TAP 計畫為準):盒子由 `ubuntu:26.04` 建出、第一次 `distrobox enter` 完成初始化後 可印出 `ripgrep`、`fzf` 與 `fish` 的版本（套件於首次進盒安裝），以及映像預烘的 herdr 釘選版本、冪等、可清理;巢狀 daemon 內的容器/映像/volume 隨 runner 銷毀,host daemon 只留 runner 映像 `worktool-system-real:local` 與建置快取 | **已由自動化驗證**(不再延後 M5;M5 保留更廣的環境矩陣) | `test-system-real` job 記錄(TAP `1..N` 全 `ok`、結尾 `[ci] system-real bats OK`);本機同指令輸出 |
+| 真實可用盒(`script/box/assemble.sh` 真的 assemble 盒子 -> `distrobox enter dev -- rg --version` / `fzf --version` 可執行、第二次 assemble 冪等、`distrobox rm -f dev` 可清理;另驗 `fish --version`（#160）與 `herdr --version`（#1126）) | main(#146 合併後;審核時填 SHA) | CI 內 docker-in-docker(`test-system-real` job;`docker run --rm --privileged` 的 runner,巢狀 dockerd + 真實 distrobox 1.8.2.5 + 真實 `ubuntu:26.04`);本機 `just test system-real` 同一 runner | `test/system/real_engine_spec.bats` 全部案例 `ok`(案例數依目前 spec 的 TAP 計畫為準):盒子由 `ubuntu:26.04` 建出、第一次 `distrobox enter` 完成初始化後 可印出 `ripgrep`、`fzf` 與 `fish` 的版本（套件於首次進盒安裝），以及首次進盒驗證並安裝的 herdr 釘選版本、冪等、可清理;巢狀 daemon 內的容器/映像/volume 隨 runner 銷毀,host daemon 只留 runner 映像 `worktool-system-real:local` 與建置快取 | **已由自動化驗證**(不再延後 M5;M5 保留更廣的環境矩陣) | `test-system-real` job 記錄(TAP `1..N` 全 `ok`、結尾 `[ci] system-real bats OK`);本機同指令輸出 |
 
 ## 如何人工驗證(M2,從 clone 到 assemble)
 

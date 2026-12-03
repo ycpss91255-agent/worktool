@@ -346,6 +346,12 @@ _assemble_exec() {
             fi
         fi
     fi
+    if [[ "${_resolved}" -ef "${REPO_ROOT}/${DEFAULT_MANIFEST}" ]]; then
+        local _source="${REPO_ROOT}/box" _installer_mount
+        printf -v _installer_mount ' --mount %q' \
+            "type=bind,\"source=${_source//\"/\"\"}\",destination=/usr/local/share/worktool/herdr,readonly"
+        _herdr_mounts+="${_installer_mount}"
+    fi
     log_info "assembling box from ${_resolved}"
     local _rc=0
     # distrobox-create records SHELL's basename; init resolves fish in-box.

@@ -2,8 +2,8 @@
 # test/unit/dev_packages_spec.bats - the dev box package list (issue #1128)
 #
 # WHAT THIS PROVES
-#   ADR-0026: the dev box has no tmux package; herdr comes from the box
-#   image (#1126), never from an init_hook download. box/dev.ini keeps
+#   ADR-0026: the dev box has no tmux package. The pinned Herdr installer
+#   handles release downloads. box/dev.ini keeps
 #   ripgrep fzf fish. The prose copies of that list (doc/manifest.md,
 #   doc/structure.md, README.md) must agree with box/dev.ini (ADR-0005:
 #   one source, copies must not drift).
@@ -31,7 +31,7 @@ _packages() {
     refute_output --regexp '(^| )tmux( |$)'
 }
 
-@test "box/dev.ini adds no herdr download init_hook (the image supplies herdr)" {
+@test "box/dev.ini leaves release downloads to the verified Herdr installer" {
     run grep -E \
         -e '^init_hooks(=.*)?[=[:space:]/;&|()](curl|wget)([[:space:];&|()]|$)' \
         -e '^init_hooks=.*(github[.]com/herdrdev/|/releases/(download|latest))' \

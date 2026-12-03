@@ -216,8 +216,8 @@ case "$*" in
             group) printf '4241 4240 4241\n' ;;
             session) printf '4241 4241 4240\n' ;;
             deadline)
-                read -r now <"${FAKE_STATE_DIR}/clock"
-                printf '%s\n' "$((now + 4))" >"${FAKE_STATE_DIR}/clock"
+                # Jump past any deadline before returning the completed probe.
+                printf '1000\n' >"${FAKE_STATE_DIR}/clock"
                 printf '1 1 1\n' ;;
             *) printf '1 1 1\n' ;;
         esac ;;
@@ -278,8 +278,8 @@ case "$*" in
                 failure) exit 1 ;;
                 timeout) exit 137 ;;
                 deadline)
-                    read -r now <"${FAKE_STATE_DIR}/clock"
-                    printf '%s\n' "$((now + 4))" >"${FAKE_STATE_DIR}/clock"
+                    # Jump past any deadline before returning the completed probe.
+                    printf '1000\n' >"${FAKE_STATE_DIR}/clock"
                     printf '/unrelated/window\n'
                     exit 0 ;;
             esac

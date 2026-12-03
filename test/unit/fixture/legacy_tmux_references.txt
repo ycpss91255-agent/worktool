@@ -16,7 +16,7 @@ doc/enter.md:`--tmux` 已移除。早期受管命令曾因共用 `/tmp` 而附�
 doc/enter.md:歷史相容性：舊版 `tmux=`／`tmux.source=` 保留為非受管資料，status 略過；
 doc/manifest.md:init_hooks=rm -f /etc/profile.d/worktool-tmux.sh /etc/fish/conf.d/worktool-tmux.fish
 doc/manifest.md:先清除舊版遺留的 tmux snippets，再把 [`box/herdr-env.sh`](../box/herdr-env.sh) 裝到
-doc/structure.md:    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出映像釘選版本、盒內 `command -v tmux` 找不到舊版多工器（#1128 移除套件的回歸檢查）、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
+doc/structure.md:    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出釘選版本、首次進盒的安裝紀錄與二進位檔 SHA-256 符合釘選、盒內 `command -v tmux` 找不到舊版多工器（#1128 移除套件的回歸檢查）、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
 doc/structure.md:│   │       ├── legacy_tmux_references.txt  舊版多工器字樣掃描的逐行允許清單
 lib/config_backup.sh:            # itself would create; a name with none (~/.tmux.conf, which
 lib/config_backup.sh:        tmux-conf) printf '%s/.tmux.conf\n' "${CFGBK_H}" ;;
@@ -38,7 +38,7 @@ test/system/real_assemble_spec.bats:    _want=": ; rm -f /etc/profile.d/worktool
 test/system/real_assemble_spec.bats:    assert_equal "${_tmux}" ""
 test/system/real_assemble_spec.bats:    local _ep_i _env_i _found="" _tmux=""
 test/system/real_assemble_spec.bats:# the box HOME) and no longer carries TMUX_TMPDIR or the hook creating it. The
-test/system/real_assemble_spec.bats:@test "#1129: the create request gives the box HERDR_SOCKET_PATH, no TMUX_TMPDIR, and only the login-shell snippet init hooks" {
+test/system/real_assemble_spec.bats:@test "#1129: the create request gives the box HERDR_SOCKET_PATH, no TMUX_TMPDIR, and the login-shell snippet init hooks" {
 test/system/real_engine_spec.bats:        distrobox enter dev -- sh -c 'printenv TMUX_TMPDIR' </dev/null
 test/system/real_engine_spec.bats:        test ! -e /etc/fish/conf.d/worktool-tmux.fish
 test/system/real_engine_spec.bats:        test ! -e /etc/profile.d/worktool-tmux.sh
@@ -116,7 +116,7 @@ test/unit/config_spec.bats:    run config_set tmux inside
 test/unit/dev_packages_spec.bats:        run grep -nE 'fzf( \+)? tmux' "${REPO_ROOT}/${_f}"
 test/unit/dev_packages_spec.bats:    refute_output --regexp '(^| )tmux( |$)'
 test/unit/dev_packages_spec.bats:    run grep -nF '先裝的 tmux' "${REPO_ROOT}/README.md"
-test/unit/dev_packages_spec.bats:#   ADR-0026: the dev box has no tmux package; herdr comes from the box
+test/unit/dev_packages_spec.bats:#   ADR-0026: the dev box has no tmux package. The pinned Herdr installer
 test/unit/dev_packages_spec.bats:# Out of scope: TMUX_TMPDIR, init_hooks and environment scrubbing (E1-E3).
 test/unit/dev_packages_spec.bats:@test "README.md no longer says tmux was installed in M3" {
 test/unit/dev_packages_spec.bats:@test "box/dev.ini additional_packages does not contain tmux" {

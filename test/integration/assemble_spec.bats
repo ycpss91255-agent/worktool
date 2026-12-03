@@ -91,6 +91,17 @@ EOF2
     assert_output "${MOCKBIN}/distrobox"
 }
 
+@test "#1201: distrobox-assemble parses the Herdr hook with dash-style echo" {
+    local _parser
+    _parser="$(command -v distrobox-assemble)"
+    # The test image uses BusyBox sh. Enable escape expansion in echo to
+    # exercise the same parser behavior as the Ubuntu runner's dash.
+    run bash --posix -O xpg_echo "${_parser}" create --dry-run --file "${REPO_ROOT}/box/dev.ini"
+    assert_success
+    assert_output --partial "docker create"
+    assert_output --partial "Warning: the herdr installer was not provided; skipping installation."
+}
+
 @test "assemble invokes distrobox assemble create with the dev manifest" {
     cd "${REPO_ROOT}"
     run "${ASSEMBLE}"
@@ -438,7 +449,8 @@ _user_config() {
     assert_line "[INFO] link: box dev shares the host HOME - user config already in place"
     [[ ! -L "${HOME}/.ssh" ]] || fail "the host .ssh was touched"
     run cat "${MOUNT_RECORD}"
-    assert_output ''
+    assert_output --partial 'destination=/usr/local/share/worktool/herdr\,readonly'
+    refute_output --partial 'type=tmpfs'
     assert [ ! -e "${HOME}/.config/herdr" ]
 }
 
