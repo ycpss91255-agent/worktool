@@ -2705,6 +2705,10 @@ STUB
     run "${REALBOX}" --allow-real-box 5.2 </dev/null
     assert_success
     assert_output --partial "window-evidence: pid=4242 comm=fish"
+    assert_line "herdr-host-isolation=待驗"
+    assert_line "herdr-remote=待驗"
+    assert_output --partial "herdr session list --json"
+    assert_output --partial "herdr --machine <label> agent list"
     refute_output --partial "echo \$fish_pid"
     refute_output --partial "tmux display"
     assert_line "restore-files-ok=1"
