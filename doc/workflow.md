@@ -66,7 +66,7 @@ Workflow({ scriptPath: "/path/to/worktool/.claude/workflows/pr-loop.js", args: {
 | `branch` | 是 | 從 `origin/<base>` 開的分支名；本機分支已存在時接續，依工作區、前次實作結果、commit 與 PR 狀態決定是否進入實作 |
 | `pr` | 否 | 接續用的既有 PR 正整數編號；實作完成且乾淨時直接進入 CI 與獨立審查；中斷時接續實作並重用 PR |
 | `base` | 否 | PR 目標分支，預設 `main` |
-| `name` | 是 | worktree 名稱(`../worktree/<name>`);各 PR 各自的 worktree,不互相干擾 |
+| `name` | 是 | worktree 名稱(`../.worktree/<name>`);各 PR 各自的 worktree,不互相干擾 |
 | `task` | 是 | 交給實作 agent 的完整任務描述 |
 | `runTag` | 是 | 呼叫端提供的唯一 run 標記；英數開頭，只含英數、底線或連字號。新 run（含以 `pr` 接續同一 worktree）必須換值，resume 同一 run 沿用原值；缺少或格式錯誤會在任何代理呼叫前拒絕 |
 | `gates` | 否 | 字串代表一整條 shell 指令（逗號保留）；多條指令用字串陣列，例如 `["just test lint", "just test changed"]`。傳入時完整取代預設推送前 gate，呼叫者須自行包含 `just test lint`；僅省略時採用預設：full 與 light 都是 `just test lint` 與改到的 spec（推送前本機 gate 的定義見 [ADR-0014](adr/0014-local-tests-changed-only.md) 決策 2）；`just test changed` 是選用指令，需要時以 `gates` 明確指定；不得用它要求本機跑整個 tier |
@@ -75,7 +75,7 @@ Workflow({ scriptPath: "/path/to/worktool/.claude/workflows/pr-loop.js", args: {
 | `codex` | 否 | 只接受 `on`(預設)/ `off`(配額暫停:改在 PR 留 `[claude]` 註記,不冒充 codex);其他值直接報錯 |
 | `maxRounds` | 否 | 允許的 Fix 輪數(非負整數,預設 3;`0` = 只複驗一次、不修);用完就回報 `blockingLeft` 交主迴圈處理 |
 | `parent` | 否 | PR 描述的 `Part of` 參照(例如 `#5`) |
-| `repoDir` | 是 | 本機 main checkout 路徑(不預設,換機器就換值);worktree 在 `$(dirname <repoDir>)/worktree/<name>`、暫存檔在 `$(dirname <repoDir>)/worktree/.scratch/<name>` |
+| `repoDir` | 是 | 本機 main checkout 路徑(不預設,換機器就換值);worktree 在 `$(dirname <repoDir>)/.worktree/<name>`、暫存檔在 `$(dirname <repoDir>)/.worktree/.scratch/<name>` |
 
 `pr-loop` 以 `base` 指定 milestone 驗收分支（例如 `m3/5-acceptance`）時，CI 同樣適用；
 此為既有分支的相容能力。子功能 PR 依 ADR-0024 合併到 main，新流程的驗收 PR
@@ -87,6 +87,7 @@ Workflow({ scriptPath: "/path/to/worktool/.claude/workflows/pr-loop.js", args: {
 ## 既有分支接續
 
 本機 `branch` 已存在時自動接續，不需額外 mode 旗標。worktree 不存在時，以 `git worktree add <worktree> <branch>` 重建；若目錄已刪除但登錄仍在，只移除該路徑的殘留登錄再重建，不清理其他 worktree。已存在時確認它屬於此 repo 且位於指定分支，錯誤不覆寫。
+若預設的新路徑不存在，而該分支仍登錄在舊 `worktree/` 下且目錄存在，續跑會沿用該工作樹。Workflow 暫存檔仍放在 `.worktree/.scratch/`。
 Locate 先檢查指定 worktree：工作目錄不乾淨時，一律判為 `implement`，在原 worktree 接續實作。只有 codex 實作路徑額外檢查 `.scratch/<name>/implement.rc` 非 `0` 或 `.scratch/<name>/implement.md` 不存在／為空；這些完成檔由 codex 前景啟動指令寫入，light、Claude 實作與 `codex: "off"` 的 Claude 路徑不以它們判斷完成狀態。brief 要求檢查 `git log origin/<base>..HEAD`、`git status --short`、`git diff`、前次報告與 `implement.md.log`，保留既有 commit、未提交修改與 `.agents/state/` 的診斷及測試證據。codex 啟動前以 `.previous` 副本保存前次報告、rc 與 log，供實作方在新輸出覆寫原檔後繼續閱讀。
 codex 實作與 Fix 的啟動方式固定（#453）：每次一個前景 Bash 呼叫（Bash 工具 timeout 設最大值）、路徑全部寫成字面值，
 `rc=0; WORKTOOL_AGENT_ROLE=pr-loop timeout 570 codex exec --skip-git-repo-check -C <worktree> -o <scratch>/<stem>.md - < <scratch>/<stem>-prompt.md > <scratch>/<stem>.md.log 2>&1 || rc=$?; echo "$rc" > <scratch>/<stem>.rc`；
@@ -214,7 +215,7 @@ light 不受 `implementer` 的選擇影響，也不因 `codex: "off"` 留配額�
 
 ## full 迴圈內容
 
-1. **Implement**:agent 在自己的 worktree(`git worktree add -b <branch> <worktree 根>/<name> origin/main`;`<worktree 根>` 是 repoDir 同層的 `worktree/`,由 workflow 先把路徑正規化成不含 `.`、`..`、重複或結尾斜線的絕對路徑,codex 的 `-C`、`-o` 才收得下,#1098)依 TDD 做:
+1. **Implement**:agent 在自己的 worktree(`git worktree add -b <branch> <worktree 根>/<name> origin/main`;`<worktree 根>` 是 repoDir 同層的 `.worktree/`,由 workflow 先把路徑正規化成不含 `.`、`..`、重複或結尾斜線的絕對路徑,codex 的 `-C`、`-o` 才收得下,#1098)依 TDD 做:
    先寫測試看到 RED,再實作到 GREEN;每個 TDD 切片只在 Docker 內跑該 spec（`just test <tier> <spec...> [--filter REGEX]`）；
    push 前跑 `just test lint` 與改到的 spec（見 ADR-0014 決策 2）。本機不跑整個 tier；全部 tier 由 CI 執行；
    開 PR(zh-TW 描述:`Closes #N`、`Part of`、「這個 PR 只做一件事」、「測試證據」)。
@@ -310,7 +311,7 @@ args 範例：
 | 參數 | 必要 | 說明 |
 |------|------|------|
 | `repo` | 是 | `owner/name`(只允許英數、`.`、`_`、`-`);gh 一律帶 `--repo` |
-| `repoDir` | 是 | 本機 main checkout 的絕對路徑(可含空白,不可含控制字元或反引號);prompt 與原始輸出放在 `$(dirname <repoDir>)/worktree/.scratch/research-<issue>-<nonce>/` |
+| `repoDir` | 是 | 本機 main checkout 的絕對路徑(可含空白,不可含控制字元或反引號);prompt 與原始輸出放在 `$(dirname <repoDir>)/.worktree/.scratch/research-<issue>-<nonce>/` |
 | `issue` | 是 | 正整數;結論與研究明細以一則或多則留言貼到這個 issue |
 | `question` | 是 | 研究問題 |
 | `context` | 否 | 背景說明,agy 與兩個驗證者都會拿到 |
@@ -381,7 +382,7 @@ args 範例：
    只有 `recorded` 代表留言已發出且 repo 未被動過(`repo-dirty` 時留言可能已發出,`comment` 仍帶網址)。
 
 不寫進 repo(#243):`repoDir` 是別的 session 正在用的工作目錄。每個階段的 prompt 都附同一條規定:中間檔
-(筆記、草稿、log)只能寫在 `$(dirname <repoDir>)/worktree/.scratch/research-<issue>-<nonce>/`(或系統暫存),不得新增、修改、
+(筆記、草稿、log)只能寫在 `$(dirname <repoDir>)/.worktree/.scratch/research-<issue>-<nonce>/`(或系統暫存),不得新增、修改、
 刪除 `repoDir` 底下其他任何追蹤或未追蹤路徑,結論寫在回覆裡而不是檔案裡。
 
 shell 安全:所有進入 shell 指令的值(scratch 路徑、`repo`)都以 POSIX 單引號包住,`repoDir` 的空白與
@@ -419,7 +420,7 @@ Record 之前的失敗 gh 完全沒被呼叫。
 | 參數 | 必要 | 說明 |
 |------|------|------|
 | `repo` | 是 | `owner/name`；所有留言指令帶 `--repo` |
-| `repoDir` | 是 | 供只讀調查的 checkout 絕對路徑；中間檔放在同層 `worktree/.scratch/discuss-<issue>-<nonce>/` |
+| `repoDir` | 是 | 供只讀調查的 checkout 絕對路徑；中間檔放在同層 `.worktree/.scratch/discuss-<issue>-<nonce>/` |
 | `issue` | 是 | 正整數；結論留言記錄到此 issue |
 | `question` | 是 | 單一待決題目 |
 | `context` | 否 | 背景與現況 |
@@ -515,7 +516,7 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
 | `safeRun` | 否 | 布林值，預設 `true`；為 `false` 時只列安全分類與待執行命令 |
 
 1. **Sync**：從 `git worktree list --porcelain` 找到 `base` 的 linked worktree，
-   沒有時在 repo 同層 `worktree/` 建立；不使用主 checkout。先確認乾淨且 PR head 分支相符，
+   沒有時在 repo 同層 `.worktree/` 建立；不使用主 checkout。先確認乾淨且 PR head 分支相符，
    fetch `origin/main`。main 已是 HEAD 的祖先時略過 merge、gate、push，仍須確認同 head CI 全綠才進 Head。
    否則以 merge commit 合入，訊息透過 `-F` 檔案提供，末段為 milestone issue 的 `Refs: #N`，
    author 與 committer 使用 GitHub noreply，不加署名、不改寫歷史、不 force push。

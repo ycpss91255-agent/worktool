@@ -26,6 +26,7 @@ _context() { jq -r '.hookSpecificOutput | .hookEventName + "|" + .additionalCont
     run _context
     assert_output --partial "pr-loop"
     assert_output --partial "milestone-fanout"
+    assert_output --partial "../.worktree/<name>"
     assert_output --partial "just test"
     assert_output --partial "codex"
     assert_output --partial "merge commit"

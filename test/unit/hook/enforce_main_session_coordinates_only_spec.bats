@@ -4,10 +4,10 @@ load "${BATS_TEST_DIRNAME}/../../helper/hook"
 
 setup() {
     local root="${BATS_TEST_TMPDIR}/workspace"
-    mkdir -p "${root}/src" "${root}/worktree/x"
+    mkdir -p "${root}/src" "${root}/.worktree/x"
     git init -q "${root}/src"
     MAIN="${root}/src"
-    WORK="${root}/worktree/x"
+    WORK="${root}/.worktree/x"
     mkdir -p "${MAIN}/.agents/hook"
     cp "${HOOK_DIR}/enforce_main_session_coordinates_only.sh" "${MAIN}/.agents/hook/"
     cp -R "${HOOK_DIR}/lib" "${MAIN}/.agents/hook/"
@@ -203,7 +203,7 @@ _edit() {
 @test "main session file tools cannot edit the sibling worktree directory" {
     local tool path
     for tool in Write Edit MultiEdit NotebookEdit; do
-        for path in "${WORK}/file" '../worktree/x/file' '../worktree/new/file'; do
+        for path in "../worktree/x/file" "${WORK}/file" '../.worktree/x/file' '../.worktree/new/file'; do
             _edit "${path}" '' "${tool}"
             assert_equal "${status}" 2
         done
@@ -243,8 +243,8 @@ _edit() {
         'gh pr review 1 --repo ycpss91255/worktool --approve' \
         'gh issue view 416 --repo ycpss91255/worktool' \
         'git fetch' 'git log' 'git status --short' 'git diff' 'git -C /tmp log' \
-        'git pull --ff-only' 'git worktree add ../worktree/new' \
-        'git worktree remove ../worktree/old' 'git worktree prune' 'git worktree list' \
+        'git pull --ff-only' 'git worktree add ../.worktree/new' \
+        'git worktree remove ../.worktree/old' 'git worktree prune' 'git worktree list' \
         'docker ps' 'just box status'; do
         _check "${command}"
         assert_success

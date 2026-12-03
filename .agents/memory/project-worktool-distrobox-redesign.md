@@ -117,8 +117,8 @@ Related: [[feedback-codex-claude-collab]], [[feedback-per-agent-independent-comm
 [[feedback-autonomous-issue-pr-merge]], [[feedback-codex-round-stop-rule]].
 
 **Workspace layout (updated 2026-10-01):** one workspace directory holds `src/`
-(the main-only checkout), `worktree/<name>` (the pr-loop workflow and the
+(the main-only checkout), `.worktree/<name>` (the pr-loop workflow and the
 WorktreeCreate hook both use it), and `note/` (non-git:
 ACCEPTANCE-REQUIREMENTS.md, M3 handoffs). Agent scratch lives under
-`worktree/.scratch/<name>`. Machine paths are not recorded here; they differ per
+`.worktree/.scratch/<name>`. Machine paths are not recorded here; they differ per
 host.

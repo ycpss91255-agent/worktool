@@ -103,10 +103,10 @@ hook_command() {
 }
 
 # hook_worktree_root <repo-root> - worktrees and their scratch space live in
-# the worktree/ directory beside the main checkout.
+# the .worktree/ directory beside the main checkout.
 hook_worktree_root() {
     local _repo_root="${1:?hook_worktree_root needs <repo-root>}"
-    printf '%s/worktree' "$(dirname -- "${_repo_root}")"
+    printf '%s/.worktree' "$(dirname -- "${_repo_root}")"
 }
 
 # hook_allow - the standard pass path.

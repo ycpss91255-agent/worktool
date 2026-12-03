@@ -3,7 +3,7 @@
 # registered in .claude/settings.json.
 #
 # Replaces Claude Code's default worktree location (.claude/worktrees/<name>)
-# with <repo>/../worktree/<name>: the directory beside the main checkout where
+# with <repo>/../.worktree/<name>: the directory beside the main checkout where
 # worktool keeps every worktree (the pr-loop workflow uses it too,
 # see doc/workflow.md), so they are easy to find and never committed.
 #

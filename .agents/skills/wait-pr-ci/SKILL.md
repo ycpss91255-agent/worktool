@@ -20,7 +20,7 @@ Monitor(
 
 Codex has no `Monitor` tool: run the same command directly in a foreground or background shell and read its output when it exits. The `enforce_codex_via_workflow` hook allows it, because comments in the script are not inspected as launches (#1052).
 
-`--help` prints every option. The relative path resolves against the agent's cwd: run it from the repo root or from a sibling worktree under `../worktree/` (each carries `.claude/`). `${CLAUDE_PROJECT_DIR}` is only set for hooks, not for Bash / Monitor commands.
+`--help` prints every option. The relative path resolves against the agent's cwd: run it from the repo root or from a sibling worktree under `../.worktree/` (each carries `.claude/`). `${CLAUDE_PROJECT_DIR}` is only set for hooks, not for Bash / Monitor commands.
 
 ## What it watches
 

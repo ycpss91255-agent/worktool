@@ -4,7 +4,7 @@ load "${BATS_TEST_DIRNAME}/../../helper/common"
 setup() {
     FIXTURE="${BATS_TEST_TMPDIR}/fixture"
     MAIN="${FIXTURE}/src"
-    TREE="${FIXTURE}/worktree/topic"
+    TREE="${FIXTURE}/.worktree/topic"
     mkdir -p "${FIXTURE}"
     git init -q --bare "${FIXTURE}/remote"
     git init -q -b main "${MAIN}"
@@ -48,7 +48,7 @@ merge_topic() {
 
 @test "removes a clean detached worktree already merged into origin main" {
     merge_topic
-    local detached="${FIXTURE}/worktree/detached"
+    local detached="${FIXTURE}/.worktree/detached"
     git -C "${MAIN}" worktree add -q --detach "${detached}" origin/main
     prune
     assert_success
@@ -80,7 +80,7 @@ merge_topic() {
 @test "keeps a newly created detached worktree whose HEAD is not merged" {
     git -C "${TREE}" commit -qm feature --allow-empty
     git -C "${TREE}" push -qu origin topic
-    local detached="${FIXTURE}/worktree/detached"
+    local detached="${FIXTURE}/.worktree/detached"
     git -C "${MAIN}" worktree add -q --detach "${detached}" topic
     prune --apply
     assert_success
@@ -122,7 +122,7 @@ merge_topic() {
     prune --apply
     assert_success
     assert_output --partial "main checkout"
-    assert_output --partial "outside sibling worktree/"
+    assert_output --partial "outside sibling .worktree/"
     [ -d "${MAIN}/.git" ]
     [ -d "${FIXTURE}/outside" ]
 }
@@ -130,7 +130,7 @@ merge_topic() {
 @test "fetches acceptance branch and removes its merged detached worktree" {
     git -C "${TREE}" commit -qm accepted --allow-empty
     git -C "${TREE}" push -q origin HEAD:refs/heads/m3/5-acceptance
-    local detached="${FIXTURE}/worktree/detached"
+    local detached="${FIXTURE}/.worktree/detached"
     git -C "${MAIN}" worktree add -q --detach "${detached}" topic
     git -C "${MAIN}" update-ref -d refs/remotes/origin/m3/5-acceptance
     prune --apply
@@ -169,15 +169,15 @@ merge_topic() {
 
 @test "keeps locked worktrees with an explanation and continues cleanup" {
     git -C "${MAIN}" worktree lock "${TREE}" --reason retained
-    git -C "${MAIN}" worktree add -qb other "${FIXTURE}/worktree/other"
-    git -C "${FIXTURE}/worktree/other" commit -qm other --allow-empty
+    git -C "${MAIN}" worktree add -qb other "${FIXTURE}/.worktree/other"
+    git -C "${FIXTURE}/.worktree/other" commit -qm other --allow-empty
     git -C "${MAIN}" merge -q --ff-only other
     git -C "${MAIN}" push -q origin main
     prune --apply
     assert_success
     assert_output --partial "locked"
     [ -d "${TREE}" ]
-    [ ! -e "${FIXTURE}/worktree/other" ]
+    [ ! -e "${FIXTURE}/.worktree/other" ]
 }
 
 @test "deleted remote acceptance branches cannot authorize cleanup" {
@@ -210,4 +210,21 @@ merge_topic() {
     prune --apply
     assert_success
     [ ! -e "${TREE}" ]
+}
+
+@test "lists a merged worktree under .worktree and preserves a legacy worktree" {
+    local hidden="${FIXTURE}/.worktree/hidden" legacy="${FIXTURE}/worktree/legacy"
+    git -C "${MAIN}" worktree add -q --detach "${hidden}" main
+    git -C "${MAIN}" worktree add -q --detach "${legacy}" main
+
+    prune
+    assert_success
+    assert_output --partial "${hidden}"
+    refute_output --partial "kept ${hidden}"
+    assert_output --partial "kept ${legacy}"
+    assert_output --partial 'git worktree move'
+    prune --apply
+    assert_success
+    assert [ ! -e "${hidden}" ]
+    assert [ -d "${legacy}" ]
 }

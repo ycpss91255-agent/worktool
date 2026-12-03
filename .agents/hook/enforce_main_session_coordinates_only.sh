@@ -172,7 +172,7 @@ check_indirect() {
 }
 
 check_edit() {
-    local cwd path common root relative
+    local cwd path common main root relative
     cwd="$(hook_field '.cwd')"
     [[ -n "${cwd}" ]] || cwd="${HOOK_REPO_ROOT}"
     path="$(hook_field '.tool_input.file_path // .tool_input.notebook_path')"
@@ -180,11 +180,14 @@ check_edit() {
     [[ "${path}" == /* ]] || path="${cwd}/${path}"
     path="$(realpath -m -- "${path}")"
     common="$(git -C "${HOOK_REPO_ROOT}" rev-parse --path-format=absolute --git-common-dir)"
-    root="$(realpath -m -- "$(hook_worktree_root "$(dirname -- "${common}")")")"
-    relative="${path#"${root}/"}"
-    [[ ! "${relative}" =~ ^[^/]+/\.agents/memory(/|$) ]] || return 0
-    [[ "${path}" != "${root}" && "${path}" != "${root}/"* ]] || \
-        refuse 'Main-session file edits under worktree/ belong in a Workflow.'
+    main="$(dirname -- "${common}")"
+    for root in "$(hook_worktree_root "${main}")" "$(dirname -- "${main}")/worktree"; do
+        root="$(realpath -m -- "${root}")"
+        [[ "${path}" == "${root}" || "${path}" == "${root}/"* ]] || continue
+        relative="${path#"${root}/"}"
+        [[ ! "${relative}" =~ ^[^/]+/\.agents/memory(/|$) ]] || return 0
+        refuse 'Main-session file edits in sibling worktrees belong in a Workflow.'
+    done
 }
 
 main() {

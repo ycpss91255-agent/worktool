@@ -209,8 +209,11 @@ agent 的 Monitor 腳本放在 `.agents/script/monitor/`。
 不需掛載其他 checkout 的 Git metadata。
 
 workspace 版面以 main checkout 的上一層為根:`<workspace>/src` 只放 main 的最新
-commit,所有分支 worktree 放在 `<workspace>/worktree/<name>`,agent 暫存檔放在
-`<workspace>/worktree/.scratch/<name>`。repo checkout 內不建立 worktree 或 scratch。
+commit,所有分支 worktree 放在 `<workspace>/.worktree/<name>`,agent 暫存檔放在
+`<workspace>/.worktree/.scratch/<name>`。repo checkout 內不建立 worktree 或 scratch。
+舊 `<workspace>/worktree/` 下的 linked worktree 由維護者在使用結束後遷移。
+維護者在終端機從主 checkout 執行 `mkdir -p ../.worktree`，再針對各 worktree 執行
+`git worktree move ../worktree/<name> ../.worktree/<name>`。
 
 ## Agent hook
 
@@ -281,7 +284,7 @@ guard 的排除，不複製
 `.agents/hook/enforce_main_checkout_readonly.sh` 把 `git rev-parse --git-dir` 與
 `--git-common-dir` 相同的 working tree 判為主 checkout。Claude 的檔案編輯工具與
 Codex 的 `apply_patch` 不得寫入其中（僅 `.agents/memory/` 例外）；linked worktree
-位於 repo 同層的 `worktree/`，不在主 checkout 內。Bash
+位於 repo 同層的 `.worktree/`，不在主 checkout 內。Bash
 裡會改動 working tree 的 git 指令同樣拒絕，包含經 `git -C`、`bash -c` 或
 `eval` 指定的呼叫。`git fetch`、`git pull --ff-only`、指定的 `git worktree`
 管理動作、唯讀 git 指令與 `gh` 仍可在主 checkout 執行。
@@ -291,12 +294,12 @@ Edit、Write、MultiEdit、NotebookEdit。主 session（沒有非空字串 `agen
 協調：禁止 `git commit|merge|rebase|push|cherry-pick|revert|am|reset|restore|stash|apply`、
 `git checkout -- <path>`、`just test ...`（含 `test::*` 與
 recipe 前的 just 選項）、Docker 裡的 bats，以及編輯主 checkout
-同層 `worktree/` 下的檔案。檔案路徑依 `cwd` 解讀、正規化並解析既有 symlink；
+同層 `.worktree/` 與遷移前的 `worktree/` 下的檔案。檔案路徑依 `cwd` 解讀、正規化並解析既有 symlink；
 從 Git 共用目錄定位主 checkout，因此從 linked worktree 呼叫也適用。
 
 仍允許 `gh` 留言、review、merge、issue 操作、唯讀 git、`git fetch`、
 `git pull --ff-only`（不得搭配改變合併模式的旗標）、`git worktree add|remove|prune|list`，
-以及 `.agents/memory/` 和 repo、`worktree/` 以外的工作檔。原有主 checkout 唯讀
+以及 `.agents/memory/` 和 repo、`.worktree/`、舊 `worktree/` 以外的工作檔。原有主 checkout 唯讀
 hook 繼續限制主 checkout 的寫入。拒絕訊息指出應使用 `pr-loop`、`milestone-fanout`
 或 `milestone-handover`。這個 guard 的 Bash 註冊只套用 Claude；Codex 的
 檔案編輯轉接沿用 Claude 的 Edit／Write 註冊，但明確跳過此 guard，避免把
@@ -958,7 +961,8 @@ branch protection 只要求 `ci-passed`。本機不帶參數的 `just test` = �
 ### 已合併 worktree 清理（#392）
 
 `just dev worktree prune-merged [--apply] [--help]` 對主 checkout 同層的
-`worktree/` 下 linked worktree 執行清理；主 checkout 與範圍外目錄一律保留。
+`.worktree/` 下 linked worktree 執行清理；主 checkout 與範圍外目錄一律保留。
+遇到舊 `worktree/` 下的項目時，腳本保留該項目並提示維護者用 `git worktree move` 遷移。
 預設 stdout 列出候選路徑，`--apply` 才移除。腳本先 `git fetch --prune origin`，
 只接受 HEAD 是 `origin/main` 或遠端 `m<數字>/<issue>-acceptance`
 驗收分支祖先的項目。
