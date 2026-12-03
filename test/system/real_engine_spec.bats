@@ -1514,6 +1514,9 @@ JSON
     assert_success
     assert_output 1
 
+    _assert_herdr_ssh_reaches_listener --remote localhost
+    _assert_herdr_ssh_reaches_listener --machine ci-host workspace list
+
     kill -0 "${HOST_HERDR_PID}"
     assert_equal "$(_host_herdr status server --json)" "${status_before}"
     assert_equal "$(_host_herdr workspace list | jq -c '.result.workspaces')" "${workspaces_before}"
