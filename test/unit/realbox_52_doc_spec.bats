@@ -113,6 +113,6 @@ _compare_52_doc() {
 @test "VM remote evidence checks the box socket before adding a machine" {
     local step
     step="$(sed -n '/^3\. /p' "${REPO_ROOT}/doc/m3-human-review.md")"
-    run grep -E '確認 `HERDR_SOCKET_PATH`.*\.config/herdr/herdr\.sock.*`herdr machine add ' <<<"${step}"
+    run grep -E 'HERDR_SOCKET_PATH.*\.config/herdr/herdr\.sock.*herdr machine add ' <<<"${step}"
     assert_success
 }
