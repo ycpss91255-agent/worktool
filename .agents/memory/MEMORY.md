@@ -13,7 +13,7 @@ Every entry is a real file in this repo (.agents/memory/, reached as
 - [Codex implements, Claude verifies](feedback-codex-implements-claude-verifies.md) — since 2026-09-30 codex (sandbox off, confined to its worktree) implements; Claude only reviews, checks CI, merges; max 10 codex jobs at once (test containers still capped at 2)
 - [Per-agent independent commit](feedback-per-agent-independent-commit.md) — worktool: each agent = its own commit, never mixed; fan-out collects distinct commits onto the milestone branch, merge non-squash
 - [Main session coordinates only](feedback-main-session-coordinates-only.md) — every edit/research via workflow; discuss with codex before asking; issue bodies frozen, updates as tagged comments; evidence on every claim; /tmp one-off only
-- [Workspace layout](feedback-workspace-layout.md) — src/ only main; worktrees in worktool_ws/worktree/<name>, scratch in worktree/.scratch, codex jobs in worktool_ws/codexjobs; nothing important in /tmp
+- [Workspace layout](feedback-workspace-layout.md) — src/ only main; worktrees in worktool_ws/.worktree/<name>, scratch in .worktree/.scratch, codex jobs in worktool_ws/codexjobs; nothing important in /tmp
 - [worktool redesign](project-worktool-distrobox-redesign.md) — distrobox-based dev-env, successor to init_ubuntu; own repo ycpss91255/worktool; milestone-gated M1-M17
 
 ## general

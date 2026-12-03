@@ -29,7 +29,7 @@ const REPO_DIR = normPath(A.repoDir)
 const WT = REPO_DIR
 const nonce = await agent('Read a run nonce with `od -An -N8 -tx1 /dev/urandom | tr -d " \n"`; return nonce only.', { label: `${RUN_ID} nonce:`, phase: 'Answer', schema: { type: 'object', properties: { nonce: { type: 'string' } }, required: ['nonce'] }, agentType: 'general-purpose' })
 if (!nonce || !/^[0-9a-f]{16}$/.test(nonce.nonce)) return { issue: A.issue, status: 'setup-failed', rounds: 0 }
-const SCRATCH = normPath(`${REPO_DIR}/../worktree/.scratch/discuss-${A.issue}-${nonce.nonce}`)
+const SCRATCH = normPath(`${REPO_DIR}/../.worktree/.scratch/discuss-${A.issue}-${nonce.nonce}`)
 const GATES = 'just test lint and only the touched specs with just test <tier> <spec>'
 const LOCAL_TEST_RULES = `In the TDD loop run only the slice's spec with just test <tier> <spec> [--filter]; before pushing run lint and only the touched specs. Never run just test changed or a whole tier locally; CI runs every tier.`
 const CODEX_TIMEOUT_SECONDS = 14400

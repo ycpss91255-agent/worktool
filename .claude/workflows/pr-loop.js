@@ -21,7 +21,7 @@ export const meta = {
 //     repoDir: "/path/to/worktool",     // required: the local checkout the worktrees hang off
 //     issue: 150,                      // required: the ONE sub-issue this PR closes
 //     branch: "m3/150-bench",          // required: branch off origin/<base>
-//     name: "bench",                   // required: worktree name under <repoDir>/../worktree/
+//     name: "bench",                   // required: worktree name under <repoDir>/../.worktree/
 //     runTag: "issue150-attempt1",      // required: unique per new run; reuse on resume
 //     task: "...",                     // required: what to build, acceptance criteria, files, tests
 //     base: "main",                   // optional: target branch, including acceptance branches
@@ -83,7 +83,7 @@ const REPO = A.repo
 // drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
 const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
 const REPO_DIR = normPath(A.repoDir)
-const WORKTREE_ROOT = normPath(`${REPO_DIR}/../worktree`)
+const WORKTREE_ROOT = normPath(`${REPO_DIR}/../.worktree`)
 const CODEX = codexArg === 'on'
 const PARENT = A.parent || ''
 const WT = `${WORKTREE_ROOT}/${A.name}`

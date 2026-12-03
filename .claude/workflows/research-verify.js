@@ -15,7 +15,7 @@ export const meta = {
 // Invoke (from any cwd) with:
 //   Workflow({ scriptPath: "<repoDir>/.claude/workflows/research-verify.js", args: {
 //     repo: "ycpss91255/worktool",     // required: owner/name for every gh call
-//     repoDir: "/path/to/worktool",     // required: local checkout; scratch files go under ../worktree/.scratch/
+//     repoDir: "/path/to/worktool",     // required: local checkout; scratch files go under ../.worktree/.scratch/
 //     issue: 179,                      // required: the issue that receives the result comments
 //     question: "...",                 // required: the research question
 //     context: "...",                  // optional: background agy and the verifiers should know
@@ -83,7 +83,7 @@ const REPO = A.repo
 // drop empty and '.' segments and resolve '..'; codex rejects other spellings (#1098).
 const normPath = (p) => `/${String(p).split('/').reduce((s, x) => (x === '..' ? s.slice(0, -1) : (x && x !== '.' ? [...s, x] : s)), []).join('/')}`
 const REPO_DIR = normPath(A.repoDir)
-const WORKTREE_ROOT = normPath(`${REPO_DIR}/../worktree`)
+const WORKTREE_ROOT = normPath(`${REPO_DIR}/../.worktree`)
 const SOURCES = checkSources(A.sources)
 const CONTEXT = checkContext(A.context)
 const RUN_ID = `research #${A.issue}`
@@ -236,7 +236,7 @@ ${s.recommendation}
 ### 需要維護者拍板的參數
 ${bullets(s.parameters)}
 
-agy 執行 ${attempts} 次(每次上限 ${TMIN} 分鐘;prompt 與原始輸出在 \`../worktree/.scratch/research-${A.issue}-${RUN}/\`)。`
+agy 執行 ${attempts} 次(每次上限 ${TMIN} 分鐘;prompt 與原始輸出在 \`../.worktree/.scratch/research-${A.issue}-${RUN}/\`)。`
 
 const renderClaims = (claims) => claims.map(c => `${VERDICT_ZH[c.verdict] || c.verdict}:${c.claim} —— ${c.basis}`).join('\n\n')
 const COMMENT_LIMIT = 60000

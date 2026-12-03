@@ -18,7 +18,8 @@ if [[ "${HELP}" == 1 ]]; then
 Usage: prune-merged.sh [--apply] [--help]
 
 Fetch origin and list merged, clean linked worktrees under the sibling
-worktree/ directory. HEAD must be an ancestor of origin/main or a remote
+.worktree/ directory. To migrate legacy worktrees from worktree/, use
+git worktree move. HEAD must be an ancestor of origin/main or a remote
 m<number>/<issue>-acceptance branch. Branch worktrees also need commits
 after the creation point recorded in their HEAD reflog; missing creation
 evidence keeps them. Detached HEAD worktrees need no creation evidence.
@@ -33,7 +34,8 @@ HELP
 fi
 COMMON="$(git rev-parse --path-format=absolute --git-common-dir)"
 MAIN="$(dirname -- "${COMMON}")"
-WORKTREE_ROOT="$(dirname -- "${MAIN}")/worktree"
+WORKSPACE="$(dirname -- "${MAIN}")"
+WORKTREE_ROOT="${WORKSPACE}/.worktree"
 git -C "${MAIN}" fetch --prune origin >&2
 merged_head() {
     local head="$1" ref
@@ -117,8 +119,10 @@ prune_tree() {
 consider_tree() {
     if [[ "${TREE}" == "${MAIN}" ]]; then
         log_info "kept ${TREE}: main checkout"
+    elif [[ "${TREE}" == "${WORKSPACE}/worktree/"* ]]; then
+        log_info "kept ${TREE}: legacy worktree/ location; use git worktree move to migrate to .worktree/"
     elif [[ "${TREE}" != "${WORKTREE_ROOT}/"* ]]; then
-        log_info "kept ${TREE}: outside sibling worktree/"
+        log_info "kept ${TREE}: outside sibling .worktree/"
     elif [[ "${LOCKED}" == 1 ]]; then
         log_info "kept ${TREE}: locked"
     elif [[ ! -d "${TREE}" ]]; then
