@@ -100,7 +100,29 @@ BASH
     assert_equal "$(stat -c %y "${root}")" '2002-02-02 00:00:00.000000000 +0000'
 }
 
-@test "#526: unchanged regular file, symlink and target keep their inodes on restore" {
+@test "#1136: the historical tmux-conf backup restores the original user file" {
+    local config="${HOME}/.tmux.conf" original="${BATS_TEST_TMPDIR}/original"
+    printf 'set -g mouse on\n\n' >"${original}"
+    cp -- "${original}" "${config}"
+    chmod 640 "${config}"
+    cfgbk_preflight
+    cfgbk_dir_create
+    cfgbk_backup_body
+    run grep -Fx 'tmux-conf=regular' "${CFGBK_B}/manifest"
+    assert_success
+
+    printf 'changed\n' >"${config}"
+    chmod 600 "${config}"
+    cfgbk_restore_preflight
+    cfgbk_restore_one tmux-conf
+    cmp -- "${original}" "${config}"
+    assert_equal "$(stat -c %a "${config}")" 640
+
+    run grep -F '歷史備份中的 `tmux-conf`' "${REPO_ROOT}/doc/acceptance.md"
+    assert_success
+}
+
+@test "#526: unchanged historical tmux-conf, Ghostty symlink and target keep their inodes on restore" {
     local config="${XDG_CONFIG_HOME}/ghostty/config" target="${HOME}/original"
     printf 'font-size = 13\n' >"${target}"
     chmod 640 "${target}"
