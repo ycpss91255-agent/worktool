@@ -1159,6 +1159,19 @@ PROBE
     fail "the probe in the runner's herdr pane did not finish"
 }
 
+@test "real engine (#1137): entering with host XDG_CONFIG_HOME still routes herdr to the box" {
+    local host_xdg="${BATS_TEST_TMPDIR}/host-config"
+    local probe="${BATS_TEST_TMPDIR}/shared-entry.sh"
+    mkdir -p "${host_xdg}/herdr/sessions/host-xdg-probe"
+    _start_box_herdr "${probe}"
+
+    run env XDG_CONFIG_HOME="${host_xdg}" timeout -k 5 "${ENTER_TIMEOUT}" \
+        distrobox enter dev -- env XDG_CONFIG_HOME="${host_xdg}" sh "${probe}" </dev/null
+    assert_success
+    refute_output --partial 'host-xdg-probe'
+    _assert_box_herdr "${lines[@]}"
+}
+
 @test "real engine (#1133): herdr CLI routes to the box for each entry shape and shared config state" {
     local _host_cfg="${XDG_CONFIG_HOME}/herdr"
     local _probe="${BATS_TEST_TMPDIR}/route.sh" _setup="${REPO_ROOT}/script/box/setup.sh"
