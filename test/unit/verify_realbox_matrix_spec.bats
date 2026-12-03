@@ -204,6 +204,19 @@ STUB
 
 @test "5.4: all six event-driven interrupts pass with nonzero interrupted assemble" {
     _matrix_response_clock
+    export MATRIX_HERDR_SOCKET=1 DBX_CONTAINER_MANAGER=docker
+    cat >"${MATRIX_STATE}/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+read -r home <"${MATRIX_STATE}/home"
+socket="${home}/.config/herdr/herdr.sock"
+[[ "$1" == exec && "$2" == --user && "$3" == "$(id -u):$(id -g)" && "$4" == 0000 ]]
+[[ "${*:5}" == "env -u HERDR_SESSION -u HERDR_ENV HERDR_SOCKET_PATH=${socket} herdr server stop" ]]
+[[ -S "${socket}" && -s "${MATRIX_STATE}/boxes" ]]
+rm -- "${socket}"
+printf '%s\n' "${home}" >>"${MATRIX_STATE}/stopped-herdr"
+STUB
+    chmod +x "${MATRIX_STATE}/bin/docker"
     run --separate-stderr "${REALBOX}" --allow-real-box 5.4
     assert_success
     local phase signal code line actual='' expected=''
@@ -221,6 +234,13 @@ STUB
             || actual+="${line}"$'\n'
     done
     assert_equal "${actual%$'\n'}" "${expected}"
+    for phase in assemble bench; do
+        for signal in INT TERM HUP; do
+            run grep -Ec "/${phase}-${signal}/" "${MATRIX_STATE}/stopped-herdr"
+            assert_success
+            assert_output 1
+        done
+    done
     for signal in INT TERM HUP; do
         run awk -v cell="/bench-${signal}" 'index($1, cell) { print $2 }' "${MATRIX_STATE}/phases"
         assert_output $'first-start-begin\nfirst-start-end\nbench'
