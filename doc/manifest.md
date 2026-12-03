@@ -670,7 +670,7 @@ issue #129),不再延後到 M5。
     釘住 `gtk-single-instance = false`,測試自行指定的 command 為
     `distrobox enter dev -- fish <盒內腳本>`（直接執行盒內 fish，#179）;判準是
     **盒內**留下的標記檔(內容含 `fish=<版本>`、`ctrenv=<容器檔>`、
-    `mntns=<mount namespace>`、`tmux=no`（#179 歷史回歸欄位）、`host=<節點名>`),而不是 ghostty 的結束碼
+    `mntns=<mount namespace>`、`herdr=no`（受管命令直接執行 fish）、`host=<節點名>`),而不是 ghostty 的結束碼
     —— runner 本身沒有裝 fish(spec 明確斷言),所以會回答的只可能是盒內那一個;
     容器身分的斷言 Docker / Podman 通用:`ctrenv=` 必須是**所用引擎**寫進每個容器
     的檔案(podman `/run/.containerenv`、docker `/.dockerenv`,distrobox 自己也以
@@ -683,8 +683,8 @@ issue #129),不再延後到 M5。
     +「每次啟動前先刪檔」+「整行格式由 fish 語法產生」+「hostname 對得上」這四
     件事,不是路徑本身。桌面 PATH 案則取 setup 寫出的 wrapper command,附加
     `-- fish <盒內腳本>` 開真視窗並驗證相同標記;先證明該 PATH 下裸 `distrobox`
-    回 127。歷史相容案例（#179）先在 runner 啟動舊版使用的 tmux server，再驗證
-    目前的受管命令仍直接進入盒內 fish。herdr 本機隔離的驗證見 [進盒設定](enter.md)。
+    回 127。回歸案例（#179、#1133）先在 runner 啟動 herdr server，再驗證
+    受管命令直接進入盒內 fish，且 runner 的 herdr server 仍在執行。herdr 本機隔離的驗證見 [進盒設定](enter.md)。
     另兩個負向案例:
     - **永不結束的指令**:盒內 payload **先寫一個獨立的 ready 標記**(內含
       `fish=<版本>`),**再** `exec sleep infinity`。案例只有在 ready 標記出現的

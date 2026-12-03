@@ -424,7 +424,7 @@ _matrix() {
 # The M3 real-machine acceptance landed on the HOST: the old managed command
 # ended in `tmux new -A -s main`, distrobox shares /tmp with the host, and
 # `-A` attached to the host's tmux server. The terminal now enters the box
-# and gets its login shell; tmux is something the user starts in the box.
+# and gets its login shell. The user starts herdr inside the box.
 
 @test "#179: the ghostty managed command enters the box and runs nothing after it (no tmux)" {
     run "${SETUP}" --terminal ghostty
