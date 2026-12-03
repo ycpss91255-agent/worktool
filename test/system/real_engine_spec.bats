@@ -528,8 +528,11 @@ _hang_script() { printf '%s/ghostty-hang.fish\n' "${HOME}"; }
 _write_chain_script() {
     cat >"$(_chain_script)" <<EOF
 set -l under_herdr no
-if set -q HERDR_ENV
-    set under_herdr yes
+for herdr_name in (set --names --export | string match 'HERDR_*')
+    if test "\$herdr_name" != HERDR_SOCKET_PATH; or test "\$HERDR_SOCKET_PATH" != "\$HOME/.config/herdr/herdr.sock"
+        set under_herdr yes
+        break
+    end
 end
 set -l ctrenv none
 for f in /run/.containerenv /.dockerenv
