@@ -455,6 +455,7 @@ _assert_unsupported_herdr_root() {
     run env XDG_CONFIG_HOME="$1" DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
     assert_failure 1
     assert_output --partial 'unsupported host Herdr config root'
+    assert_output --partial "expected $1/herdr to be an absolute symlink to ${HOME}/.config/herdr"
     assert [ ! -e "${MARKER}" ]
 }
 
