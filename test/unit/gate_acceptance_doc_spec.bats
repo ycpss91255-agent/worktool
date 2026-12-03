@@ -37,3 +37,12 @@ _check_gate_contract() {
         assert_failure
     done
 }
+
+@test "acceptance 2.1 records the pinned box herdr version check" {
+    local engine_spec="${REPO_ROOT}/test/system/real_engine_spec.bats"
+    local case_name
+    case_name="$(sed -n 's/^@test "\(.*herdr --version prints the pinned version\)" {$/\1/p' "${engine_spec}")"
+    [[ -n "${case_name}" ]]
+    run sed -n '/^  - \[ \] 2\.1 裸/,/^  - \[ \] 2\.2 /p' "${REPO_ROOT}/doc/acceptance.md"
+    assert_output --partial "${case_name}"
+}
