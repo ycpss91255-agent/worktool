@@ -74,7 +74,7 @@ REGRESSED_F_TEST_WORDING="host 免安裝"
 # The label lines of the architecture diagram's HOME cylinder (#197).
 HOME_LINE_1="盒子 HOME(--home)"
 HOME_LINE_2="預設 ~/dev-box"
-HOME_LINE_3="tool config:fish tmux nvim"
+HOME_LINE_3="tool config:fish herdr nvim"
 HOME_LINE_4="user config 連結自 host"
 HOME_LINE_5="host tool config 不受影響"
 OLD_HOME_WORDING="共用 HOME"
@@ -534,16 +534,12 @@ _write_fixture_wording_moved() {
     assert_failure
 }
 
-# --- #179: no tmux between the terminal and the box's fish -------------------
+# --- Terminal entry and box-local herdr (#179, #1141) ------------------------
 #
-# The terminal runs the enter.sh wrapper (#360), which runs `distrobox enter
-# dev` and lands in the box's fish; it starts no tmux (the old
-# `-- tmux new -A -s main` attached to a HOST tmux server whenever one was
-# running). The diagrams are the single source of truth for that chain, so
-# they must not draw ghostty -> tmux -> fish.
-# Scoped to the cells of the chain, like the #163 guard.
+# The terminal runs the enter.sh wrapper (#360) and lands directly in fish.
+# Users start herdr separately inside the box.
 
-@test "#179 architecture diagram: the terminal chain is ghostty -> enter.sh wrapper -> fish, no tmux cell" {
+@test "architecture diagram: the terminal chain is ghostty -> enter.sh wrapper -> fish" {
     local _f
     _f="$(_svg architecture)"
     run _cell_label_lines "${_f}" t_enter
@@ -558,20 +554,46 @@ _write_fixture_wording_moved() {
     run _source_cell "${_f}" e_t2
     assert_output --partial "source=&quot;t_enter&quot;"
     assert_output --partial "target=&quot;t_fish&quot;"
-    # The old middle node is gone, rendered and in the source.
-    run _cell_label_lines "${_f}" t_tmux
-    assert_output ""
-    run grep -c "t_tmux" "${_f}"
-    assert_failure
-    run _cell_label_lines "${_f}" t_note
-    refute_output --regexp "由 tmux 帶起"
 }
 
-@test "#179 flow diagram: the enter node names enter.sh -> distrobox enter dev -> fish, no tmux" {
+@test "#1141 architecture diagram: the terminal note shows local herdr isolation and remote SSH in both forms" {
+    local _f _rendered _line
+    _f="$(_svg architecture)"
+    run _cell_label_lines "${_f}" t_note
+    assert_success
+    _rendered="${output}"
+    run _source_cell "${_f}" t_note
+    assert_success
+    for _line in '手動開 herdr' 'HERDR_SOCKET_PATH' 'HERDR_*' 'herdr --remote' 'herdr machine' 'SSH'; do
+        assert [[ "${_rendered}" == *"${_line}"* ]]
+        assert_output --partial "${_line}"
+    done
+}
+
+@test "#1141 architecture and milestone diagrams: both forms name M5 fish + herdr and have no tmux" {
+    local _diagram _cell _f
+    for _diagram in architecture milestone; do
+        _cell=M5
+        if [[ "${_diagram}" == architecture ]]; then
+            _cell=m5
+        fi
+        _f="$(_svg "${_diagram}")"
+        run _cell_label_lines "${_f}" "${_cell}"
+        assert_success
+        assert_line "fish + herdr"
+        run _source_cell "${_f}" "${_cell}"
+        assert_success
+        assert_output --partial "M5 shell 核心&amp;#xa;fish + herdr&quot;"
+        run grep -ic 'tmux' "${_f}"
+        assert_failure 1
+    done
+}
+
+@test "#179 flow diagram: the enter node names enter.sh -> distrobox enter dev -> fish" {
     run _cell_label_lines "$(_svg flow)" f_enter
     assert_success
     assert_line --index 2 "→ enter.sh → distrobox enter dev → fish"
-    refute_output --partial "tmux"
+    refute_output --regexp 'tmux|herdr'
 }
 
 # --- README embeds all three -------------------------------------------------
