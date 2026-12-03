@@ -197,6 +197,19 @@ _trim() {
     assert_equal "${ARGV[$((_label_i + 1))]}" "manager=distrobox"
 }
 
+@test "#1201: default assemble supplies the pinned herdr installer to box initialization" {
+    cd "${REPO_ROOT}"
+    run just box assemble
+    assert_success
+    _load_argv "$(_argv_file_of create)"
+    local _mount _hook
+    _mount="$(_index_of "type=bind,\"source=${REPO_ROOT}/box\",destination=/usr/local/share/worktool/herdr,readonly")"
+    assert_equal "${ARGV[$((_mount - 1))]}" "--mount"
+    _hook="$(_index_of --)"
+    [[ "${ARGV[$((_hook + 1))]}" == *'/usr/local/share/worktool/herdr/herdr-install.sh'* ]] \
+        || fail "the dev initialization does not run the pinned herdr installer"
+}
+
 # Issue #1129 (ADR-0026): herdr keeps its socket in the box HOME's config
 # dir, not in the /tmp the box shares with the host, but a host pane's
 # HERDR_SOCKET_PATH can still reach a box through `distrobox enter`. box/dev.ini
