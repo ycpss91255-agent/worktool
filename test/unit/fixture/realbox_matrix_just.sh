@@ -13,6 +13,12 @@ if [[ "${phase}" == assemble ]]; then
     cat box/dev.ini >"${manifest}"
     box_home="${*: -1}"
     mkdir -p "${box_home}/.config/herdr"
+    if [[ "${MATRIX_HERDR_SOCKET:-0}" == 1 ]]; then
+        (
+            cd "${box_home}/.config/herdr"
+            node -e 'require("net").createServer().listen("herdr.sock", () => process.exit(0))'
+        )
+    fi
     printf '%s\n' "${box_home}" >"${MATRIX_STATE}/home"
     if [[ "${TMPDIR}" == */assemble-INT/* || "${TMPDIR}" == */assemble-TERM/* || "${TMPDIR}" == */assemble-HUP/* ]]; then
         trap 'exit 130' INT
