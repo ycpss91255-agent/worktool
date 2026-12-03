@@ -25,7 +25,7 @@ if [[ "${phase}" == assemble ]]; then
                 server.on("close", () => clearTimeout(timeout));
                 server.listen("herdr.sock");
             ' </dev/null >/dev/null 2>&1 3>&- &
-            for attempt in {1..50}; do
+            for _ in {1..50}; do
                 [[ ! -S herdr.sock ]] || exit 0
                 sleep 0.02
             done

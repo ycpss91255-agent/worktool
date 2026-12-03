@@ -36,7 +36,7 @@ _check_setup_contract() {
             ending) sed -i 's/檔尾空白行與最後換行也必須相同/檔尾可不同/' "${DOC}" ;;
             seed) sed -i 's/種進三行看得出來的使用者內容/只種一行/' "${DOC}" ;;
             before) sed -i 's/在跑 setup \*\*之前\*\*/在跑 setup 之後/' "${DOC}" ;;
-            targets) sed -i 's@ghostty 設定與 `~/\.config/herdr/config\.toml`@ghostty 設定@' "${DOC}" ;;
+            targets) sed -i "s@ghostty 設定與 \`~/\.config/herdr/config\.toml\`@ghostty 設定@" "${DOC}" ;;
             timing) sed -i 's/每一次寫入、改寫、移除之後再查一次/只在寫入後檢查/' "${DOC}" ;;
             contents) sed -i 's/內容必須還是那三行、順序不變、一行不多一行不少/內容可以增減或換序/' "${DOC}" ;;
         esac
