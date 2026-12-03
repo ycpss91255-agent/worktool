@@ -445,7 +445,7 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 
 herdr 沒有 apt 套件,所以不在 `additional_packages` 裡(清單屬 #1128)。預設 `just box assemble` 與共用這條路徑的 realbox 在第一次進盒時安裝釘選的二進位檔。
 
-- **建盒**:組裝預設 manifest 時,Worktool 將 checkout 的 `box/` 唯讀掛載至 `/usr/local/share/worktool/herdr`。保留 checkout 至首次初始化完成。init hook 以盒內的 Debian 架構呼叫同一個安裝器,驗證並安裝成功後才記錄完成。既有容器要採用更新的 pin,須重新組裝。直接呼叫原生 distrobox assemble 時,若無這個掛載,會跳過 herdr 安裝。
+- **建盒**:組裝預設 manifest 時,Worktool 將 checkout 的 `box/` 唯讀掛載至 `/usr/local/share/worktool/herdr`。盒子存在期間須保留這個 checkout 路徑，以便容器重新啟動時掛載。init hook 以盒內的 dpkg 架構呼叫同一個安裝器,驗證並安裝成功後才記錄完成。既有容器要採用更新的 pin,須重新組裝。直接呼叫原生 distrobox assemble 時,若無這個掛載,會跳過 herdr 安裝。
 
 - **單一記錄處**:`box/herdr.pins` 記 `HERDR_VERSION`(目前 0.9.5)、`HERDR_SHA256_AMD64`、`HERDR_SHA256_ARM64`(上游 release 資產 `herdr-linux-x86_64`、`herdr-linux-aarch64` 的 sha256)。
 - **建置**:`dockerfile/Dockerfile.box` 在 `BASE_IMAGE`(`box/dev.ini` 的 `image=`)上疊一層。`box/herdr-install.sh` 依 `TARGETARCH` 以 curl 下載(所以建置的 `http_proxy` build arg 照常生效,見 ADR-0023)、核對 sha256 後才安裝;不用 `curl | sh`。缺雜湊、雜湊不是 64 個小寫十六進位字元、版本不是 `x.y.z`、下載失敗、雜湊不符,全部以明確訊息讓建置失敗(ADR-0007),且什麼都不安裝。`herdr-install.sh --check` 只驗證釘選檔。

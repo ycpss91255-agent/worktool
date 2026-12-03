@@ -30,7 +30,7 @@ tool config 留在盒子 HOME,user config 以 symlink 從 host 帶入(決策見
 [`doc/manifest.md`](doc/manifest.md)「盒子的 HOME」與「user config 連結」);
 終端 ghostty(host)-> `script/box/enter.sh` wrapper -> `'<distrobox>' enter dev` -> 盒內 fish;
 Ghostty 受管命令使用已 quote 的 wrapper 與 distrobox 絕對路徑,見下方 `just box setup`。
-終端直接進盒內 fish。盒內多工器 herdr 由映像預烘，使用者可在進盒後手動啟動。
+終端直接進盒內 fish。預設盒子首次進盒時會驗證 SHA-256 並安裝釘選版 herdr，使用者可在進盒後手動啟動。
 `HERDR_SOCKET_PATH` 指向盒子 HOME 的 socket，兩道環境清除避免轉送 host pane 的設定。
 遠端 SSH 與本機 socket 的隔離邊界見 [進盒文件](doc/enter.md)。
 

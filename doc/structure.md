@@ -30,7 +30,7 @@ worktool/
 │   └── enter.sh         自動進盒 helper:路徑(HOME / XDG_CONFIG_HOME)、預設值、執行檔解析與 shell quoting(ghostty / distrobox,issue #175)、設定檔讀取、受管區塊(setup.sh / status.sh 共用)
 ├── box/                 distrobox 盒子清單
 │   ├── dev.ini          共用 dev 盒清單(distrobox-assemble 格式;M2 最小工具集)
-│   ├── herdr.pins       預烘 herdr 的唯一釘選處:版本與 amd64 / arm64 的 sha256(#1126)
+│   ├── herdr.pins       herdr 的唯一釘選處:版本與 amd64 / arm64 的 sha256(#1126)
 │   ├── herdr-install.sh 驗證釘選檔、下載、核對 sha256 後安裝(缺漏或不符即失敗)
 │   └── herdr-wrapper.sh 盒內 PATH 上的 herdr:拒絕 update / channel set,其餘 exec 真正的二進位
 ├── tool/                host 端 GUI/驅動 install script(M11/M12 佔位,.gitkeep)

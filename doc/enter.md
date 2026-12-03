@@ -23,7 +23,7 @@ profile** 的邊界最乾淨(不影響 ssh、cron、非互動 shell、scp);host 
 只動 HOME / `XDG_CONFIG_HOME` 底下的檔案;不裝任何東西、不動 host 的 shell rc、
 不需要 root。
 
-盒內登入 shell 為 fish，由 `box/dev.ini` 宣告安裝。多工器 herdr 由映像預烘，進盒後可手動啟動。
+盒內登入 shell 為 fish，由 `box/dev.ini` 宣告安裝。預設盒子首次進盒時會驗證 SHA-256 並安裝釘選版 herdr，進盒後可手動啟動。
 
 ## 終端直接進盒，herdr 使用盒內 socket
 
