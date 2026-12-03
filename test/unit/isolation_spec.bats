@@ -146,6 +146,18 @@ _iso() {
     assert_output --partial 'after matrix'
 }
 
+@test "isolation omits rootless specs from the system stage" {
+    mkdir -p "${COPY}/test/system/rootless"
+    : >"${COPY}/test/system/rootless/box_home_spec.bats"
+
+    _iso --seed 42
+    assert_success
+    run grep '^--system ' "${CALLS}"
+    assert_success
+    assert_output --partial 'test/system/system1_spec.bats'
+    refute_output --partial 'test/system/rootless/'
+}
+
 @test "a container a stage leaves in the host engine fails the run" {
     FAKE_RESIDUE_STEP=unit FAKE_RESIDUE_KIND=container _iso --seed 42
     assert_failure 1
