@@ -178,7 +178,7 @@ VERIFY_BLOCK_BEGIN='# BEGIN worktool managed block (just box setup; do not edit)
 VERIFY_BLOCK_END='# END worktool managed block'
 
 # The user content every managed file is seeded with before setup runs.
-# Real ghostty configs and ~/.tmux.conf files are not empty; these stand in
+# Real ghostty configs and ~/.config/herdr/config.toml files are not empty; these stand in
 # for whatever the user already had, and they must come out the far side of
 # every write, rewrite and removal unchanged and in this order.
 GHOSTTY_USER_LINES=(
@@ -186,10 +186,10 @@ GHOSTTY_USER_LINES=(
     'font-size = 13'
     'window-padding-x = 7'
 )
-TMUX_USER_LINES=(
+HERDR_USER_LINES=(
     '# worktool acceptance: user content that must survive every write'
-    'set -g history-limit 12345'
-    'set -g mouse on'
+    '[keys]'
+    'prefix = "C-s"'
 )
 
 # The whole documented content of the ONE state file `just box setup` writes
@@ -541,16 +541,16 @@ _refute_line() {
 # below is about content the product found and had to keep.
 _seed_user_content() {
     local _item="$1"
-    mkdir -p -- "${ITEM_H}/.config/ghostty" || {
-        _fail "${_item}: cannot create ${ITEM_H}/.config/ghostty"
+    mkdir -p -- "${ITEM_H}/.config/ghostty" "${ITEM_H}/.config/herdr" || {
+        _fail "${_item}: cannot create throwaway config directories"
         return 1
     }
     printf '%s\n' "${GHOSTTY_USER_LINES[@]}" >"${ITEM_H}/.config/ghostty/config" || {
         _fail "${_item}: cannot seed the throwaway ghostty config with user content"
         return 1
     }
-    printf '%s\n' "${TMUX_USER_LINES[@]}" >"${ITEM_H}/.tmux.conf" || {
-        _fail "${_item}: cannot seed the throwaway ~/.tmux.conf with user content"
+    printf '%s\n' "${HERDR_USER_LINES[@]}" >"${ITEM_H}/.config/herdr/config.toml" || {
+        _fail "${_item}: cannot seed the throwaway ~/.config/herdr/config.toml with user content"
         return 1
     }
     return 0
@@ -621,10 +621,10 @@ _expect_user_content() {
     _check_user_content "${_item}" "${_when}" ghostty \
         "${ITEM_H}/.config/ghostty/config" "${GHOSTTY_USER_LINES[@]}" || _bad=1
     _g="${USER_CONTENT_STATE}"
-    _check_user_content "${_item}" "${_when}" tmux.conf \
-        "${ITEM_H}/.tmux.conf" "${TMUX_USER_LINES[@]}" || _bad=1
+    _check_user_content "${_item}" "${_when}" herdr-config \
+        "${ITEM_H}/.config/herdr/config.toml" "${HERDR_USER_LINES[@]}" || _bad=1
     _t="${USER_CONTENT_STATE}"
-    printf 'user-content %s: ghostty=%s tmux.conf=%s\n' "${_when}" "${_g}" "${_t}"
+    printf 'user-content %s: ghostty=%s herdr-config=%s\n' "${_when}" "${_g}" "${_t}"
     return "${_bad}"
 }
 
@@ -929,8 +929,8 @@ _check_disable_sequence() {
         "[INFO] removed: <H>/.config/ghostty/config (managed block: ${MANAGED_CMD})" \
         || _bad=1
     _refute_line 3.3 '[INFO] distrobox:' || _bad=1
-    _refute_line 3.3 '[INFO] tmux:' || _bad=1
-    _refute_line 3.3 '.tmux.conf' || _bad=1
+    _refute_line 3.3 '[INFO] herdr:' || _bad=1
+    _refute_line 3.3 '.config/herdr/config.toml' || _bad=1
     printf 'rc=%s\n' "${_remove_rc}"
     _blocks="$(_count_matching 'BEGIN worktool managed block' "${ITEM_H}/.config/ghostty/config")" || return 1
     printf 'blocks=%s\n' "${_blocks}"
@@ -1381,7 +1381,7 @@ but status reported
 }
 
 # --- 3.7 ---------------------------------------------------------------------
-# The second managed file now belongs to distrobox, never host tmux.
+# The second managed file now belongs to distrobox, never host herdr.
 _item_3_7() {
     _require_tools env just sed grep mktemp sh || return $?
     _item_begin || return 1
@@ -1611,8 +1611,8 @@ _mode_paths() {
         "${GHOSTTY_USER_LINES[@]}" || return 1
     _check_user_content 3.11 "${_phase}" distrobox.conf "${ITEM_H}/.config/distrobox/distrobox.conf" \
         '# acceptance isolation' || return 1
-    _check_user_content 3.11 "${_phase}" tmux.conf "${ITEM_H}/.tmux.conf" \
-        "${TMUX_USER_LINES[@]}" || return 1
+    _check_user_content 3.11 "${_phase}" herdr-config "${ITEM_H}/.config/herdr/config.toml" \
+        "${HERDR_USER_LINES[@]}" || return 1
     grep -qxF '# acceptance state' "${ITEM_H}/.config/worktool/config"
 }
 
