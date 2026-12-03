@@ -152,9 +152,10 @@ _stop_at_home() { [[ "$2" != home ]] || { echo "stop at $1"; return 3; }; }
 # --- writing: in place, byte-exact -------------------------------------------
 
 @test "config_set replaces its keys in place, drops their duplicates, appends new keys, keeps every other line" {
-    _bytes "${CONFIG}" '# notes\n\nlink=~/.aws\ntmux=host\nfuture=x = y\nlink=~/.aws\nbox=dev\r\nlink=.b\ntmux=inside\nhome\n  \n# end\n'
-    _bytes "${EXPECTED}" '# notes\n\nlink=~/.aws\ntmux=inside\nfuture=x = y\nlink=~/.aws\nbox=dev\r\nlink=.b\nhome=/srv/box\n  \n# end\nhome.source=user\nextra=1\n'
-    run config_set tmux inside home /srv/box home.source user extra 1
+    # The historical tmux entries belong to the untouched state.
+    _bytes "${CONFIG}" '# notes\n\nlink=~/.aws\nterminal=none\ntmux=host\nfuture=x = y\nlink=~/.aws\nbox=dev\r\nlink=.b\nterminal=none\ntmux=inside\nhome\n  \n# end\n'
+    _bytes "${EXPECTED}" '# notes\n\nlink=~/.aws\nterminal=ghostty\ntmux=host\nfuture=x = y\nlink=~/.aws\nbox=dev\r\nlink=.b\ntmux=inside\nhome=/srv/box\n  \n# end\nhome.source=user\nextra=1\n'
+    run config_set terminal ghostty home /srv/box home.source user extra 1
     assert_success
     _assert_bytes
 }
