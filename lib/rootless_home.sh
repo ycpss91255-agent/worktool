@@ -16,14 +16,27 @@ _rootless_home_mount() {
     printf 'type=bind,"source=%s",target=/box-home,bind-recursive=disabled\n' "${1//\"/\"\"}"
 }
 
+_rootless_home_acl_image() {
+    local _dockerfile="${BASH_SOURCE[0]%/*}/../dockerfile/Dockerfile.rootless-home"
+    local _checksum _tag _image
+    _checksum="$(sha256sum <"${_dockerfile}")" || return 1
+    _tag="worktool-rootless-home:${_checksum%% *}"
+    _image="$(docker image inspect --format '{{.Id}}' "${_tag}" 2>/dev/null)" || _image=""
+    if [[ ! "${_image}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+        _image="$(docker build --quiet --network host --tag "${_tag}" - <"${_dockerfile}")" || return 1
+    fi
+    [[ "${_image}" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+    printf '%s\n' "${_image}"
+}
+
 rootless_home_grant() {
-    local _path="$1" _uid _identity _program
+    local _path="$1" _uid _identity _image _program
     _uid="$(id -u)" || return 1
     [[ "${_uid}" != 0 ]] || return 0
     _identity="$(stat -c '%d:%i' -- "${_path}")" || return 1
+    _image="$(_rootless_home_acl_image)" || return 1
     _program="$(cat <<'EOF'
 test "$(stat -c '%d:%i' /box-home)" = "$2"
-apk add --no-cache acl >&2
 find /box-home -xdev -type d -user root -exec sh -ec '
     uid="$1"
     shift
@@ -36,8 +49,8 @@ find /box-home -xdev -type d -user root -exec sh -ec '
 ' sh "$1" {} +
 EOF
 )"
-    docker run --rm --user 0:0 --network host --mount "$(_rootless_home_mount "${_path}")" \
-        alpine:3.24 sh -ec "${_program}" sh "${_uid}" "${_identity}"
+    docker run --rm --pull never --user 0:0 --network none --mount "$(_rootless_home_mount "${_path}")" \
+        "${_image}" sh -ec "${_program}" sh "${_uid}" "${_identity}"
 }
 
 # Called only for a freshly allocated realbox HOME with a recorded owner.
