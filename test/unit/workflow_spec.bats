@@ -2896,11 +2896,14 @@ _pl_resume_setup() {
     git init -q "${root}/src"
     git -C "${root}/src" config user.name Tester
     git -C "${root}/src" config user.email '1+tester@users.noreply.github.com'
-    _pl_resume_job_fixture "${root}/src" 'printf "job help\n"'
     if [[ "${1:-}" == legacy ]]; then
-        printf 'job *args:\n    @printf "job help\\n"\n' >"${root}/src/justfile"
+        mkdir -p "${root}/src/.agents/script"
+        printf "mod job '.agents/script/justfile.job'\n" >"${root}/src/justfile"
+        printf 'help:\n    @printf "job help\\n"\n' >"${root}/src/.agents/script/justfile.job"
+    else
+        _pl_resume_job_fixture "${root}/src" 'printf "job help\n"'
     fi
-    git -C "${root}/src" add justfile .agents/script/justfile.{dev,job}
+    git -C "${root}/src" add justfile .agents/script/
     git -C "${root}/src" commit -qm initial --allow-empty
     git -C "${root}/src" branch -M main
     git -C "${root}/src" remote add origin "${root}/remote"
