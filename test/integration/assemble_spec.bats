@@ -436,6 +436,9 @@ _user_config() {
     assert_success
     assert_line "[INFO] link: box dev shares the host HOME - user config already in place"
     [[ ! -L "${HOME}/.ssh" ]] || fail "the host .ssh was touched"
+    run cat "${MOUNT_RECORD}"
+    assert_output ''
+    assert [ ! -e "${HOME}/.config/herdr" ]
 }
 
 @test "#199: a failed create links nothing" {
@@ -558,4 +561,17 @@ _OWN_OUT='home=/srv/new\nlink=~/.aws\nlink=~/.aws\nhome.source=user\n   \nfuture
     run cat "${MOUNT_RECORD}"
     assert_output ''
     assert [ ! -e "${HOME}/.config/herdr" ]
+}
+
+@test "#1187: the shipped manifest prepares a missing host mount point before create" {
+    local root="${HOME}/.config/herdr"
+    assert [ ! -e "${root}" ]
+    sed -i '/^exit /i test -d "${HOME}/.config/herdr" || exit 1' "${MOCKBIN}/distrobox"
+    cd "${REPO_ROOT}"
+    run "${ASSEMBLE}"
+    assert_success
+    assert [ -d "${root}" ]
+    assert [ -O "${root}" ]
+    run cat "${MOUNT_RECORD}"
+    assert_output --partial 'type=tmpfs'
 }
