@@ -5,7 +5,7 @@
 #   The just layer follows ycpss91255-docker/base (ADR-00000005/10/11):
 #
 #   - zero special cases: the root justfile is action `mod?` lines
-#     (test, box, agent, worktree) plus a `default` that lists them - no other recipe;
+#     (test, box, verify, dev) plus a `default` that lists them - no other recipe;
 #   - action-named namespaces: script/test/justfile.test and
 #     script/box/justfile.box, each with its own `default`, `help` (alias
 #     `h`) and `set working-directory := '../..'`, so every recipe runs at
@@ -194,7 +194,7 @@ _root_shape_valid() {
     for entry in agent job worktree; do
         _just "$entry"
         assert_failure
-        assert_output --partial 'unknown'
+        assert_output --partial "$entry"
     done
 }
 
@@ -268,7 +268,7 @@ EOF
 
 @test "the namespace justfiles live next to their scripts and run from the repo root" {
     local _m
-    for _m in script/test/justfile.test script/box/justfile.box script/verify/justfile.verify .agents/script/justfile.job; do
+    for _m in script/test/justfile.test script/box/justfile.box script/verify/justfile.verify .agents/script/justfile.dev .agents/script/justfile.job; do
         assert [ -f "${REPO_ROOT}/${_m}" ]
         run grep -xE "set working-directory := '\.\./\.\.'" "${REPO_ROOT}/${_m}"
         assert_success
@@ -918,8 +918,8 @@ EOF
     assert_equal "${#lines[@]}" 5
 }
 
-@test "just agent lists the Codex launcher without starting it" {
-    _just agent
+@test "just dev agent lists the Codex launcher without starting it" {
+    _just dev agent
     assert_success
     assert_equal "$(_listed_names)" "codex default "
 }
@@ -957,7 +957,7 @@ _manifest_manual_matches() {
     printf "mod? extra 'extra.just'\n" >> "${justfile}"
     run _manifest_manual_matches "${REPO_ROOT}/doc/manifest.md" "${justfile}"
     assert_failure
-    sed '/^mod? job /d' "${REPO_ROOT}/justfile" > "${justfile}"
+    sed '/^mod? dev /d' "${REPO_ROOT}/justfile" > "${justfile}"
     run _manifest_manual_matches "${REPO_ROOT}/doc/manifest.md" "${justfile}"
     assert_failure
     sed "s/\`just --list test\` 列出 test 的子 recipe/那一行就列了全部子 recipe/" "${REPO_ROOT}/doc/manifest.md" > "${doc}"
@@ -992,17 +992,15 @@ _command_row_gaps() {
     fi
     if ! listing=$(jq -er --arg modules "${modules}" '
         def commands($prefix):
-            ((.recipes | to_entries[] | select(.value.private != true) | .key),
+            (((.recipes | to_entries[] | select(.value.private != true) | .key),
              (.aliases | keys[])) |
-            $prefix + (if . == "default" then "" else " " + . end);
+             $prefix + (if . == "default" then "" else " " + . end)),
+            (.modules | to_entries[] | .key as $ns |
+             .value | commands($prefix + " " + $ns));
         . as $dump |
         [commands("just"),
          ($modules | split("\n")[] | select(length > 0) | . as $ns |
-          if ($dump.modules | has($ns)) then
-              $dump.modules[$ns] | commands("just " + $ns)
-          else
-              "module not loaded: " + $ns
-          end)] | join("\n")
+          select(($dump.modules | has($ns)) | not) | "module not loaded: " + $ns)] | join("\n")
     ' <<<"${dump}"); then
         printf 'command-row check: JSON listing failed\n' >&2
         return 1

@@ -11,7 +11,9 @@
 
 ## 決策
 
-1. 共用 `.agents/script/job.sh`，使用者入口是 `just job start|wait|status`。工作脫離呼叫行程，pid、log、rc 存於 `.agents/state/job/<name>/`。名稱不得穿越目錄；既有名稱不得覆寫。#550 明確指定的 `job.sh` 是 `.agents/script/` 頂層可執行檔的唯一例外，lint 仍拒絕其他頂層腳本。
+修訂（2026-12-02，#1157）：job 的入口移入 `dev` 命名空間。
+
+1. 共用 `.agents/script/job.sh`，開發者入口是 `just dev job start|wait|status`。工作脫離呼叫行程，pid、log、rc 存於 `.agents/state/job/<name>/`。名稱不得穿越目錄；既有名稱不得覆寫。#550 明確指定的 `job.sh` 是 `.agents/script/` 頂層可執行檔的唯一例外，lint 仍拒絕其他頂層腳本。
 2. `wait` 以單次阻塞收集結果，只輸出結果與 log 尾段；失敗優先輸出失敗段落。成功退出 0、失敗退出 1、仍執行退出 124、參數錯誤退出 2。完整 log 留在 state，不傳回實作 agent。
 3. 擴充已註冊的 `enforce_long_job_timeout.sh`，所有 agent 的前景純等待與輪詢都拒絕：tail 跟蹤、watch、超過 5 秒的單獨 sleep、while／until 加 sleep。一般 session 的 shell 內建 `wait` 可等待自己啟動的行程（#552）；只有 `pr-loop` 角色拒絕內建 `wait`。短 sleep、背景工具通知、Monitor、一般 session 的 job wait，以及有 timeout 的單次阻塞呼叫維持允許。
 4. pr-loop 的每次 codex exec（含 resume 與複驗）帶 `WORKTOOL_AGENT_ROLE=pr-loop`。這個角色只做切片 spec 與 lint，不能執行長 gate 或任何等待，即使工具設有 timeout 或背景旗標也一樣。

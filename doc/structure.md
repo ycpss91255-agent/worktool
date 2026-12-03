@@ -123,7 +123,7 @@ worktool/
 │       └── hook.bash    hook spec 共用:hook_json / run_hook / disable_line
 ├── dockerfile/
 │   ├── Dockerfile.box   box 映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
-│   ├── Dockerfile.agent  `just agent codex` 的 docker 容器映像:bash + git + jq + just + docker CLI + 鎖定版 codex(#1163)
+│   ├── Dockerfile.agent  `just dev agent codex` 的 docker 容器映像:bash + git + jq + just + docker CLI + 鎖定版 codex(#1163)
 │   ├── Dockerfile.test  測試映像(bash + bats + shellcheck + just + jq + 鎖定版 distrobox)
 │   └── Dockerfile.system-real  DinD runner 映像(docker:29.8.0-dind + bash + bats 1.14.0 + 同一鎖定版 distrobox)
 ├── doc/
@@ -157,11 +157,12 @@ worktool/
 │   │   │                worktree_create、remind_workflow_tdd、remind_no_emoji、enforce_reply_language(Claude Stop 回覆語言,#281)、
 │   │   │                codex_apply_patch(Codex 編輯轉接層,#282))
 │   │   └── lib/         hook 共用 lib(hook_bootstrap.sh、subcommand.sh、issue_body.sh);hook 以自身位置 source,不碰 repo 的 lib/
-│   ├── script/job.sh    共用脫離行程的 job start／wait／status；justfile.job 提供 just job，state 在 .agents/state/job/<name>/
+│   ├── script/justfile.dev 開發者入口，列出 agent、job、worktree
+│   ├── script/job.sh    共用脫離行程的 job start／wait／status；justfile.job 提供 just dev job，state 在 .agents/state/job/<name>/
 │   ├── script/monitor/  agent 用的 Monitor 腳本:wait-pr-ci.sh(等 PR 的 ci-passed)、watch-user-replies.sh
 │   │                    (state 預設在被 gitignore 的 .agents/state/)
 │   ├── script/worktree/ prune-merged.sh：先 fetch origin；預設 dry-run，--apply 才清除已合併且乾淨的 linked worktree（#392）
-│   │                    justfile.worktree 提供 just worktree prune-merged，參數原樣轉發
+│   │                    justfile.worktree 提供 just dev worktree prune-merged，參數原樣轉發
 │   ├── skills/          agent skill 的實體檔:i-have-adhd(#191)+ 工程類 skill(tdd、triage、wait-pr-ci ...,#189)
 │   └── memory/          agent memory 的實體檔 + MEMORY.md 索引
 ├── .claude/
@@ -180,7 +181,7 @@ worktool/
 ├── .vscode/
 │   └── extensions.json  推薦 `hediet.vscode-drawio`:在 VS Code 內就地編輯 `doc/diagram/*.drawio.svg`
 ├── AGENTS.md            給 agent 的 repo 約定(Agent skills、決議流程、git 慣例、shell 慣例);CLAUDE.md 是指向它的 symlink
-├── justfile             使用者介面入口:六個 `mod?`(test / box / verify / agent / worktree / job)+ `default`(= just --list)
+├── justfile             使用者介面入口:四個 `mod?`(test / box / verify / dev)+ `default`(= just --list)
 └── .github/workflows/
     ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總；merge_group(merge queue)事件走 code 路徑(#1145);只改 PR 說明／標題／標籤時走 meta 路徑,跳過測試 tier、改要求同一 head sha 最新 code run 全綠(#688)
     ├── auto-merge.yml   `ready-to-merge` 標籤(或里程碑 PR 的維護者核准留言)觸發,以 github-actions[bot] 啟用 auto-merge(#1149)
@@ -251,7 +252,7 @@ agy 出口契約見[官方文件](https://antigravity.google/docs/hooks)。
 與 [agy 拒絕格式更正及實機驗證](https://github.com/ycpss91255/worktool/issues/242#issuecomment-5928827779)。
 Codex 在 worktree 子路徑下，即使加 bypass 與 `--no-daemon`，仍未證明本
 worktree 的新版留言 hook 被載入；不能只憑 PreToolUse 事件存在判定安全。
-因此 headless 啟動使用 `just agent codex -- <Codex 參數...>`：codex 跑在
+因此 headless 啟動使用 `just dev agent codex -- <Codex 參數...>`：codex 跑在
 docker 容器內（`dockerfile/Dockerfile.agent`，host 只需 docker、git、just；
 repo hooks 要的 jq 在容器內，host 不必有，#1163）。容器以相同路徑掛載
 worktree（與連結 worktree 所屬的主 clone .git），以呼叫者的 uid:gid 執行，
@@ -355,9 +356,10 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `test` | `script/test/` | 跑全部 CI 步驟 | `help`（alias `h`） | `'../..'` |
 | `box` | `script/box/` | 列出動詞 | `help`（alias `h`） | `'../..'` |
 | `verify` | `script/verify/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
-| `agent` | `script/agent/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
-| `worktree` | `.agents/script/worktree/` | 列出動詞 | 無；各動詞用 `--help` | `'../../..'` |
-| `job` | `.agents/script/` | 列出動詞 | `help`（無 alias `h`） | `'../..'` |
+| `dev` | `.agents/script/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
+| `dev agent` | `script/agent/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
+| `dev worktree` | `.agents/script/worktree/` | 列出動詞 | 無；各動詞用 `--help` | `'../../..'` |
+| `dev job` | `.agents/script/` | 列出動詞 | `help`（無 alias `h`） | `'../..'` |
 
 沒有 `just` 的機器上直接呼叫腳本效果完全相同(`./script/test/test.sh --unit`、
 `./script/box/assemble.sh --dry-run`),`just` 只是它們的介面。
@@ -365,15 +367,16 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | 指令 | 實際執行 |
 |------|----------|
 | `just` | `just --list`(列出命名空間) |
-| `just job` | 列出共用 job 動作 |
-| `just job start <name> -- <cmd...>` | 脫離行程啟動工作；pid、log、rc 在 `.agents/state/job/<name>/`，名稱不得覆寫 |
-| `just job wait <name> [--max-seconds N]` | 單次阻塞收集結果與尾段／失敗段落；成功 0、失敗 1、仍執行 124、參數錯誤 2 |
-| `just job status <name>` | 不阻塞回報 success／failed／running；退出碼分別 0／1／124 |
-| `just job help [args...]` | job.sh 驗證整份參數後顯示 help |
-| `just worktree` | 列出 worktree 動作 |
-| `just worktree prune-merged [args]` | 清理已合併的 linked worktree，預設預覽 |
-| `just agent` | 列出 agent 啟動動作 |
-| `just agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（在 docker 容器內以無 gh 憑證啟動 codex；`--` 後原樣轉發） |
+| `just dev` | 列出開發者命名空間 |
+| `just dev job` | 列出共用 job 動作 |
+| `just dev job start <name> -- <cmd...>` | 脫離行程啟動工作；pid、log、rc 在 `.agents/state/job/<name>/`，名稱不得覆寫 |
+| `just dev job wait <name> [--max-seconds N]` | 單次阻塞收集結果與尾段／失敗段落；成功 0、失敗 1、仍執行 124、參數錯誤 2 |
+| `just dev job status <name>` | 不阻塞回報 success／failed／running；退出碼分別 0／1／124 |
+| `just dev job help [args...]` | job.sh 驗證整份參數後顯示 help |
+| `just dev worktree` | 列出 worktree 動作 |
+| `just dev worktree prune-merged [args]` | 清理已合併的 linked worktree，預設預覽 |
+| `just dev agent` | 列出 agent 啟動動作 |
+| `just dev agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（在 docker 容器內用 Codex 專屬 GitHub 帳號啟動 codex；`--` 後原樣轉發） |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
 | `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just verify all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
@@ -955,7 +958,7 @@ branch protection 只要求 `ci-passed`。本機不帶參數的 `just test` = �
 
 ### 已合併 worktree 清理（#392）
 
-`just worktree prune-merged [--apply] [--help]` 對主 checkout 同層的
+`just dev worktree prune-merged [--apply] [--help]` 對主 checkout 同層的
 `worktree/` 下 linked worktree 執行清理；主 checkout 與範圍外目錄一律保留。
 預設 stdout 列出候選路徑，`--apply` 才移除。腳本先 `git fetch --prune origin`，
 只接受 HEAD 是 `origin/main` 或遠端 `m<數字>/<issue>-acceptance`

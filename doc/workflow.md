@@ -101,9 +101,9 @@ codex hook 生效探針（#553）：codex 只有在 repo 的 `.codex/hooks.json`
 信任是一次性的人工步驟，pr-loop 不寫 `~/.codex`、也不使用 `--dangerously-bypass-hook-trust`。信任 key 以主 checkout 的 `hooks.json` 絕對路徑開頭（linked worktree 沿用主 checkout 的 hook 來源），所以搬移主 checkout 要重新信任；`hooks.json` 的項目（command、matcher、timeout）改變也要重新信任，只改 hook 腳本內容不需要。
 `implementer: "claude"` 與 light 模式不跑探針；維護者自己啟動的 codex 不受影響。
 實作 codex 只跑切片 spec 與 `just test lint`，完成後提交，不守長 gate、不等待、不發布。
-prepare 階段先在目標 worktree 執行 `just job help`；缺少入口就回報「base 分支缺少 job 模組，先同步 main」，不進入實作或 gate。gate 與 CI 修復不得在 PR 分支補 job 模組或 hook 等 workflow 基礎設施，這類缺口必須回報 red，先同步 base。
+prepare 階段先在目標 worktree 執行 `just dev job help`；缺少入口就回報「base 分支缺少 job 模組，先同步 main」，不進入實作或 gate。gate 與 CI 修復不得在 PR 分支補 job 模組或 hook 等 workflow 基礎設施，這類缺口必須回報 red，先同步 base。
 
-workflow 另開低 effort gate stage，以 `just job start <name> -- <gate...>` 與 `just job wait <name> --max-seconds 540`
+workflow 另開低 effort gate stage，以 `just dev job start <name> -- <gate...>` 與 `just dev job wait <name> --max-seconds 540`
 收集結果；每次 start／wait 都是獨立前景 Bash 呼叫，工具 timeout 設為 `600000` ms。
 wait 回傳 `124` 代表仍在執行，以同一名稱再 wait，不重新 start，每個 job 最多六次 wait。
 start 失敗、wait 回傳非 `0`／`124`，或六次仍為 `124` 時回報紅；只有成功退出 `0` 才算綠。
@@ -181,7 +181,7 @@ CI 內部修正並推送後也必須先執行同一固定命令，再等待 CI�
 先以 `gh run watch --exit-status` 確認該 run 成功，再確認 PR checks。
 等待前後都用 `gh pr view --json headRefOid --jq .headRefOid` 讀取實際遠端 head；
 任一次讀取失敗或與預期 SHA 不同都阻擋，不採信 agent 自報的 SHA。
-最終 CI 固定命令仍透過既有 `just job start`／`wait` 收集結果，
+最終 CI 固定命令仍透過既有 `just dev job start`／`wait` 收集結果，
 避免 CI 等待超過單次 Bash 呼叫時限。
 未觀察到新 run、查詢失敗或等待失敗都視為 red，不沿用同 SHA 的舊綠燈。
 最後一次 CI 失敗或 head 改變時回報阻擋，機械結論改為 red；

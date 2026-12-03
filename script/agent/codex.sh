@@ -22,7 +22,7 @@ main() {
         esac
     done
     if [[ "${_help}" -eq 1 ]]; then
-        printf 'Usage: just agent codex [--help] -- <codex arguments...>\n'
+        printf 'Usage: just dev agent codex [--help] -- <codex arguments...>\n'
         printf 'Run Codex in a docker container (dockerfile/Dockerfile.agent). The\n'
         printf 'caller gh config and tokens are never forwarded; only the token of the\n'
         printf 'account WORKTOOL_CODEX_GH_USER (default ycpss91256-agent, from gh auth\n'

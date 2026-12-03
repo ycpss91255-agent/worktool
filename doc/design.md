@@ -150,7 +150,7 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
    難擴充的原因;重複 recipe 名在 `just` 是硬錯誤,`mod?` 是唯一免衝突的機制,
    ADR-00000010)。
 2. **namespace 以動作命名**:`test`(所有 CI 檢查,**含 lint**)、`box`(盒子
-   生命週期)、`verify`(驗收檢查),另有 `agent`、`worktree`、`job`。**不用** `ci` / `cd` 這類描述機制、不描述動作的名字(base
+   生命週期)與 `verify`(驗收檢查)是使用者入口。開發者與 agent 工具由 `dev` 的巢狀 `mod?` 提供，路徑相對於宣告它的 module 檔案。**不用** `ci` / `cd` 這類描述機制、不描述動作的名字(base
    ADR-00000011 §2:使用者想的是「跑測試」,不是「跑 CI」);lint 不是 `test` 的頂層
    同儕,而是 `just test lint`。
 3. **min -> max:裸指令跑最大範圍,子 recipe / 選項只收窄**。`just test` 跑 CI 會跑的
@@ -165,12 +165,12 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
    `just box assemble --bogus` 得到的是 `assemble.sh` 自己的
    `assemble.sh: unknown option '--bogus' (see --help)`(exit 2、什麼都不跑)。
 5. **每個 module 都有自己的 `default`**;`test`、`box` 另有
-   `help`(alias `h`),`job` 有 `help`,而 `verify`、`agent`、`worktree` 由裸指令列出動詞,
+   `help`(alias `h`),`job` 有 `help`,而 `verify`、`dev`、`agent`、`worktree` 由裸指令列出動詞,
    各動詞的 `--help` 轉發給腳本。module 以 `set working-directory` 讓 recipe
    一律在 repo 根目錄執行:`script/<ns>/` 與 `.agents/script/` 用 `'../..'`,
    `.agents/script/worktree/` 用 `'../../..'`(`just` 預設以 module 檔所在目錄為 cwd)。
-   每個 namespace 的完整 recipe 清單一律由 `just --list <ns>` 顯示,
-   root `mod?` 註解即指向它。`box`、`verify`、`agent`、`worktree`、`job` 的裸
+   每個 namespace 的完整 recipe 清單一律由 `just --list <ns>` 顯示，
+   `<ns>` 是完整 module 路徑，例如 job 的路徑是 `dev job`。`box`、`verify`、`dev`、`agent`、`worktree`、`job` 的裸
    `just <ns>` 也列出動詞;`test` 例外,裸 `just test` 會跑 CI 的全部步驟。
    `just <ns> help`(`test`、`box`、`job` 有)顯示腳本選項。
    recipe 層級的 `--help` 由 recipe 原樣轉發給腳本
@@ -184,9 +184,7 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
 mod? test 'script/test/justfile.test' # Self-tests in Docker; just --list test lists its recipes.
 mod? box 'script/box/justfile.box' # Dev box lifecycle; just --list box lists its recipes.
 mod? verify 'script/verify/justfile.verify' # Acceptance checks; just --list verify lists its recipes.
-mod? agent 'script/agent/justfile.agent' # Agent launch in docker with its own GitHub account token; just --list agent lists its recipes.
-mod? worktree '.agents/script/worktree/justfile.worktree' # Cleanup merged linked worktrees (dry-run by default); just --list worktree lists its recipes.
-mod? job '.agents/script/justfile.job' # Detached agent jobs and compact results; just --list job lists its recipes.
+mod? dev '.agents/script/justfile.dev' # Developer tools; just --list dev lists its recipes.
 
 # Default: list the namespaces.
 default:
