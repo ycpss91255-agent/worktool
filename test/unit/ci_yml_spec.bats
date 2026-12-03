@@ -104,7 +104,7 @@ _ci_gate_doc_contract() {
     assert_success
     assert_output --partial 'verify-all'
     assert_output --partial 'milestone-gate'
-    assert_output --partial 'just verify all'
+    assert_output --partial 'just test accept-all'
     assert_output --partial '普通 PR 與 main push'
     refute_output --partial "**唯一**使用 \`--privileged\`"
     run _ci_gate_doc_contract "${REPO_ROOT}/doc/structure.md"
@@ -118,7 +118,7 @@ _ci_gate_doc_contract() {
     run sed -n '/^3\. CI(/,/^4\./p' "${REPO_ROOT}/doc/design.md"
     assert_success
     assert_output --partial 'verify-all'
-    assert_output --partial 'just verify all'
+    assert_output --partial 'just test accept-all'
     assert_output --partial 'milestone-gate'
     assert_output --partial 'ci-passed'
     assert_output --partial '普通 PR 與 main push'

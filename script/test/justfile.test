@@ -90,6 +90,38 @@ script-layout *args:
 verify-env *args:
     ./script/test/verify-env.sh "$@"
 
-# Run just verify all in the acceptance container as CI does, from a clone or a linked worktree.
+# Run just test accept-all in the acceptance container as CI does, from a clone or a linked worktree.
 verify-all *args:
     ./script/test/verify-all.sh "$@"
+
+# Check the repository diagrams (args: ITEM, --root <repo>, --list, --realbox, --help).
+diagram *args:
+    ./script/verify/diagram.sh "$@"
+
+# Check the box namespace interface (args: ITEM, --list, --help).
+ui *args:
+    ./script/verify/ui.sh "$@"
+
+# Check setup and status in a temporary HOME (args: ITEM, --list, --allow-real-box, --help).
+setup *args:
+    ./script/verify/setup.sh "$@"
+
+# Check the M3 external CI and process evidence (args: ITEM, --allow-realbox, --list, --help).
+evidence *args:
+    ./script/verify/evidence.sh "$@"
+
+# Check the automated gates and their evidence (args: ITEM, --list, --help).
+gate *args:
+    ./script/verify/gate.sh "$@"
+
+# Run real-machine checks directly on the test machine, writing record files; no gh needed (execution requires --allow-real-box; args: ITEM, --list, --allow-real-box, --record-dir, --repo, --issue, --comment-tag, --box, --image, --help).
+realbox *args:
+    ./script/verify/realbox.sh "$@"
+
+# Publish a realbox record to the acceptance issue and verify the read-back (runs directly on the development machine, needs gh; args: RECORD, --repo, --issue, --comment-tag, --help).
+publish *args:
+    ./script/verify/publish.sh "$@"
+
+# Run every non-real-machine acceptance group (args: --list, --help).
+accept-all *args:
+    ./script/verify/all.sh "$@"

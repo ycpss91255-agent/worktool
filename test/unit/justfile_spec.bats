@@ -5,7 +5,7 @@
 #   The just layer follows ycpss91255-docker/base (ADR-00000005/10/11):
 #
 #   - zero special cases: the root justfile is action `mod?` lines
-#     (test, box, verify, dev) plus a `default` that lists them - no other recipe;
+#     (test, box, dev) plus a `default` that lists them - no other recipe;
 #   - action-named namespaces: script/test/justfile.test and
 #     script/box/justfile.box, each with its own `default`, `help` (alias
 #     `h`) and `set working-directory := '../..'`, so every recipe runs at
@@ -282,7 +282,7 @@ EOF
 
 @test "the namespace justfiles live next to their scripts and run from the repo root" {
     local _m
-    for _m in script/test/justfile.test script/box/justfile.box script/verify/justfile.verify .agents/script/justfile.dev .agents/script/justfile.job; do
+    for _m in script/test/justfile.test script/box/justfile.box .agents/script/justfile.dev .agents/script/justfile.job; do
         assert [ -f "${REPO_ROOT}/${_m}" ]
         run grep -xE "set working-directory := '\.\./\.\.'" "${REPO_ROOT}/${_m}"
         assert_success
@@ -392,7 +392,7 @@ _readme_test_matrix_rows() {
     assert_failure
 }
 
-@test "README command table describes bench and verify entry points" {
+@test "README command table describes bench and acceptance entry points" {
     local _readme="${REPO_ROOT}/README.md" _group
     run _readme_command_row "${_readme}" '| `just box bench '
     assert_success

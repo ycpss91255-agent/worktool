@@ -2,7 +2,7 @@
 # tdd.sh - prove each listed PR body shows RED evidence before GREEN evidence.
 #
 # Asset of doc/acceptance.md item 2.2. The acceptance entry is
-# `just verify gate 2.2`, which calls this script and checks the complete
+# `just test gate 2.2`, which calls this script and checks the complete
 # ordered result set. The checker lives here under version control rather
 # than inside the document. Direct invocation also accepts selected PRs.
 #

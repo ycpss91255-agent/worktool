@@ -5,11 +5,11 @@
 - [ ] 在 GitHub README 逐張檢視[架構圖](diagram/architecture.drawio.svg)、[流程圖](diagram/flow.drawio.svg)及 [milestone 圖](diagram/milestone.drawio.svg)：文字可見、沒有「Text is not SVG」；流程圖顯示的階段與連線符合內嵌圖源。
 - [ ] 審閱 #152–#156、#165–#169 的 RED／GREEN 證據內容。自動檢查只驗非空區塊、次序及完整集合；#156 的 RED 是事後 mutation，不代表原始 test-first。
 - [ ] 在 Ghostty 實機判斷開窗是否主觀順暢，並完成以下流程及記錄結果：
-  1. 在原本的 host 終端與同一 checkout、工作目錄執行 `just verify realbox --allow-real-box 5.2.1`，確認成功與 `backup-covers=5/5`，保存備份位置。
-  2. 在同一 host 終端、checkout 與工作目錄執行 `just verify realbox --allow-real-box 5.2.2`，確認成功；此步自動檢查新 fish 並清理測試視窗。
+  1. 在原本的 host 終端與同一 checkout、工作目錄執行 `just test realbox --allow-real-box 5.2.1`，確認成功與 `backup-covers=5/5`，保存備份位置。
+  2. 在同一 host 終端、checkout 與工作目錄執行 `just test realbox --allow-real-box 5.2.2`，確認成功；此步自動檢查新 fish 並清理測試視窗。
   3. 自行開啟 Ghostty 新測試視窗，確認 `test -e /run/.containerenv -o -e /.dockerenv` 成立、`echo $FISH_VERSION` 有值，並記錄開窗是否順暢。若 host 已執行 herdr，先從 host herdr pane 保存 `herdr session list --json` 與 `herdr status server`。
   4. 從同一 host herdr pane 執行 `just box enter`。在手動進盒與 Ghostty 新視窗兩條路徑都查 `herdr status server` 與 `herdr session list --json`。若需啟動本輪盒內 server，先確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`，再從盒內啟動 `herdr`。啟動後重新在兩條路徑查詢。比對並記錄 socket 與 session，確認兩條路徑都只見盒內 server。此時可完成下方 VM 遠端查核。離開本輪進盒 shell 並關閉自行開啟的測試視窗。
-  5. 回到原本同一 host 終端、checkout 與工作目錄執行 `just verify realbox --allow-real-box 5.2.3`。有本輪盒內預設 server 時，還原會先停止它再移除盒子。確認 `restore-files-ok=1`、`restore-window-ok=1`、`restore-ok=1`、`dev-gone=1`、`box-state after-cleanup: home=0 herdr=0`、`backup-removed=1` 與 `cleanup-rc=0`；失敗時保留備份，依診斷處理後重試。
+  5. 回到原本同一 host 終端、checkout 與工作目錄執行 `just test realbox --allow-real-box 5.2.3`。有本輪盒內預設 server 時，還原會先停止它再移除盒子。確認 `restore-files-ok=1`、`restore-window-ok=1`、`restore-ok=1`、`dev-gone=1`、`box-state after-cleanup: home=0 herdr=0`、`backup-removed=1` 與 `cleanup-rc=0`；失敗時保留備份，依診斷處理後重試。
 - [ ] 新終端在盒內 fish，且 Ghostty 新視窗與 host herdr pane 手動進盒的 herdr 都只見盒內 session。缺少 host herdr server 或任一路徑的必要條件時，隔離維持待驗。
   - 開窗主觀結果、兩條路徑的 socket 與 session 比對、還原輸出：待填。
 - [ ] VM 實機可用盒內專用金鑰連上遠端並列出該遠端專有的 agent。條件不足時維持待驗。

@@ -263,9 +263,9 @@ _assert_verify_missing_tool() {
         ln -s "${real}" "${path}/${tool}"
     done
     if [[ "${group}" == realbox ]]; then
-        run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" verify "${group}" --allow-real-box "${item}"
+        run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" test "${group}" --allow-real-box "${item}"
     else
-        run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" verify "${group}" "${item}"
+        run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" test "${group}" "${item}"
     fi
     assert_failure 3
     assert_line "[UNAVAILABLE] ${group}.sh: ${missing} not found on PATH"

@@ -532,7 +532,7 @@ jobs:
           path: ${{ runner.temp }}/apt-box/*.deb
           key: apt-box-${{ matrix.runner }}-${{ steps.debs.outputs.key }}
 
-  # Milestone acceptance runs the checkout's real entry, not verify stubs.
+  # Milestone acceptance runs just test accept-all through the acceptance container entry.
   # `all` excludes section 5 (realbox); it drives Docker gates itself.
   # The native Ghostty image supplies the same real terminal as integration;
   # the verify image adds host tools and the shared image's pinned distrobox.

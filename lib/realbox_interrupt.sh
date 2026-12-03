@@ -350,7 +350,7 @@ _54_require_tools() {
 # Persist this run's matrix as one record file (#1095, #1102), so the cells
 # outlive the deleted evidence directory. Nothing is posted from this machine:
 # the record is published from the development machine with
-# `just verify publish <record>`.
+# `just test publish <record>`.
 # Read the cell lines before the cleanup removes the evidence directory.
 _54_keep_record() {
     [[ "${_54_RECORD_OK}" -eq 1 ]] || return 0

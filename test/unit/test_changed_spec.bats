@@ -982,7 +982,7 @@ _document_change() {
     local path
     local -a paths=(lib/log.sh lib/enter.sh lib/config.sh lib/guard.sh lib/verify_run.sh
         lib/manifest.sh lib/distrobox_manager.sh lib/realbox_interrupt.sh lib/config_backup.sh
-        script/verify/config_backup_paths.sh script/verify/justfile.verify box/dev.ini)
+        script/verify/config_backup_paths.sh script/test/justfile.test box/dev.ini)
     for path in "${paths[@]}"; do
         mkdir -p "${TEMP_REPO}/$(dirname "${path}")"
         printf '# dependency\n' >"${TEMP_REPO}/${path}"
@@ -1241,7 +1241,7 @@ _document_change() {
 
 @test "changed dispatches verify list guard for each direct source" {
     local path row
-    local -a paths=(justfile script/verify/justfile.verify script/verify/ui.sh
+    local -a paths=(justfile script/test/justfile.test script/verify/ui.sh
         script/verify/gate.sh script/verify/setup.sh script/verify/diagram.sh
         script/verify/realbox.sh script/verify/evidence.sh)
     mkdir -p "${TEMP_REPO}/script/verify"

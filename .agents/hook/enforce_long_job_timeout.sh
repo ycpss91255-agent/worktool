@@ -54,7 +54,7 @@ _just_is_long() {
         _w="${_words[_i]}"
         [[ "${_w}" == job ]] && return 1
         if [[ "${_w}" == test ]]; then
-            [[ "${_words[_i + 1]:-}" =~ ^(help|h|--help|-h)$ ]] && return 1
+            [[ "${_words[_i + 1]:-}" =~ ^(help|h|--help|-h|diagram|ui|setup|evidence|gate|publish|realbox|accept-all)$ ]] && return 1
             return 0
         fi
         if [[ "${_w}" == box ]]; then
@@ -173,11 +173,11 @@ _role_forbidden() {
                 verb="${w[i]}"; next="${w[i+1]:-}"
                 case "$verb" in
                     job) _role_job_forbidden "${w[@]:i+1}"; return $? ;;
-                    verify) [[ "$next" == all || "$next" == realbox ]] && return 0; return 1 ;;
                     box) _just_is_long "${w[@]}"; return $? ;;
                     test)
                         [[ "$next" =~ ^(lint|help|h|--help|-h)$ ]] && return 1
-                        [[ "$next" == changed || -z "$next" ]] && return 0
+                        [[ "$next" =~ ^(diagram|ui|setup|evidence|gate|publish)$ ]] && return 1
+                        [[ "$next" =~ ^(accept-all|realbox|changed)$ || -z "$next" ]] && return 0
                         # A tier alone, or only options, has no selected spec.
                         local arg
                         for arg in "${w[@]:i+2}"; do

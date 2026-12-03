@@ -1041,7 +1041,7 @@ lib/verify_run.sh|test/unit/verify_run_signal_spec.bats
 lib/verify_run.sh|test/unit/verify_gate_spec.bats
 lib/verify_run.sh|test/unit/verify_ui_spec.bats
 justfile|test/unit/verify_list_spec.bats
-script/verify/justfile.verify|test/unit/verify_list_spec.bats
+script/test/justfile.test|test/unit/verify_list_spec.bats
 script/verify/ui.sh|test/unit/verify_list_spec.bats
 script/verify/gate.sh|test/unit/verify_list_spec.bats
 script/verify/setup.sh|test/unit/verify_list_spec.bats
@@ -1049,15 +1049,15 @@ script/verify/diagram.sh|test/unit/verify_list_spec.bats
 script/verify/realbox.sh|test/unit/verify_list_spec.bats
 script/verify/evidence.sh|test/unit/verify_list_spec.bats
 script/verify/all.sh|test/unit/verify_all_spec.bats
-script/verify/justfile.verify|test/unit/verify_all_spec.bats
+script/test/justfile.test|test/unit/verify_all_spec.bats
 script/verify/gate.sh|test/unit/verify_gate_spec.bats
-script/verify/justfile.verify|test/unit/verify_gate_spec.bats
+script/test/justfile.test|test/unit/verify_gate_spec.bats
 script/verify/diagram.sh|test/unit/verify_diagram_spec.bats
 script/verify/ui.sh|test/unit/verify_ui_spec.bats
-script/verify/justfile.verify|test/unit/verify_ui_spec.bats
+script/test/justfile.test|test/unit/verify_ui_spec.bats
 script/verify/setup.sh|test/unit/verify_setup_spec.bats
 test/unit/fixture/verify_setup_just.sh|test/unit/verify_setup_spec.bats
-script/verify/justfile.verify|test/unit/verify_setup_spec.bats
+script/test/justfile.test|test/unit/verify_setup_spec.bats
 doc/acceptance.md|test/unit/evidence_doc_spec.bats
 doc/evidence/README.md|test/unit/evidence_doc_spec.bats
 doc/evidence/tdd.sh|test/unit/evidence_doc_spec.bats
@@ -1140,7 +1140,7 @@ test/unit/fixture/verify_signal.js|test/unit/verify_run_signal_spec.bats
 test/unit/fixture/verify_signal_anchor.js|test/unit/verify_realbox_spec.bats
 test/unit/fixture/verify_signal_anchor.js|test/unit/verify_realbox_matrix_spec.bats
 test/unit/fixture/verify_signal_anchor.js|test/unit/verify_run_signal_spec.bats
-script/verify/justfile.verify|test/unit/justfile_spec.bats
+script/test/justfile.test|test/unit/justfile_spec.bats
 MAP
     _changed_hook_path_map
     _changed_doc_path_map
@@ -1180,7 +1180,7 @@ doc/*.md|test/unit/diagram_spec.bats
 doc/*.md|test/unit/justfile_spec.bats
 doc/acceptance.md|test/unit/m2_acceptance_warning_spec.bats
 box/dev.ini|test/unit/acceptance_51_doc_spec.bats
-script/verify/justfile.verify|test/unit/acceptance_51_doc_spec.bats
+script/test/justfile.test|test/unit/acceptance_51_doc_spec.bats
 doc/acceptance.md|test/unit/acceptance_51_doc_spec.bats
 doc/acceptance.md|test/unit/backup_acceptance_doc_spec.bats
 doc/acceptance.md|test/unit/verify_gate_spec.bats

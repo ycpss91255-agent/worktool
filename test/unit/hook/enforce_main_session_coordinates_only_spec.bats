@@ -173,7 +173,7 @@ _edit() {
     local command
     for command in "eval \"\$CMD\" # just --quiet test accept-all" \
         "python3 -c 'print(\"just -d /tmp test::accept-all\")'" \
-        $'sh <<SCRIPT\njust --justfile justfile verify all\nSCRIPT' \
+        $'sh <<SCRIPT\njust --justfile justfile test accept-all\nSCRIPT' \
         "bash -c 'echo ready' # just test accept-all"; do
         _check "${command}"
         assert_equal "${status}" 2

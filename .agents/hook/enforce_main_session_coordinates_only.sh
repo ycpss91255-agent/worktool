@@ -57,7 +57,7 @@ check_git() {
 }
 
 check_tests() {
-    local tool="$1" word skip=0 recipe='' text=''
+    local tool="$1" word skip=0 listing=0 recipe='' text=''
     local -a args=()
     shift
     for word in "$@"; do
@@ -76,20 +76,17 @@ check_tests() {
         case "${word}" in
             -f|--justfile|-d|--working-directory|--chooser|--shell) skip=1 ;;
             --set) skip=2 ;;
+            --list) listing=1 ;;
             --*=*|-f?*|-d?*|--quiet|-q|--verbose|-v|--dry-run|-n|--) ;;
             -*) refuse 'Unknown just option cannot be checked.' ;;
             *) recipe="${word}" ;;
         esac
     done
     if [[ "${tool}" == just && ( "${recipe}" == test || "${recipe}" == test::* ) ]]; then
-        refuse 'Main-session tests belong in a Workflow.'
-    fi
-    if [[ "${tool}" == just && ( "${recipe}" == verify || "${recipe}" == verify::* ) ]]; then
-        if [[ "${recipe}" == verify && ( "${#args[@]}" == 0 || \
-            ( "${#args[@]}" == 1 && "${args[0]}" == --help ) ) ]]; then
+        if [[ "${listing}" == 1 && "${recipe}" == test && "${#args[@]}" == 0 ]]; then
             return 0
         fi
-        refuse 'Main-session verification belongs in a Workflow.'
+        refuse 'Main-session tests belong in a Workflow.'
     fi
     if [[ "${tool}" == docker && "${text}" =~ (^|[[:space:]\"\'])([^[:space:]\"\']*/)?bats([[:space:]\"\']|$) ]]; then
         refuse 'Main-session Docker bats execution belongs in a Workflow.'
@@ -97,7 +94,7 @@ check_tests() {
 }
 
 mentions_tests() {
-    local tests='(^|[^[:alnum:]_.-])just[[:space:]][^;|&]*(test|verify)([^[:alnum:]_.-]|$)'
+    local tests='(^|[^[:alnum:]_.-])just[[:space:]][^;|&]*test([^[:alnum:]_.-]|$)'
     [[ "$1" =~ ${tests} ]]
 }
 

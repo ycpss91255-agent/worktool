@@ -251,7 +251,7 @@ _stub_just_setup_writing() {
 # real tree is never touched and the check has to catch the product on the
 # content alone.
 
-# A copy of everything `just box` and `just verify setup` need, under the
+# A copy of everything `just box` and `just test setup` need, under the
 # case's own tmpdir.
 _repo_copy() {
     local _dst="${BATS_TEST_TMPDIR}/repo"
@@ -360,7 +360,7 @@ EOF
     _repo="$(_repo_copy)"
     mkdir -p "${_repo}/audit/tmp"
     run env TMPDIR="${_repo}/audit/tmp" "${REAL_JUST}" \
-        --justfile "${_repo}/justfile" verify setup 3.1
+        --justfile "${_repo}/justfile" test setup 3.1
     assert_success
     assert_line '[INFO] dry-run: would write <H>/.config/worktool/config'
     assert_output --partial '3.1 PASS'
@@ -370,7 +370,7 @@ EOF
     local _tmp="${BATS_TEST_TMPDIR}/literal.[x]*^\$|&\\tmp"
     mkdir -p "${_tmp}"
     run env TMPDIR="${_tmp}" "${REAL_JUST}" \
-        --justfile "${REPO_ROOT}/justfile" verify setup 3.1
+        --justfile "${REPO_ROOT}/justfile" test setup 3.1
     assert_success
     assert_line '[INFO] dry-run: would write <H>/.config/worktool/config'
     assert_output --partial '3.1 PASS'
@@ -442,7 +442,7 @@ EOF
             _path="${NO_DISTROBOX_PATH}"
             _reason='setup writes its absolute path into the managed command'
         fi
-        run --separate-stderr env PATH="${_path}" "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify setup 3.1
+        run --separate-stderr env PATH="${_path}" "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test setup 3.1
         assert_failure 3
         assert_equal "${output}" ""
         run printf '%s\n' "${stderr:?}"
@@ -458,7 +458,7 @@ EOF
         ln -s "$(command -v "${_t}")" "${_d}/${_t}"
     done
     ln -s "${STUB}/ghostty" "${_d}/ghostty"
-    run env PATH="${_d}" "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify setup 3.1
+    run env PATH="${_d}" "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test setup 3.1
     assert_failure 3
     assert_line "[UNAVAILABLE] setup.sh: sed not found on PATH"
 }
@@ -563,7 +563,7 @@ EOF
         'case "$*" in "box setup --auto-enter no") exit 1 ;; esac'
     export JUST_CALL_LOG="${BATS_TEST_TMPDIR}/just-calls"
 
-    run "${REAL_JUST}" verify setup 3.3
+    run "${REAL_JUST}" test setup 3.3
     assert_failure
     assert_line "blocks-before=1"
     assert_line "blocks=0"
@@ -1252,7 +1252,7 @@ _assert_setup_verbatim() {
 _setup_acceptance_control() {
     local _item="$1"
     output=""
-    run just verify setup "${_item}"
+    run just test setup "${_item}"
     assert_success
 }
 
@@ -1261,7 +1261,7 @@ _setup_acceptance_others() {
     local _repo="$1" _except _item _rest=()
     shift
     output=""
-    run just --justfile "${_repo}/justfile" verify setup --list
+    run just --justfile "${_repo}/justfile" test setup --list
     assert_success
     while read -r _item _; do
         [[ "${_item}" == 3.* ]] || continue
@@ -1270,7 +1270,7 @@ _setup_acceptance_others() {
         done
         _rest+=("${_item}")
     done <<<"${output}"
-    run just --justfile "${_repo}/justfile" verify setup "${_rest[@]}"
+    run just --justfile "${_repo}/justfile" test setup "${_rest[@]}"
     assert_success
 }
 
@@ -1301,7 +1301,7 @@ _degrade_setup_line() {
     # Degrade only the failed block-write diagnostic, not config/removal errors.
     _degrade_setup_line "${_repo}/script/box/setup.sh" _block_write \
         "        log_error \"failed to write \${_file}\"" '        :'
-    run just --justfile "${_repo}/justfile" verify setup 3.10
+    run just --justfile "${_repo}/justfile" test setup 3.10
     assert_failure 1
     refute_output --partial '3.10 PASS'
     _setup_acceptance_others "${_repo}" 3.10
@@ -1316,7 +1316,7 @@ _degrade_setup_line() {
     _degrade_setup_line "${_repo}/lib/config.sh" _config_replace \
         "    if \"\$@\" >\"\${_tmp}\" && _config_copy_mode \"\${_target}\" \"\${_tmp}\" \\" \
         "    if \"\$@\" >\"\${_tmp}\" && : \\"
-    run just --justfile "${_repo}/justfile" verify setup 3.11
+    run just --justfile "${_repo}/justfile" test setup 3.11
     assert_failure 1
     refute_output --partial '3.11 PASS'
     _setup_acceptance_others "${_repo}" 3.11
@@ -1330,7 +1330,7 @@ _degrade_setup_line() {
     _repo="$(_repo_copy)"
     _degrade_setup_line "${_repo}/script/box/setup.sh" _block_remove \
         "        log_info \"dry-run: would remove managed block from \${_file}\"" '        :'
-    run just --justfile "${_repo}/justfile" verify setup 3.12
+    run just --justfile "${_repo}/justfile" test setup 3.12
     assert_failure 1
     refute_output --partial '3.12 PASS'
     _setup_acceptance_others "${_repo}" 3.12
@@ -1344,11 +1344,11 @@ _degrade_setup_line() {
     _repo="$(_repo_copy)"
     _degrade_setup_line "${_repo}/script/box/setup.sh" _block_write \
         "        log_info \"unchanged: \${_file} (managed block already up to date)\"" '        :'
-    run just --justfile "${_repo}/justfile" verify setup 3.13
+    run just --justfile "${_repo}/justfile" test setup 3.13
     assert_failure 1
     refute_output --partial '3.13 PASS'
     # The shared unchanged diagnostic is also required by the 3.10 rerun criterion.
-    run just --justfile "${_repo}/justfile" verify setup 3.10
+    run just --justfile "${_repo}/justfile" test setup 3.10
     assert_failure 1
     refute_output --partial '3.10 PASS'
     assert_line "[FAIL] 3.10: expected exactly one line equal to '[INFO] unchanged: <H>/.config/distrobox/distrobox.conf (managed block already up to date)', found 0"
@@ -1356,7 +1356,7 @@ _degrade_setup_line() {
 }
 
 @test "#713 3.7: missing distrobox is unavailable through just" {
-    run env PATH="${NO_DISTROBOX_PATH}" "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify setup 3.7
+    run env PATH="${NO_DISTROBOX_PATH}" "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test setup 3.7
     assert_failure 3
     assert_line '[UNAVAILABLE] setup.sh: distrobox not found on PATH'
 }
@@ -1446,7 +1446,7 @@ _degrade_setup_line() {
 }
 
 @test "#713 normalization: setup 3.7 prints distrobox placeholders" {
-    run "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify setup 3.7
+    run "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test setup 3.7
     assert_success
     assert_line '[INFO] distrobox: <D> (absolute path written into the managed command)'
     assert_line "[INFO] wrote: <H>/.config/ghostty/config (managed block: ${MANAGED_EXPECTED})"

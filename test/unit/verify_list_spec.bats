@@ -25,7 +25,7 @@ STUB
 # Capture stdout separately: recipe echo and diagnostics belong to stderr.
 _assert_documented_list() {
     local action="$1" expected="$2" actual="" line
-    run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify "${action}" --list
+    run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test "${action}" --list
     assert_success
     for line in "${lines[@]}"; do
         actual+="${line%% *}"$'\n'
@@ -47,12 +47,12 @@ _assert_documented_list() {
 @test "diagram and realbox list titles and advertise list without running checks" {
     local action line stderr
     for action in diagram realbox; do
-        run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify "${action}" --list
+        run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test "${action}" --list
         assert_success
         for line in "${lines[@]}"; do
             [[ "${line}" =~ ^[0-9]+(\.[0-9]+)+\ \ [^[:space:]].* ]]
         done
-        run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify "${action}" --help
+        run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test "${action}" --help
         assert_success
         [[ "${stderr}" == *'List the item ids and their titles'* ]]
     done
@@ -64,7 +64,7 @@ _assert_documented_list() {
     local action option stderr
     for action in diagram realbox; do
         for option in --help --list; do
-            run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" verify "${action}" "${option}" --bogus
+            run --separate-stderr "${REAL_JUST}" --justfile "${REPO_ROOT}/justfile" test "${action}" "${option}" --bogus
             assert_failure 2
             [[ "${stderr}" == *"${action}.sh: unknown option '--bogus' (see --help)"* ]]
         done
