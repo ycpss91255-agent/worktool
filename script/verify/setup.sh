@@ -541,6 +541,7 @@ _refute_line() {
 # below is about content the product found and had to keep.
 _seed_user_content() {
     local _item="$1"
+    _require_tools cmp || return $?
     mkdir -p -- "${ITEM_H}/.config/ghostty" "${ITEM_H}/.config/herdr" || {
         _fail "${_item}: cannot create throwaway config directories"
         return 1
@@ -614,15 +615,32 @@ ${_got}
     return 1
 }
 
-# Both managed files at one point in the sequence, reported on ONE stdout
+# The herdr sentinel is wholly user-owned, including any block markers.
+_check_herdr_config() {
+    local _item="$1" _when="$2" _file="${ITEM_H}/.config/herdr/config.toml" _rc=0
+    USER_CONTENT_STATE=UNREADABLE
+    if [[ ! -f "${_file}" || -L "${_file}" ]]; then
+        _fail "${_item}: ${_when}: cannot read herdr-config sentinel ${_file}"
+        return 1
+    fi
+    cmp -s "${_file}" <(printf '%s\n' "${HERDR_USER_LINES[@]}") || _rc=$?
+    case "${_rc}" in
+        0) USER_CONTENT_STATE=intact; return 0 ;;
+        1) USER_CONTENT_STATE=LOST
+            _fail "${_item}: ${_when}: herdr-config lost the user's own content." ;;
+        *) _fail "${_item}: ${_when}: cannot compare herdr-config sentinel ${_file}" ;;
+    esac
+    return 1
+}
+
+# Both config files at one point in the sequence, reported on ONE stdout
 # line so the item's printed block shows WHERE the check ran.
 _expect_user_content() {
     local _item="$1" _when="$2" _bad=0 _g _herdr
     _check_user_content "${_item}" "${_when}" ghostty \
         "${ITEM_H}/.config/ghostty/config" "${GHOSTTY_USER_LINES[@]}" || _bad=1
     _g="${USER_CONTENT_STATE}"
-    _check_user_content "${_item}" "${_when}" herdr-config \
-        "${ITEM_H}/.config/herdr/config.toml" "${HERDR_USER_LINES[@]}" || _bad=1
+    _check_herdr_config "${_item}" "${_when}" || _bad=1
     _herdr="${USER_CONTENT_STATE}"
     printf 'user-content %s: ghostty=%s herdr-config=%s\n' "${_when}" "${_g}" "${_herdr}"
     return "${_bad}"
@@ -1611,8 +1629,7 @@ _mode_paths() {
         "${GHOSTTY_USER_LINES[@]}" || return 1
     _check_user_content 3.11 "${_phase}" distrobox.conf "${ITEM_H}/.config/distrobox/distrobox.conf" \
         '# acceptance isolation' || return 1
-    _check_user_content 3.11 "${_phase}" herdr-config "${ITEM_H}/.config/herdr/config.toml" \
-        "${HERDR_USER_LINES[@]}" || return 1
+    _check_herdr_config 3.11 "${_phase}" || return 1
     grep -qxF '# acceptance state' "${ITEM_H}/.config/worktool/config"
 }
 
