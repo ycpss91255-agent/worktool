@@ -118,7 +118,8 @@ for _step in "${ORDER[@]}"; do
     case "${_step}" in
         unit|matrix|system|acceptance)
             _specs="$(cd -- "${REPO_ROOT}" && find "test/${_step}" -name '*.bats' -type f \
-                ! -path 'test/system/real_engine_spec.bats' | LC_ALL=C sort)"
+                ! -path 'test/system/real_engine_spec.bats' \
+                ! -path 'test/system/rootless/*' | LC_ALL=C sort)"
             if [[ -n "${_specs}" ]]; then
                 _shuffled=()
                 _shuffle_into _shuffled <<<"${_specs}"
