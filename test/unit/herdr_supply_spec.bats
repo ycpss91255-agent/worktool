@@ -177,6 +177,29 @@ _wrapper_env() {
     assert_output "real session list"
 }
 
+@test "wrapper gives Herdr's remote commands an executable SHELL path for OpenSSH" {
+    _wrapper_env
+    printf '#!/bin/sh\nprintf "%%s\\n" "${SHELL}"\n' >"${REAL}"
+    local shell_path
+    shell_path="$(command -v bash)"
+
+    run env SHELL=bash "${WRAPPER}" machine status
+    assert_success
+    assert_output "${shell_path}"
+    run env SHELL=bash "${WRAPPER}" --machine=ci-remote workspace list
+    assert_success
+    assert_output "${shell_path}"
+    run env SHELL=bash "${WRAPPER}" --remote localhost
+    assert_success
+    assert_output "${shell_path}"
+    run env SHELL="${shell_path}" "${WRAPPER}" machine status
+    assert_success
+    assert_output "${shell_path}"
+    run env SHELL=bash "${WRAPPER}" workspace list
+    assert_success
+    assert_output bash
+}
+
 @test "wrapper refuses 'herdr update' (also after global options) without running the binary" {
     _wrapper_env
     local _args
