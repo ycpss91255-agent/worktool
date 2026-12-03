@@ -211,7 +211,7 @@ STUB
         for signal in INT TERM HUP; do
             assert_line --regexp "^interrupt ${phase} ${signal}: signal-phase=${phase} signal-after-ms=[0-9]+$"
             case "${signal}" in INT) code=130 ;; TERM) code=143 ;; HUP) code=129 ;; esac
-            expected+="interrupt ${phase} ${signal}: rc=${code} cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS"$'\n'
+            expected+="interrupt ${phase} ${signal}: rc=${code} cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS"$'\n'
         done
     done
     expected+='interrupt-matrix: PASS (6/6)'
@@ -498,7 +498,7 @@ STUB
             [ -s "${MATRIX_STATE}/boxes" ]
             local box_home
             read -r box_home <"${MATRIX_STATE}/home"
-            [ -d "${box_home}/.cache/tmux" ]
+            [ -d "${box_home}/.config/herdr" ]
         done
     done
 }

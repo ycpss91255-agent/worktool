@@ -380,7 +380,7 @@ _check_group_interrupt() {
     assert_line "rc=${expected}"
     assert_line "cleanup-rc=${cleanup}"
     [[ "${cleanup}" -eq 0 ]] || return 0
-    assert_line 'box-state after-cleanup: home=0 tmux=0'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
     assert_line 'host-state after-cleanup: new=0'
     run cat "${SIGNAL_STATE}/events"
     assert_output $'finished\ncleanup'
@@ -1244,7 +1244,7 @@ FRAG
     refute_output --partial 'posted='
     assert_equal "$(_count_calls gh)" '0'
     assert_line 'cleanup-rc=0'
-    assert_line 'box-state after-cleanup: home=0 tmux=0'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
     [ ! -s "${STATE}/boxes" ]
 }
 
@@ -1400,7 +1400,7 @@ STUB
     _create_home_before_cleanup
     SHIM_RM_ON='/box-home' SHIM_RM_RC=1 run "${REALBOX}" --allow-real-box 5.1
     assert_failure 1
-    assert_line 'box-state after-cleanup: home=1 tmux=0'
+    assert_line 'box-state after-cleanup: home=1 herdr=0'
     assert_line 'cleanup-rc=1'
     refute_line 'cleanup-rc=0'
     assert_equal "$(grep -c '^cleanup-rc=' <<<"${output}")" '1'
@@ -1442,7 +1442,7 @@ STUB
     _fail_scratch_removal
     run "${REALBOX}" --allow-real-box 5.1
     assert_failure 1
-    assert_line 'box-state after-cleanup: home=0 tmux=0'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
     assert_line 'host-state after-cleanup: new=0'
     assert_line 'cleanup-rc=1'
     refute_line 'cleanup-rc=0'
@@ -1457,7 +1457,7 @@ STUB
     _create_home_before_cleanup
     SHIM_RM_ON='/box-home' SHIM_RM_RC=1 run "${REALBOX}" --allow-real-box 5.3
     assert_failure 1
-    assert_line 'box-state after-cleanup: home=1 tmux=0'
+    assert_line 'box-state after-cleanup: home=1 herdr=0'
     assert_line 'decoy-cleanup-rc=1'
     refute_line 'decoy-cleanup-rc=0'
     assert_equal "$(grep -c '^decoy-cleanup-rc=' <<<"${output}")" '1'
@@ -1488,7 +1488,7 @@ STUB
     _fail_scratch_removal
     run "${REALBOX}" --allow-real-box 5.3
     assert_failure 1
-    assert_line 'box-state after-cleanup: home=0 tmux=0'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
     assert_line 'host-state after-cleanup: new=0'
     assert_line 'decoy-cleanup-rc=1'
     refute_line 'decoy-cleanup-rc=0'
@@ -2860,14 +2860,14 @@ EOF
     _realbox_quiet 5.2.2
     local _home
     _home="$(_backup_dir)/box-home"
-    mkdir -p "${_home}/.cache/tmux/tmux-1000"
+    mkdir -p "${_home}/.config/herdr"
     node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
-        "${_home}/.cache/tmux/tmux-1000/default"
-    [ -S "${_home}/.cache/tmux/tmux-1000/default" ]
+        "${_home}/.config/herdr/default"
+    [ -S "${_home}/.config/herdr/default" ]
     run _restore_input 4242
     assert_success
-    assert_line "box-state before-cleanup: home=1 tmux=1"
-    assert_line "box-state after-cleanup: home=0 tmux=0"
+    assert_line "box-state before-cleanup: home=1 herdr=1"
+    assert_line "box-state after-cleanup: home=0 herdr=0"
     [ ! -e "${_home}" ]
 }
 
@@ -2876,13 +2876,13 @@ EOF
     _realbox_quiet 5.2.2
     local _home="${HOME}/dev-box" _owned
     _owned="$(_backup_dir)/box-home"
-    mkdir -p "${_home}" "${_owned}/.cache/tmux"
+    mkdir -p "${_home}" "${_owned}/.config/herdr"
     printf 'unrelated host data\n' >"${_home}/notes"
     node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
         "${_home}/host-socket"
     printf 'run state\n' >"${_owned}/owned"
     node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
-        "${_owned}/.cache/tmux/default"
+        "${_owned}/.config/herdr/default"
     bats_require_minimum_version 1.5.0
     run --separate-stderr "${REALBOX}" --allow-real-box 5.2.3
     assert_failure 1
@@ -2908,7 +2908,7 @@ EOF
     SHIM_RM_ON="-rf -- ${_home}" SHIM_RM_RC=1 \
         run _restore_input 4242
     assert_failure 1
-    assert_line "box-state after-cleanup: home=1 tmux=0"
+    assert_line "box-state after-cleanup: home=1 herdr=0"
     assert_output --partial 'fix the errors above and re-run 5.2.3'
     refute_output --partial 'backup-removed=1'
     [ -d "${_backup}" ]
@@ -2928,19 +2928,19 @@ EOF
 
 @test "5.2.3: host already has dev-box and its user data survives cleanup" {
     local _home="${HOME}/dev-box"
-    mkdir -p "${_home}/.cache/tmux/tmux-1000"
+    mkdir -p "${_home}/.config/herdr"
     printf 'user data\n' >"${_home}/notes"
     chmod 600 "${_home}/notes"
     ln -s notes "${_home}/notes-link"
     node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
-        "${_home}/.cache/tmux/tmux-1000/user"
+        "${_home}/.config/herdr/user"
     run "${REALBOX}" --allow-real-box 5.2.1
     assert_success
     assert_line "host-state baseline: present=1"
     _realbox_quiet 5.2.2
     printf 'updated user data\n' >"${_home}/notes"
     node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
-        "${_home}/.cache/tmux/tmux-1000/default"
+        "${_home}/.config/herdr/default"
     run _restore_input 4242
     assert_failure 1
     assert_line "host-state kept-unknown=1"
@@ -2949,8 +2949,8 @@ EOF
     assert_equal "$(cat "${_home}/notes")" "updated user data"
     assert_equal "$(stat -c %a "${_home}/notes")" "600"
     assert_equal "$(readlink "${_home}/notes-link")" "notes"
-    [ -S "${_home}/.cache/tmux/tmux-1000/user" ]
-    [ -S "${_home}/.cache/tmux/tmux-1000/default" ]
+    [ -S "${_home}/.config/herdr/user" ]
+    [ -S "${_home}/.config/herdr/default" ]
 }
 
 @test "5.3: decoy box state uses an isolated HOME and is removed" {
@@ -2967,9 +2967,9 @@ if [[ "${1:-}" == create ]]; then
         previous="${arg}"
     done
     printf '%s\n' "${home}" >"${FAKE_STATE_DIR}/decoy-home"
-    mkdir -p "${home}/.cache/tmux"
+    mkdir -p "${home}/.config/herdr"
     node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
-        "${home}/.cache/tmux/default"
+        "${home}/.config/herdr/default"
 fi
 exec "${VERIFY_DBX}" "$@"
 STUB
@@ -2980,20 +2980,20 @@ STUB
     [ "${_home}" != "${HOME}/dev-box" ]
     [ ! -e "${_home}" ]
     [ ! -e "${HOME}/dev-box" ]
-    assert_line "box-state before-cleanup: home=1 tmux=1"
-    assert_line "box-state after-cleanup: home=0 tmux=0"
+    assert_line "box-state before-cleanup: home=1 herdr=1"
+    assert_line "box-state after-cleanup: home=0 herdr=0"
 }
 
 @test "5.2.3: host state added after backup is preserved when this run never created a box" {
     _realbox_quiet 5.2.1
     local _home="${HOME}/dev-box"
     _seed_box dev
-    mkdir -p "${_home}/.cache/tmux"
+    mkdir -p "${_home}/.config/herdr"
     printf 'user config\n' >"${_home}/.profile"
     printf 'user history\n' >"${_home}/.history"
     ln -s .profile "${_home}/profile-link"
     node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
-        "${_home}/.cache/tmux/user"
+        "${_home}/.config/herdr/user"
     run "${REALBOX}" --allow-real-box 5.2.2
     assert_failure 1
     assert_output --partial "already exists -- refusing"
@@ -3006,7 +3006,7 @@ STUB
     assert_equal "$(cat "${_home}/.profile")" 'user config'
     assert_equal "$(cat "${_home}/.history")" 'user history'
     assert_equal "$(readlink "${_home}/profile-link")" '.profile'
-    [ -S "${_home}/.cache/tmux/user" ]
+    [ -S "${_home}/.config/herdr/user" ]
     assert_equal "$(cat "${STATE}/boxes")" dev
 }
 
@@ -5344,7 +5344,7 @@ _assert_initialisation_cleanup_order() {
     local transcript="$1"
     assert_line 'restore-files-ok=1'
     assert_line 'dev-gone=1'
-    assert_line --regexp '^box-state before-cleanup: home=[01] tmux=[01]$'
+    assert_line --regexp '^box-state before-cleanup: home=[01] herdr=[01]$'
     awk '
         /^restore-files-ok=1$/ { restored = NR }
         /^dev-gone=1$/ { removed = NR }
@@ -5354,7 +5354,7 @@ _assert_initialisation_cleanup_order() {
 }
 
 @test "#691: cleanup order assertion rejects box or HOME cleanup before restore" {
-    local deletion='dev-gone=1' home='box-state before-cleanup: home=0 tmux=0'
+    local deletion='dev-gone=1' home='box-state before-cleanup: home=0 herdr=0'
     local restore='restore-files-ok=1' transcript
     for transcript in "${deletion}"$'\n'"${restore}"$'\n'"${home}" \
         "${home}"$'\n'"${restore}"$'\n'"${deletion}"; do
