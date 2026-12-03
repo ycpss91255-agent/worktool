@@ -193,8 +193,8 @@ _root_shape_valid() {
 
     for entry in agent job worktree; do
         _just "$entry"
-        assert_failure
-        assert_output --partial "$entry"
+        assert_failure 1
+        assert_output --partial "Justfile does not contain recipe \`$entry\`"
     done
 }
 
