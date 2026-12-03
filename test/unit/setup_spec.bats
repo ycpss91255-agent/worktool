@@ -650,6 +650,7 @@ _matrix() {
     assert_output --partial "--terminal"
     refute_output --partial "--tmux"
     refute_output --partial ".tmux.conf"
+    refute_output --partial "tmux"
     assert_output --partial "--box"
     assert_output --partial "--dry-run"
     assert_output --partial "--help"
