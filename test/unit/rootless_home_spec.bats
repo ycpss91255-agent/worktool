@@ -23,6 +23,8 @@ STUB
     chmod +x "${BATS_TEST_TMPDIR}/bin/"{id,docker}
     # shellcheck source=lib/rootless_home.sh
     source "${REPO_ROOT}/lib/rootless_home.sh"
+    # shellcheck source=lib/log.sh
+    source "${REPO_ROOT}/lib/log.sh"
 }
 
 @test "rootless HOME grant runs offline by an image ID built from a digest-pinned base" {
@@ -35,4 +37,14 @@ STUB
     run cat "${HELPER_DOCKERFILE}"
     assert_success
     assert_line --regexp '^FROM alpine@sha256:[0-9a-f]{64}$'
+}
+
+@test "a rootless grant warns about a non-traversable parent and points to --home" {
+    local private="${BATS_TEST_TMPDIR}/private"
+    mkdir -m 700 "${private}"
+    mkdir "${private}/box-home"
+    run rootless_home_grant "${private}/box-home"
+    assert_success
+    assert_output --partial "[WARN] rootless box user may not be able to traverse ${private}"
+    assert_output --partial "--home"
 }
