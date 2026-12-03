@@ -193,6 +193,14 @@ _diag() {
 
 # --- preflight: a live engine and the pinned distrobox -----------------------
 
+@test "preflight (#1133): the runner ships the pinned herdr" {
+    local pin
+    pin="$(sed -n 's/^HERDR_VERSION=//p' "${REPO_ROOT}/box/herdr.pins")"
+    run herdr --version
+    assert_success
+    assert_output --partial "${pin}"
+}
+
 @test "preflight: a real docker engine is live inside the runner" {
     run _docker info --format '{{.ServerVersion}} driver={{.Driver}} cgroup={{.CgroupDriver}}/{{.CgroupVersion}}'
     assert_success
