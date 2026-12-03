@@ -407,3 +407,10 @@ _expected_defaults() {
         [[ "${stderr}" == *"[WARN]"*"${config}/${entry}"*"skipped"* ]] || fail "${stderr}"
     done
 }
+
+@test "box herdr state gets its own directory even when the host installed no settings (#1137)" {
+    run link_apply "${BOX_HOME}"
+    assert_success
+    [[ -d "${BOX_HOME}/.config/herdr" && ! -L "${BOX_HOME}/.config/herdr" ]]
+    [[ ! -e "${HOME}/.config/herdr" ]]
+}
