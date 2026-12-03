@@ -1,0 +1,206 @@
+.agents/memory/MEMORY.md:- [RAM-crisis postmortem](project-workflow-concurrency-ram-cap.md) — the 30GB hog was runaway tmux-powerline, NOT the workflows; check /proc/PID/cmdline before blaming Docker; CPU, not RAM, caps concurrent workflows; failed runs can orphan containers (clean by prefix, never prune)
+.agents/memory/feedback-decide-when-invariant-settles-it.md:**Why:** 2026-09-29, #179: I asked "TMUX_TMPDIR (mechanism) or `tmux -L`
+.agents/memory/feedback-no-personal-info-in-scripts.md:**Why:** while writing `tmux/mail-open.sh` (double-click mail pill -> open the
+.agents/memory/feedback-no-personal-info-in-scripts.md:dynamically from `config.sh` (`TMUX_POWERLINE_SEG_MAILCOUNT_GMAIL_USERNAME`), but the
+.agents/memory/project-workflow-concurrency-ram-cap.md:description: "RAM-crisis postmortem (2026-07-05): the 30GB hog was runaway tmux-powerline, NOT the Docker workflows; diagnose the actual process before blaming workflows"
+.agents/memory/project-workflow-concurrency-ram-cap.md:three of them. The real cause: FIVE runaway `tmux-powerline` processes, each
+box/dev.ini:init_hooks=rm -f /etc/profile.d/worktool-tmux.sh /etc/fish/conf.d/worktool-tmux.fish
+doc/acceptance.md:      ok 10 real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)
+doc/acceptance.md:    - 歷史備份中的 `tmux-conf` 若採第 2 版格式且通過路徑與完整性驗證，仍可透過獨立使用的 `lib/config_backup.sh` 還原，目標是使用者的 `~/.tmux.conf`。Setup 維持該檔原樣，驗收 5.2 只備份上列五個檔案。
+doc/enter.md:  `~/.tmux.conf` 不論哪種決策都不被讀寫(內容與權限不變)、舊設定檔的 `tmux=` 行被
+doc/enter.md:  一組:受管 command 直接進盒。歷史相容案例另驗 `--tmux` 是未知選項(exit 2)、
+doc/enter.md:  絕對路徑、舊版後接 `-- tmux new -A -s main` 的形狀);未記錄盒子 HOME 時報告是九行(含
+doc/enter.md:  舊設定檔的 `tmux=` 行與 `~/.tmux.conf` 裡的區塊既不報告也不拒絕;
+doc/enter.md:`--tmux` 已移除(issue #179),給了就是 `setup.sh: unknown option '--tmux' (see --help)`。
+doc/enter.md:`--tmux` 已移除。早期受管命令曾因共用 `/tmp` 而附著到 host 的 tmux
+doc/enter.md:歷史相容性：舊版 `tmux=`／`tmux.source=` 保留為非受管資料，status 略過；
+doc/manifest.md:init_hooks=rm -f /etc/profile.d/worktool-tmux.sh /etc/fish/conf.d/worktool-tmux.fish
+doc/manifest.md:先清除舊版遺留的 tmux snippets，再把 [`box/herdr-env.sh`](../box/herdr-env.sh) 裝到
+doc/structure.md:    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出映像釘選版本、盒內 `command -v tmux` 找不到舊版多工器（#1128 移除套件的回歸檢查）、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
+lib/config_backup.sh:            # itself would create; a name with none (~/.tmux.conf, which
+lib/config_backup.sh:        tmux-conf) printf '%s/.tmux.conf\n' "${CFGBK_H}" ;;
+lib/config_backup.sh:        tmux-conf) printf '\n' ;;
+lib/config_backup.sh:        tmux-conf) printf 'tmux.conf\n' ;;
+lib/config_backup.sh:# Keep the tmux-conf manifest key so those callers can restore historical
+lib/config_backup.sh:# The label the printed lines use. `tmux-conf` is a manifest key (one word,
+lib/config_backup.sh:# backups of the user's ~/.tmux.conf. Setup leaves that file untouched.
+lib/config_backup.sh:# no dot, so `tmux-conf.sha=` stays unambiguous); `tmux.conf` is what the
+lib/config_backup.sh:# the historical `~/.tmux.conf` case lives in $HOME, which is never ours to
+lib/config_backup.sh:CFGBK_NAMES=(ghostty worktool tmux-conf)
+lib/config_backup.sh:CFGBK_USER_NAMES=(ghostty tmux-conf)
+lib/enter.sh:#                                      `<key>.source` (a `tmux` line an
+test/helper/config_mutation.bash:        | grep -E '^(#|[[:space:]]*$|(auto-enter|terminal|tmux|box|home|link)(\.source)?(=|$))'
+test/helper/config_mutation.bash:_mut_known() { [[ "$(_mut_key "$1")" =~ ^(auto-enter|terminal|tmux|box|home|link)(\.source)?$ ]]; }
+test/integration/setup_spec.bats:    refute_output --partial "tmux"
+test/system/real_assemble_spec.bats:        [[ "${ARGV[$((_env_i + 1))]}" == TMUX_TMPDIR ]] && _tmux=yes
+test/system/real_assemble_spec.bats:    _want=": ; rm -f /etc/profile.d/worktool-tmux.sh /etc/fish/conf.d/worktool-tmux.fish"
+test/system/real_assemble_spec.bats:    assert_equal "${_tmux}" ""
+test/system/real_assemble_spec.bats:    local _ep_i _env_i _found="" _tmux=""
+test/system/real_assemble_spec.bats:# the box HOME) and no longer carries TMUX_TMPDIR or the hook creating it. The
+test/system/real_assemble_spec.bats:@test "#1129: the create request gives the box HERDR_SOCKET_PATH, no TMUX_TMPDIR, and only the login-shell snippet init hooks" {
+test/system/real_engine_spec.bats:        distrobox enter dev -- sh -c 'printenv TMUX_TMPDIR' </dev/null
+test/system/real_engine_spec.bats:        test ! -e /etc/fish/conf.d/worktool-tmux.fish
+test/system/real_engine_spec.bats:        test ! -e /etc/profile.d/worktool-tmux.sh
+test/system/real_engine_spec.bats:    run command -v tmux
+test/system/real_engine_spec.bats:    run env -u TMUX_TMPDIR timeout "${ENTER_TIMEOUT}" \
+test/system/real_engine_spec.bats:    run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- sh -c 'command -v tmux' </dev/null
+test/system/real_engine_spec.bats:#   fish. The box ships pinned herdr and omits tmux (#1126, #1128).
+test/system/real_engine_spec.bats:# and passes no TMUX_TMPDIR.
+test/system/real_engine_spec.bats:@test "preflight (#1133): the runner no longer ships tmux" {
+test/system/real_engine_spec.bats:@test "real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)" {
+test/unit/adr/0006_spec.bats:    assert_output --partial "--tmux host"
+test/unit/adr/0006_spec.bats:    assert_output --partial "--tmux host"
+test/unit/adr/0006_spec.bats:@test "#204: ADR 0006 names ADR 0002 as the mechanism and #179 for tmux isolation" {
+test/unit/adr/0006_spec.bats:@test "#204: ADR 0006 status says property 3 is not yet in effect for --tmux host (#179)" {
+test/unit/adr_spec.bats:    refute_output --partial "box/dev.ini\` 設的 \`TMUX_TMPDIR"
+test/unit/adr_spec.bats:    refute_output --partial "tmux 的 socket"
+test/unit/adr_spec.bats:    refute_output --partial "tmux"
+test/unit/adr_spec.bats:@test "#1125: ADR 0002 decision item 4 (TMUX_TMPDIR) is marked superseded and points to ADR 0026" {
+test/unit/adr_spec.bats:@test "#1125: ADR 0006 no longer uses tmux as its example and cites ADR 0026" {
+test/unit/adr_spec.bats:@test "#1125: design.md consensus 3, M3 and M5 name herdr, not tmux, as the box multiplexer" {
+test/unit/assemble_spec.bats:    "${HERDR_SOCKET_PATH-}" "${TMUX_TMPDIR-<unset>}" "${DBX_CONTAINER_CUSTOM_HOME}"
+test/unit/assemble_spec.bats:    assert_line "TMUX_TMPDIR=<unset>"
+test/unit/assemble_spec.bats:@test "#1129: a custom --home pins the container HERDR_SOCKET_PATH under that HOME and no TMUX_TMPDIR is passed" {
+test/unit/assemble_spec.bats:printf 'HERDR_SOCKET_PATH=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
+test/unit/box_herdr_env_spec.bats:    assert [ ! -e "${REPO_ROOT}/box/tmux-guard.sh" ]
+test/unit/box_herdr_env_spec.bats:    run grep -E '^(additional_flags|init_hooks)=.*TMUX_TMPDIR' "${MANIFEST}"
+test/unit/box_herdr_env_spec.bats:    run grep -cE 'dpkg-divert|>/usr/bin/tmux|/usr/libexec/worktool|tmux\.real|/usr/local/bin/tmux' "${MANIFEST}"
+test/unit/box_herdr_env_spec.bats:# --- #1129: the TMUX_TMPDIR flag and its directory hook are gone --------------
+test/unit/box_herdr_env_spec.bats:# --- no tmux wrapper: the packaged binary stays where it is ------------------
+test/unit/box_herdr_env_spec.bats:# TMUX_TMPDIR, and no init hook creates a tmux socket directory any more.
+test/unit/box_herdr_env_spec.bats:@test "#1129: box/dev.ini forwards HERDR_SOCKET_PATH, not TMUX_TMPDIR, and has no hook that creates the tmux socket directory" {
+test/unit/box_herdr_env_spec.bats:@test "there is no tmux wrapper: no box/tmux-guard.sh, no dpkg-divert, nothing installed at /usr/bin/tmux" {
+test/unit/config_backup_spec.bats:    assert_equal "$(stat -c %i "${HOME}/.tmux.conf")" "${regular_inode}"
+test/unit/config_backup_spec.bats:    assert_output 'user-content after-apply: ghostty=LOST tmux.conf=LOST'
+test/unit/config_backup_spec.bats:    assert_output 'user-content after-apply: ghostty=LOST tmux.conf=intact'
+test/unit/config_backup_spec.bats:    assert_output 'user-content after-apply: ghostty=intact tmux.conf=intact'
+test/unit/config_backup_spec.bats:    assert_output 'user-content after-apply: ghostty=intact tmux.conf=intact'
+test/unit/config_backup_spec.bats:    assert_output 'user-content after-apply: ghostty=intact tmux.conf=intact'
+test/unit/config_backup_spec.bats:    assert_output 'user-content after-restore: ghostty=intact tmux.conf=intact'
+test/unit/config_backup_spec.bats:    cfgbk_restore_one tmux-conf
+test/unit/config_backup_spec.bats:    cfgbk_restore_one tmux-conf
+test/unit/config_backup_spec.bats:    chmod 640 "${CFGBK_B}/tmux-conf.config"
+test/unit/config_backup_spec.bats:    cp -- "${original}" "${CFGBK_B}/tmux-conf.config"
+test/unit/config_backup_spec.bats:    for path in "${config}" "${HOME}/.tmux.conf"; do
+test/unit/config_backup_spec.bats:    ln "${HOME}/.tmux.conf" "${BATS_TEST_TMPDIR}/pinned-regular"
+test/unit/config_backup_spec.bats:    local config="${HOME}/.tmux.conf" original="${BATS_TEST_TMPDIR}/original"
+test/unit/config_backup_spec.bats:    printf 'set -g mouse on' >"${HOME}/.tmux.conf"
+test/unit/config_backup_spec.bats:    printf 'set -g mouse on' >"${HOME}/.tmux.conf"
+test/unit/config_backup_spec.bats:    printf 'set -g mouse on' >"${HOME}/.tmux.conf"
+test/unit/config_backup_spec.bats:    printf 'set -g mouse on\n' >"${HOME}/.tmux.conf"
+test/unit/config_backup_spec.bats:    printf 'set -g mouse on\n' >"${HOME}/.tmux.conf"
+test/unit/config_backup_spec.bats:    regular_inode="$(stat -c %i "${HOME}/.tmux.conf")"
+test/unit/config_backup_spec.bats:    run grep -F "歷史備份中的 \`tmux-conf\`" "${REPO_ROOT}/doc/acceptance.md"
+test/unit/config_backup_spec.bats:@test "#1136: acceptance documents the historical tmux-conf backup" {
+test/unit/config_backup_spec.bats:@test "#1136: the historical tmux-conf backup restores the original user file" {
+test/unit/config_backup_spec.bats:@test "#526: unchanged historical tmux-conf, Ghostty symlink and target keep their inodes on restore" {
+test/unit/config_backup_spec.bats:tmux-conf.path=${config}
+test/unit/config_backup_spec.bats:tmux-conf.sha=df4174a5ba11f954f198e5004bf4d3b2367689d9c77eccc81672bd5cd1187c82
+test/unit/config_backup_spec.bats:tmux-conf=regular
+test/unit/config_owner_spec.bats:            'tmux=POISON' 'tmux.source=user' 'box=poison' 'box.source=user' \
+test/unit/config_spec.bats:    # The historical tmux entries belong to the untouched state.
+test/unit/config_spec.bats:    _bytes "${CONFIG}" '# c\n\ntmux=host\n   \nhome\n  # indented\nfuture=a = b\nlast=x'
+test/unit/config_spec.bats:    _bytes "${CONFIG}" '# c\ntmux=host\ntmux=inside\nhome\npath=/a=b\nhome=/late\nempty=\nlast'
+test/unit/config_spec.bats:    _bytes "${CONFIG}" '# notes\n\nlink=~/.aws\nterminal=none\ntmux=host\nfuture=x = y\nlink=~/.aws\nbox=dev\r\nlink=.b\nterminal=none\ntmux=inside\nhome\n  \n# end\n'
+test/unit/config_spec.bats:    _bytes "${CONFIG}" '# old\ntmux=host\n'
+test/unit/config_spec.bats:    _bytes "${CONFIG}" 'tmux=host'
+test/unit/config_spec.bats:    _bytes "${CONFIG}" 'tmux=host\n'
+test/unit/config_spec.bats:    _bytes "${CONFIG}" 'tmux=host\nhome=/x\nbox=dev\n'
+test/unit/config_spec.bats:    _bytes "${EXPECTED}" '# notes\n\nlink=~/.aws\nterminal=ghostty\ntmux=host\nfuture=x = y\nlink=~/.aws\nbox=dev\r\nlink=.b\ntmux=inside\nhome=/srv/box\n  \n# end\nhome.source=user\nextra=1\n'
+test/unit/config_spec.bats:    _expect '' config_get tmux
+test/unit/config_spec.bats:    _expect '3|tmux|1|host\n5|home|0|\n7|future|1|a = b\n8|last|1|x\n' config_each _record
+test/unit/config_spec.bats:    _expect 'host\n' config_get tmux
+test/unit/config_spec.bats:    run config_set tmux
+test/unit/config_spec.bats:    run config_set tmux inside
+test/unit/config_spec.bats:    run config_set tmux inside
+test/unit/dev_packages_spec.bats:        run grep -nE 'fzf( \+)? tmux' "${REPO_ROOT}/${_f}"
+test/unit/dev_packages_spec.bats:    refute_output --regexp '(^| )tmux( |$)'
+test/unit/dev_packages_spec.bats:    run grep -nF '先裝的 tmux' "${REPO_ROOT}/README.md"
+test/unit/dev_packages_spec.bats:#   ADR-0026: the dev box has no tmux package; herdr comes from the box
+test/unit/dev_packages_spec.bats:# Out of scope: TMUX_TMPDIR, init_hooks and environment scrubbing (E1-E3).
+test/unit/dev_packages_spec.bats:@test "README.md no longer says tmux was installed in M3" {
+test/unit/dev_packages_spec.bats:@test "box/dev.ini additional_packages does not contain tmux" {
+test/unit/dev_packages_spec.bats:@test "no doc copy lists tmux among the dev box packages" {
+test/unit/diagram_spec.bats:        run grep -ic 'tmux' "${_f}"
+test/unit/diagram_spec.bats:    refute_output --regexp 'tmux|herdr'
+test/unit/diagram_spec.bats:@test "#1141 architecture and milestone diagrams: both forms name M5 fish + herdr and have no tmux" {
+test/unit/enter_spec.bats:    _enter --distrobox "${DISTROBOX}" -- tmux new -A -s main
+test/unit/enter_spec.bats:    _enter --distrobox "${DISTROBOX}" -- tmux new -A -s main
+test/unit/enter_spec.bats:    assert_line "FAKE-DISTROBOX enter dev -- tmux new -A -s main"
+test/unit/enter_spec.bats:    assert_output "enter dev -- tmux new -A -s main"
+test/unit/enter_spec.bats:@test "Ghostty managed command keeps reporting cold-init stages and elapsed time before entering without tmux" {
+test/unit/justfile_spec.bats:    _just box enter --box "my box" -- tmux new -A -s main
+test/unit/justfile_spec.bats:    assert_equal "$(_stub_calls)" "enter.sh --box my\\ box -- tmux new -A -s main"
+test/unit/manifest_doc_spec.bats:    run grep -Fnw 'TMUX_TMPDIR' "${doc}"
+test/unit/manifest_doc_spec.bats:    run grep -Fnw 'TMUX_TMPDIR' "${doc}"
+test/unit/manifest_doc_spec.bats:@test "doc/enter.md documents HERDR_SOCKET_PATH and omits TMUX_TMPDIR" {
+test/unit/manifest_doc_spec.bats:@test "doc/manifest.md documents HERDR_SOCKET_PATH and omits TMUX_TMPDIR" {
+test/unit/setup_spec.bats:        "[ \"\${1:-}\" != dev ] || unset TMUX TMUX_PANE" "${END}" '# user suffix' >"${_conf}"
+test/unit/setup_spec.bats:    # word. Issue #179: nothing follows `enter <box>` - no tmux.
+test/unit/setup_spec.bats:    TMUX_CONF="${HOME}/.tmux.conf"
+test/unit/setup_spec.bats:    _before="$(cat "${TMUX_CONF}")"
+test/unit/setup_spec.bats:    assert [ ! -e "${TMUX_CONF}" ]
+test/unit/setup_spec.bats:    assert [ ! -e "${TMUX_CONF}" ]
+test/unit/setup_spec.bats:    assert_equal "$(cat "${TMUX_CONF}")" "${_before}"
+test/unit/setup_spec.bats:    assert_equal "$(stat -c '%a' "${TMUX_CONF}")" "600"
+test/unit/setup_spec.bats:    assert_line "tmux.source=user"
+test/unit/setup_spec.bats:    assert_line "tmux=host"
+test/unit/setup_spec.bats:    assert_line "tmux=host"
+test/unit/setup_spec.bats:    assert_output "setup.sh: unknown option '--tmux' (see --help)"
+test/unit/setup_spec.bats:    assert_output "setup.sh: unknown option '--tmux=host' (see --help)"
+test/unit/setup_spec.bats:    chmod 0600 "${TMUX_CONF}"
+test/unit/setup_spec.bats:    printf '%s' "${_HEAD}${_ae}tmux=$5\\ntmux.source=$6\\nfuture-key=some value = with = inside\\nbox=$7\\nbox.source=$8\\n$9link=~/.aws\\n   \\n"
+test/unit/setup_spec.bats:    printf '%s\n' "${BEGIN}" 'unset TMUX TMUX_PANE' "${END}" >"${_conf}"
+test/unit/setup_spec.bats:    printf 'link=~/.aws\ntmux=host\ntmux.source=user\n' >"${CONFIG}"
+test/unit/setup_spec.bats:    printf 'set -g mouse on\n%s\nset -g default-command x\n%s\n' "${BEGIN}" "${END}" >"${TMUX_CONF}"
+test/unit/setup_spec.bats:    printf 'tmux=host\ntmux.source=user\nbox=work\nbox.source=user\n' >"${CONFIG}"
+test/unit/setup_spec.bats:    printf 'tmux=host\ntmux.source=user\nhome=/srv/my box\nhome.source=user\n' >"${CONFIG}"
+test/unit/setup_spec.bats:    refute_line --partial ".tmux.conf"
+test/unit/setup_spec.bats:    refute_line --partial ".tmux.conf"
+test/unit/setup_spec.bats:    refute_line --partial ".tmux.conf"
+test/unit/setup_spec.bats:    refute_line --partial "tmux"
+test/unit/setup_spec.bats:    refute_line --partial "tmux"
+test/unit/setup_spec.bats:    refute_line --partial "tmux"
+test/unit/setup_spec.bats:    refute_line --partial "tmux"
+test/unit/setup_spec.bats:    refute_line --partial "tmux"
+test/unit/setup_spec.bats:    refute_line --partial 'unset TMUX'
+test/unit/setup_spec.bats:    refute_output --partial "--tmux"
+test/unit/setup_spec.bats:    refute_output --partial ".tmux.conf"
+test/unit/setup_spec.bats:    refute_output --partial "tmux"
+test/unit/setup_spec.bats:    run "${SETUP}" --tmux inside
+test/unit/setup_spec.bats:    run "${SETUP}" --tmux=host
+test/unit/setup_spec.bats:#     (issue #179): no --tmux option, no `tmux` key, and ~/.tmux.conf is
+test/unit/setup_spec.bats:#     else none), box <name> (default dev). There is NO tmux decision
+test/unit/setup_spec.bats:#     own login shell (fish), with no tmux in between (issue #179). Re-runs
+test/unit/setup_spec.bats:# $3 terminal $4 its source (both lines left out when $1 is empty), $5 tmux
+test/unit/setup_spec.bats:# (what each run must leave, starting from tmux=host / box=dev by the user).
+test/unit/setup_spec.bats:# --- #179: no tmux decision, and ~/.tmux.conf is never touched --------------
+test/unit/setup_spec.bats:# No host tmux config is managed after #179.
+test/unit/setup_spec.bats:# The setup runs: `<args>|<auto-enter src>|<terminal src>|<tmux src>|<box src>`
+test/unit/setup_spec.bats:# `-A` attached to the host's tmux server. The terminal now enters the box
+test/unit/setup_spec.bats:# ended in `tmux new -A -s main`, distrobox shares /tmp with the host, and
+test/unit/setup_spec.bats:@test "#179: --tmux is no longer an option: refused as unknown, exit 2, nothing written" {
+test/unit/setup_spec.bats:@test "#179: a tmux line an earlier worktool stored is ignored, not refused, and preserved as foreign state" {
+test/unit/setup_spec.bats:@test "#179: the ghostty managed command enters the box and runs nothing after it (no tmux)" {
+test/unit/setup_spec.bats:@test "#179: ~/.tmux.conf is never written, read or cleaned, whatever the decisions" {
+test/unit/setup_spec.bats:@test "defaults (no ghostty dir): yes / none / dev, each logged as (default), state file written with sources, no tmux key" {
+test/unit/status_spec.bats:    TMUX_CONF="${HOME}/.tmux.conf"
+test/unit/status_spec.bats:    _write_block "command = '/repo/script/box/enter.sh' --distrobox '${DISTROBOX}' --box dev -- tmux new -A -s main" "${GHOSTTY}"
+test/unit/status_spec.bats:    _write_block "command = /nowhere/bin/distrobox enter dev -- tmux new -A -s main" "${GHOSTTY}"
+test/unit/status_spec.bats:    _write_config 'tmux=host' 'tmux.source=user' 'box=work' 'box.source=user'
+test/unit/status_spec.bats:    printf '%s\ncommand = distrobox enter dev -- tmux new -A -s main\n%s\n' \
+test/unit/status_spec.bats:    printf '%s\ncommand = distrobox enter dev -- tmux new -A -s main\n%s\n' \
+test/unit/status_spec.bats:    printf '%s\nset -g default-command x\n%s\n' "${BEGIN}" "${END}" >"${TMUX_CONF}"
+test/unit/status_spec.bats:    refute_output --partial "tmux"
+test/unit/status_spec.bats:    refute_output --partial "tmux"
+test/unit/status_spec.bats:#     or absent. Since issue #179 there is no tmux decision and no
+test/unit/status_spec.bats:#     ~/.tmux.conf line: worktool never manages the host's tmux config.
+test/unit/status_spec.bats:# Issue #179: a state file an earlier worktool wrote still holds `tmux=`
+test/unit/status_spec.bats:# lines, and a ~/.tmux.conf may still hold its managed block. Neither is a
+test/unit/status_spec.bats:@test "#179: a stored tmux line and a ~/.tmux.conf block are neither reported nor refused" {
+test/unit/status_spec.bats:@test "prints every stored decision with its source and the block presence: nine lines, no tmux" {
+test/unit/verify_realbox_spec.bats:        '# BEGIN worktool managed block' 'unset TMUX TMUX_PANE' \
+test/unit/verify_realbox_spec.bats:    printf 'set -g status off\n' >"${HOME}/.tmux.conf"
+test/unit/verify_realbox_spec.bats:    refute_output --partial ".tmux.conf"
+test/unit/verify_realbox_spec.bats:    refute_output --partial "tmux display"
+test/unit/verify_realbox_spec.bats:@test "5.2: automatic window check verifies direct fish entry without a tmux session" {
