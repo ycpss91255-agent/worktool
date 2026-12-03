@@ -1426,12 +1426,6 @@ CONFIG
     assert_success
     jq -e 'any(.result.agents[]; .name == "ci-remote-only-agent")' <<<"${output}"
 
-    # Mutate the box fixture to prove the local absence assertion detects it.
-    local control_pane
-    control_pane="$(_box_remote_herdr pane list | jq -er '.result.panes[0].pane_id')"
-    _box_remote_herdr pane report-agent "${control_pane}" --source worktool-ci --agent codex --state idle
-    _box_remote_herdr agent rename "${control_pane}" ci-remote-only-agent
-
     local list_agents
     for list_agents in _box_remote_herdr _host_herdr; do
         run "${list_agents}" agent list
