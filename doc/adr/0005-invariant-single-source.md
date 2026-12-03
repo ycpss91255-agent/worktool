@@ -11,7 +11,7 @@
 ## 性質
 
 1. **盒子定義只有一份。** dev 盒的名稱、映像與套件只寫在 `box/dev.ini`。assemble 直接讀這份檔案，不從它產生、也不另外手寫一份同樣內容的定義（例如另一份清單、腳本裡的套件列表）。
-2. **tool config 只有一份。** tool config（盒內工具的設定，例如 tmux、fish、nvim）只在 repo 內放一份；重建之後盒子裡的 tool config 由這一份而來，不另外維護一份會與它分開修改的版本。
+2. **tool config 只有一份。** tool config（盒內工具的設定，例如 fish、nvim）只在 repo 內放一份；重建之後盒子裡的 tool config 由這一份而來，不另外維護一份會與它分開修改的版本。
 3. **適用範圍。** 本條只管「同一個事實有幾份來源」。user config（`~/.ssh`、金鑰、token）不在 repo 內，不屬本條；tool config 怎麼從 repo 放進盒子 HOME、盒子 HOME 放在哪裡，是機制，由其他 ADR 決定（盒子 HOME 見 ADR 0002）。
 4. 測試裡寫死的期望值（例如斷言映像是 `ubuntu:26.04`）不算第二份定義：它們與 `box/dev.ini` 不一致時測試會變紅，作用是發現漂移，而不是提供另一個來源。
 

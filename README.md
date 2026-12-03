@@ -30,10 +30,9 @@ tool config 留在盒子 HOME,user config 以 symlink 從 host 帶入(決策見
 [`doc/manifest.md`](doc/manifest.md)「盒子的 HOME」與「user config 連結」);
 終端 ghostty(host)-> `script/box/enter.sh` wrapper -> `'<distrobox>' enter dev` -> 盒內 fish;
 Ghostty 受管命令使用已 quote 的 wrapper 與 distrobox 絕對路徑,見下方 `just box setup`。
-終端不自動開 tmux(issue #179);
-盒內自己開的 tmux 用盒子自己的 server(`TMUX_TMPDIR`),不會連到 host 的 tmux。盒內
-目前的套件見 [`box/dev.ini`](box/dev.ini):M2 的 ripgrep、fzf,加上 M3 的 fish(設定留 M5)。
-tmux 套件已移除(#1128),多工器改用映像內的 herdr。
+終端直接進盒內 fish。盒內多工器 herdr 由映像預烘，使用者可在進盒後手動啟動。
+`HERDR_SOCKET_PATH` 指向盒子 HOME 的 socket，兩道環境清除避免轉送 host pane 的設定。
+遠端 SSH 與本機 socket 的隔離邊界見 [進盒文件](doc/enter.md)。
 
 [![架構圖](doc/diagram/architecture.drawio.svg)](https://app.diagrams.net/?url=https://raw.githubusercontent.com/ycpss91255/worktool/main/doc/diagram/architecture.drawio.svg)
 
@@ -86,7 +85,7 @@ justfile 只是薄轉發器,參數驗證與 `--help` 都在腳本(決策與完�
 | `just box` | 列出 box 的動詞(`assemble`、`bench`、`setup`、`status`、`enter`) |
 | `just box assemble [--dry-run] [--file <manifest>] [--home <路徑>]` | 從清單 assemble dev 盒;`--dry-run` 只印出 distrobox 指令、不執行;`--file` 預設 `box/dev.ini`(例:`just box assemble --dry-run --file box/other.ini`);`--home` 是盒子自己的 HOME,預設 `~/<盒名>-box`(dev 盒 = `~/dev-box`),distrobox 建立容器後不可改 |
 | `just box bench [--runs N] [--warmup N] [--max-ms N] [--max-wait N] [--json]` | 量測 enter、shell、inbox 的 min / median / max；完整選項見 `just box bench --help`；`--max-ms` 判定 shell median，主機忙碌時最多等待 `--max-wait` 秒（預設 60，`CI` 時 120），未判定回傳 3 |
-| `just box setup [--auto-enter yes\|no] [--terminal ghostty\|none] [--box <名稱>] [--distrobox <路徑>] [--dry-run]` | 終端自動進盒設定:預設 = 直接進盒(`yes` / 偵測到 ghostty **執行檔** / `dev`;終端跑 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,得到盒內 fish,不自動開 tmux、不碰 `~/.tmux.conf`),每個決策印 `[INFO] <key>: <value> (default\|user)`(`terminal` 用預設時還會印偵測依據),寫單一設定檔 `~/.config/worktool/config` 與終端 profile 的受管區塊(wrapper 與 distrobox 都是**已 quote 的絕對路徑**,桌面啟動的終端才找得到;解析不到就拒絕整次執行,或用 `--distrobox` 指定);`--auto-enter no` 還原 host shell 並印出還原了什麼(見 [`doc/enter.md`](doc/enter.md)) |
+| `just box setup [--auto-enter yes\|no] [--terminal ghostty\|none] [--box <名稱>] [--distrobox <路徑>] [--dry-run]` | 終端自動進盒設定:預設 = 直接進盒(`yes` / 偵測到 ghostty **執行檔** / `dev`;終端跑 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,得到盒內 fish,不啟動多工器，host herdr 設定由使用者管理),每個決策印 `[INFO] <key>: <value> (default\|user)`(`terminal` 用預設時還會印偵測依據),寫單一設定檔 `~/.config/worktool/config` 與終端 profile 的受管區塊(wrapper 與 distrobox 都是**已 quote 的絕對路徑**,桌面啟動的終端才找得到;解析不到就拒絕整次執行,或用 `--distrobox` 指定);`--auto-enter no` 還原 host shell 並印出還原了什麼(見 [`doc/enter.md`](doc/enter.md)) |
 | `just box status` | 印出目前生效的進盒決策、來源(`default` / `user`)、受管區塊是否存在,以及受管 command 裡的 wrapper 與 distrobox 是否可執行;repo 搬走或 wrapper 不可執行時提示重跑 `just box setup` |
 | `just box enter [--box <名稱>] [--distrobox <路徑>] [--timeout <秒>] [-- <指令>...]` | 進盒;盒子**第一次啟動**(distrobox-init 裝套件,可能要數分鐘)時先說明、給 `docker logs -f <盒>` 與 host log 路徑,之後每 10 秒印「階段 + 經過時間 + 最新一行輸出」,逾時(預設 15 分鐘)或失敗時印原因、log 最後 20 行與復原方式並 exit 1(不停、不刪盒);Ghostty 受管 command 與手動進盒共用此 wrapper(見 [`doc/enter.md`](doc/enter.md)) |
 | `just box help`(或 `h`) | 依序印 `assemble.sh`、`bench.sh`、`setup.sh`、`status.sh`、`enter.sh` 的 usage |
