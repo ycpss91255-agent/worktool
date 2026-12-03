@@ -202,12 +202,14 @@ _trim() {
     run just box assemble
     assert_success
     _load_argv "$(_argv_file_of create)"
-    local _mount _hook
+    local _mount _hook _installer
     _mount="$(_index_of "type=bind,\"source=${REPO_ROOT}/box\",destination=/usr/local/share/worktool/herdr,readonly")"
     assert_equal "${ARGV[$((_mount - 1))]}" "--mount"
     _hook="$(_index_of --)"
-    [[ "${ARGV[$((_hook + 1))]}" == *'/usr/local/share/worktool/herdr/herdr-install.sh'* ]] \
-        || fail "the dev initialization does not run the pinned herdr installer"
+    _installer="$(sed -n 's/^init_hooks=\(.*\/herdr-install.sh.*\)$/\1/p' "${REPO_ROOT}/box/dev.ini")"
+    [[ -n "${_installer}" ]] || fail "the dev manifest has no Herdr installer hook"
+    [[ "$(_trim "${ARGV[$((_hook + 1))]}")" == *" && ${_installer}" ]] \
+        || fail "distrobox altered the Herdr installer hook: ${ARGV[$((_hook + 1))]}"
 }
 
 # Issue #1129 (ADR-0026): herdr keeps its socket in the box HOME's config
@@ -216,7 +218,7 @@ _trim() {
 # pins HERDR_SOCKET_PATH as a container env (assemble supplies the value from
 # the box HOME) and no longer carries TMUX_TMPDIR or the hook creating it. The
 # two login-shell snippets (#179) stay until E3.
-@test "#1129: the create request gives the box HERDR_SOCKET_PATH, no TMUX_TMPDIR, and only the login-shell snippet init hooks" {
+@test "#1129: the create request gives the box HERDR_SOCKET_PATH, no TMUX_TMPDIR, and the login-shell snippet init hooks" {
     cd "${REPO_ROOT}"
     run "${ASSEMBLE}"
     assert_success
@@ -249,7 +251,7 @@ _trim() {
     _want+=" && mkdir -p /etc/fish/conf.d"
     _want+=" && echo $(base64 -w0 <"${REPO_ROOT}/box/herdr-env.fish")"
     _want+=" | base64 -d >/etc/fish/conf.d/worktool-herdr.fish && chmod 0644 /etc/fish/conf.d/worktool-herdr.fish"
-    assert_equal "$(_trim "${ARGV[$((_dd_i + 1))]}")" "${_want}"
+    assert_equal "${ARGV[$((_dd_i + 1))]%% && if \[ -d /usr/local/share/worktool/herdr *}" "${_want}"
 }
 
 @test "real assemble: the manifest image is what distrobox asks the manager to pull, before create" {

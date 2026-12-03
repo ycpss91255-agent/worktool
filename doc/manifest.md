@@ -35,7 +35,7 @@ init_hooks=mkdir -p /etc/fish/conf.d && echo <box/herdr-env.fish 的 base64> | b
 `additional_packages` 目前三個套件的來歷:`ripgrep fzf` 是 M2 為驗證 assemble 流程
 放的最小工具集;`fish` 是 **M3(issue #160)** 加的 —— `just box setup` 預設把
 終端指到 `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`,#5 的驗收要求「開終端即盒內 fish」。
-盒內多工器為映像預烘的 herdr（#1126、ADR-0026）。fish 的設定留在 M5。
+盒內多工器為釘選版 herdr（ADR-0026）。`just box assemble` 以唯讀方式掛載安裝器，第一次進盒時由 init hook 驗證 SHA-256 並安裝（#1201）。fish 的設定留在 M5。
 
 `additional_flags` 是 **#1129（ADR-0026）** 的盒內 socket 釘定。herdr 的預設 socket
 位於 `~/.config/herdr/herdr.sock`。host 的 herdr pane 會匯出
@@ -443,7 +443,9 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 
 ## herdr 映像層與版本升級(issue #1126,ADR-0026 決策 3)
 
-herdr 沒有 apt 套件,所以不在 `additional_packages` 裡(清單屬 #1128),而是以固定版本二進位預烘進 box 映像:
+herdr 沒有 apt 套件,所以不在 `additional_packages` 裡(清單屬 #1128)。預設 `just box assemble` 與共用這條路徑的 realbox 在第一次進盒時安裝釘選的二進位檔。
+
+- **建盒**:組裝預設 manifest 時,Worktool 將 checkout 的 `box/` 唯讀掛載至 `/usr/local/share/worktool/herdr`。保留 checkout 至首次初始化完成。init hook 以盒內的 Debian 架構呼叫同一個安裝器,驗證並安裝成功後才記錄完成。既有容器要採用更新的 pin,須重新組裝。直接呼叫原生 distrobox assemble 時,若無這個掛載,會跳過 herdr 安裝。
 
 - **單一記錄處**:`box/herdr.pins` 記 `HERDR_VERSION`(目前 0.9.5)、`HERDR_SHA256_AMD64`、`HERDR_SHA256_ARM64`(上游 release 資產 `herdr-linux-x86_64`、`herdr-linux-aarch64` 的 sha256)。
 - **建置**:`dockerfile/Dockerfile.box` 在 `BASE_IMAGE`(`box/dev.ini` 的 `image=`)上疊一層。`box/herdr-install.sh` 依 `TARGETARCH` 以 curl 下載(所以建置的 `http_proxy` build arg 照常生效,見 ADR-0023)、核對 sha256 後才安裝;不用 `curl | sh`。缺雜湊、雜湊不是 64 個小寫十六進位字元、版本不是 `x.y.z`、下載失敗、雜湊不符,全部以明確訊息讓建置失敗(ADR-0007),且什麼都不安裝。`herdr-install.sh --check` 只驗證釘選檔。
@@ -818,7 +820,7 @@ M2 的人類 gate 依此表逐項填寫。「版本(commit)」填當時審核的
 |------|--------------|------|------|------|------|
 | 自動化全綠(lint + unit + matrix + integration + system + acceptance + system-real) | main(#146 合併後;審核時填 SHA) | GitHub Actions `ubuntu-latest`;Docker 測試映像 `worktool-test:local`(alpine + bash + bats + shellcheck + distrobox 1.8.2.5)與 DinD runner `worktool-system-real:local`(docker:29.8.0-dind + bash + bats 1.14.0 + distrobox 1.8.2.5) | `ci-passed` 綠:七個 tier 的 CI 結果皆通過,無非預期 skip、無零案例 | 待審核填寫 | main 最新 run 的 checks(`ci-passed` job 記錄;`gh pr checks 146`) |
 | 一鍵自檢 `just test selfcheck`(= `./script/test/selfcheck.sh`)印出 `ALL PASS` | main(#146 合併後;審核時填 SHA) | 任一有 bash + just 的機器(clone 後於 repo 根目錄執行;不需 distrobox;沒有 just 時直接跑 `./script/test/selfcheck.sh`) | 9 個 `PASS` 行 + `ALL PASS`、exit 0 | 待審核填寫 | 貼上 `just test selfcheck; echo rc=$?` 的輸出 |
-| 真實可用盒(`script/box/assemble.sh` 真的 assemble 盒子 -> `distrobox enter dev -- rg --version` / `fzf --version` 可執行、第二次 assemble 冪等、`distrobox rm -f dev` 可清理;另驗 `fish --version`（#160）與 `herdr --version`（#1126）) | main(#146 合併後;審核時填 SHA) | CI 內 docker-in-docker(`test-system-real` job;`docker run --rm --privileged` 的 runner,巢狀 dockerd + 真實 distrobox 1.8.2.5 + 真實 `ubuntu:26.04`);本機 `just test system-real` 同一 runner | `test/system/real_engine_spec.bats` 全部案例 `ok`(案例數依目前 spec 的 TAP 計畫為準):盒子由 `ubuntu:26.04` 建出、第一次 `distrobox enter` 完成初始化後 可印出 `ripgrep`、`fzf` 與 `fish` 的版本（套件於首次進盒安裝），以及映像預烘的 herdr 釘選版本、冪等、可清理;巢狀 daemon 內的容器/映像/volume 隨 runner 銷毀,host daemon 只留 runner 映像 `worktool-system-real:local` 與建置快取 | **已由自動化驗證**(不再延後 M5;M5 保留更廣的環境矩陣) | `test-system-real` job 記錄(TAP `1..N` 全 `ok`、結尾 `[ci] system-real bats OK`);本機同指令輸出 |
+| 真實可用盒(`script/box/assemble.sh` 真的 assemble 盒子 -> `distrobox enter dev -- rg --version` / `fzf --version` 可執行、第二次 assemble 冪等、`distrobox rm -f dev` 可清理;另驗 `fish --version`（#160）與 `herdr --version`（#1126）) | main(#146 合併後;審核時填 SHA) | CI 內 docker-in-docker(`test-system-real` job;`docker run --rm --privileged` 的 runner,巢狀 dockerd + 真實 distrobox 1.8.2.5 + 真實 `ubuntu:26.04`);本機 `just test system-real` 同一 runner | `test/system/real_engine_spec.bats` 全部案例 `ok`(案例數依目前 spec 的 TAP 計畫為準):盒子由 `ubuntu:26.04` 建出、第一次 `distrobox enter` 完成初始化後 可印出 `ripgrep`、`fzf` 與 `fish` 的版本（套件於首次進盒安裝），以及首次進盒驗證並安裝的 herdr 釘選版本、冪等、可清理;巢狀 daemon 內的容器/映像/volume 隨 runner 銷毀,host daemon 只留 runner 映像 `worktool-system-real:local` 與建置快取 | **已由自動化驗證**(不再延後 M5;M5 保留更廣的環境矩陣) | `test-system-real` job 記錄(TAP `1..N` 全 `ok`、結尾 `[ci] system-real bats OK`);本機同指令輸出 |
 
 ## 如何人工驗證(M2,從 clone 到 assemble)
 
