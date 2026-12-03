@@ -18,18 +18,20 @@ exit 2
 STUB
     chmod +x "${bin}/docker"
     cat >"${fixture}" <<'STUB'
-    local fixture_config="$1/box-home/.config/herdr" TIMEOUT_SHORT=1
+    local fixture_config="$1/box-home/.config/herdr" fixture_socket=herdr.sock TIMEOUT_SHORT=1
     mkdir -p -- "${fixture_config}" || return 1
-    case "${HERDR_STOP_FAILURE}" in
-        symlink) ln -s /dev/null "${fixture_config}/herdr.sock" || return 1 ;;
-        regular) touch "${fixture_config}/herdr.sock" || return 1 ;;
-        *)
-            (
-                cd "${fixture_config}" || exit 1
-                node -e 'require("net").createServer().listen("herdr.sock", () => process.exit(0))'
-            ) || return 1
-            ;;
-    esac
+    if [[ "${HERDR_STOP_FAILURE}" == regular ]]; then
+        touch "${fixture_config}/herdr.sock" || return 1
+    else
+        if [[ "${HERDR_STOP_FAILURE}" == symlink ]]; then fixture_socket=target.sock; fi
+        (
+            cd "${fixture_config}" || exit 1
+            node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' "${fixture_socket}"
+        ) || return 1
+        if [[ "${HERDR_STOP_FAILURE}" == symlink ]]; then
+            ln -s "${fixture_socket}" "${fixture_config}/herdr.sock" || return 1
+        fi
+    fi
     if [[ "${HERDR_STOP_FAILURE}" == identity ]]; then
         printf 'deadbeef\n' >"$1/created-box" || return 1
     fi
