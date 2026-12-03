@@ -5732,3 +5732,27 @@ _output_record() {
         refute_output --partial "${_p} not found on PATH"
     done
 }
+
+@test "#1203: apply finds a Ghostty window that appears after fifteen seconds" {
+    _auto_window_tools
+    _control_window_clock
+    _realbox_quiet 5.2.1
+    cp "${STUBS}/ps" "${STATE}/delayed-ps"
+    cat >"${STUBS}/ps" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == '-e -o pid=,ppid=,comm=' && -f "${FAKE_STATE_DIR}/window-directory" ]]; then
+    read -r now <"${FAKE_STATE_DIR}/clock"
+    if (( now < 15 )); then
+        printf '1 0 init\n900 1 ghostty\n'
+        exit 0
+    fi
+fi
+exec "${FAKE_STATE_DIR}/delayed-ps" "$@"
+STUB
+
+    run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
+    assert_success
+    assert_line --partial 'window-evidence: pid=4242 comm=fish'
+    assert_equal "$(cat "${STATE}/closed")" '-HUP -- -4240'
+}
