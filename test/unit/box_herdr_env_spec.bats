@@ -206,6 +206,7 @@ _run_herdr_install_hook() {
 }
 
 @test "Herdr initialization warns on stderr when no installer is provided" {
+    local stderr=""
     cd "${BATS_TEST_TMPDIR}"
     run --separate-stderr _run_herdr_install_hook
     assert_success
