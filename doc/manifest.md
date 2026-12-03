@@ -199,6 +199,13 @@ user config 的 symlink(見下兩節)。選項:
   兩者都 exit 1、什麼都不改(`[ERROR] cannot tell whether box 'dev' already exists:
   ...`)。dry-run 不查 manager。
 
+rootless Docker 將主機使用者映射成盒內 UID 0，distrobox 的登入帳號仍使用主機的
+非零 UID。assemble 完成連結後，透過暫時的 Alpine 容器替獨立盒 HOME 內原屬 UID 0
+的目錄授予登入 UID 的 ACL。ACL 工具只裝在暫時容器內。盒 HOME 需要支援 POSIX ACL，
+其上層路徑也必須可由盒內帳號穿越。若預設路徑位於只有 host 帳號可穿越的 HOME，
+需用 `--home` 選擇有可穿越上層的路徑。assemble 拒絕放寬既有的限制性 ACL mask。
+已存在的檔案保留原權限。盒內帳號新建的私有資料可能只能從盒內讀寫或清理。
+
 ### user config 連結(issue #199)
 
 盒子有自己的 HOME 之後,盒內的 git 與 gh 找不到 host 的 user config,所以

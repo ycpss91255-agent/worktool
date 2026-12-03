@@ -347,6 +347,10 @@ _fake_git() {
 # --- dispatch ----------------------------------------------------------------
 case "${_ME}" in
     docker)
+        if [[ "$1" == info ]]; then
+            printf '%s\n' "${FAKE_DOCKER_SECURITY:-name=seccomp}"
+            exit 0
+        fi
         [[ "$*" == "inspect --type container --format {{.State.Pid}} ${_BOX}" ]] || exit 2
         printf '%s\n' "${FAKE_DEV_PID-4343}"
         exit "${FAKE_DEV_INSPECT_RC:-0}"

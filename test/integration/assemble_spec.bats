@@ -57,6 +57,7 @@ EOF
     cat >"${MOCKBIN}/docker" <<'EOF2'
 #!/usr/bin/env bash
 case "$1" in
+    info) printf '%s\n' name=seccomp ;;
     ps)
         printf '%s %s\n' "${0##*/}" "$*" >>"${PS_RECORD}"
         [[ "${FAKE_PS_RC:-0}" -eq 0 ]] || exit "${FAKE_PS_RC}"

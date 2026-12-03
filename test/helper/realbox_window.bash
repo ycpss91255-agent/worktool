@@ -92,7 +92,8 @@ if [[ "$1" == info ]]; then
     exit 0
 fi
 if [[ "$1" == run && -n "${FAKE_ROOTLESS_HOME:-}" ]]; then
-    [[ "$*" == *"source=${FAKE_ROOTLESS_HOME}\""*'find /box-home -xdev -mindepth 1 -delete' ]] || exit 2
+    [[ "$*" == *"source=${FAKE_ROOTLESS_HOME}\""*'find /box-home -xdev -mindepth 1 -delete'* ]] || exit 2
+    [[ "${*: -1}" == "$(stat -c '%d:%i' -- "${FAKE_ROOTLESS_HOME}")" ]] || exit 2
     [[ "${FAKE_ROOTLESS_CLEANUP_RC:-0}" == 0 ]] || exit "${FAKE_ROOTLESS_CLEANUP_RC}"
     rm -r -- "${FAKE_ROOTLESS_HOME}/.ssh"
     exit 0

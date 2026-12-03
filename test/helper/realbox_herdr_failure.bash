@@ -6,6 +6,10 @@ _herdr_failure_fixture() {
     cat >"${bin}/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${1:-}" == info ]]; then
+    printf '%s\n' name=seccomp
+    exit 0
+fi
 if [[ "${1:-}" == exec && "${*: -3}" == 'herdr server stop' ]]; then
     [[ "${HERDR_STOP_FAILURE}" == timeout ]]
     exit

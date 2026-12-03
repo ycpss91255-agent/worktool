@@ -323,7 +323,7 @@ _write_config() {
 #!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
-    ps) exit 0 ;;
+    ps|info) exit 0 ;;
     *) exit 1 ;;
 esac
 EOF
@@ -352,7 +352,7 @@ EOF
     cat >"${MOCKBIN}/docker" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$1" == ps ]]
+[[ "$1" == ps || "$1" == info ]]
 EOF
     cat >"${MOCKBIN}/distrobox" <<'EOF'
 #!/usr/bin/env bash
@@ -378,7 +378,7 @@ EOF
 _herdr_mount_probe() {
     cat >"${MOCKBIN}/docker" <<'STUB'
 #!/usr/bin/env bash
-[[ "$1" == ps ]]
+[[ "$1" == ps || "$1" == info ]]
 STUB
     cat >"${MOCKBIN}/distrobox" <<'STUB'
 #!/bin/sh

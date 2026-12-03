@@ -27,6 +27,7 @@ load "${BATS_TEST_DIRNAME}/../../helper/common"
         test "$(id -u)" -ne 0
         test "$HERDR_SOCKET_PATH" = "$HOME/.config/herdr/herdr.sock"
         mkdir -m 700 "$HOME/.ssh"
+        touch "$HOME/.ssh/test-key"
         herdr server > /tmp/worktool-i1202-herdr.log 2>&1 &
         server=$!
         trap "kill $server 2>/dev/null" EXIT
@@ -44,4 +45,14 @@ PROBE
     run timeout 900 "${REPO_ROOT}/script/box/enter.sh" --box dev -- sh -ec "${probe}"
     assert_success
     assert_output --partial 'status: running'
+
+    run docker rm -f dev
+    assert_success
+    # The box user owns the private directory. Exercise the realbox cleanup
+    # helper on the host side of the rootless daemon.
+    # shellcheck source=lib/rootless_home.sh
+    source "${REPO_ROOT}/lib/rootless_home.sh"
+    run rootless_home_empty "${box_home}" 60 "$(stat -c '%d:%i' -- "${box_home}")"
+    assert_success
+    assert [ -z "$(ls -A -- "${box_home}")" ]
 }

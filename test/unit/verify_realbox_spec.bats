@@ -1750,6 +1750,7 @@ _fake_unreadable_dev_init() {
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
+    'info --format '*) printf '%s\n' name=seccomp ;;
     'inspect --type container --format {{.State.Pid}} dev') printf '4343\n' ;;
     'exec dev readlink /proc/self/ns/mnt')
         printf '%s\n' "${FAKE_ENGINE_NS-mnt:[200]}"
@@ -5654,7 +5655,7 @@ STUB
 _path_no_github() {
     local _tool _path="${BATS_TEST_TMPDIR}/no-github"
     mkdir -p "${_path}"
-    for _tool in env bash dirname realpath ghostty distrobox just git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
+    for _tool in env bash dirname realpath ghostty distrobox docker just git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
         ln -sf "$(type -P "${_tool}")" "${_path}/${_tool}"
     done
     printf '%s\n' "${_path}"
