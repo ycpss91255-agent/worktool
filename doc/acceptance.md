@@ -568,7 +568,7 @@ prereq-ok
 ### 自動測試驗收
 
 - [ ] 2. 自動測試:七個階段全綠(含 300 ms 進盒延遲 gate)
-  - [ ] 2.1 裸 `just test` 跑完七個階段(依序為 lint、unit、matrix、integration、system、acceptance、system-real);system-real 內盒有 fish，且 `herdr --version` 回報映像固定版 0.9.5（#1126）,bench 以 `fish -c exit` 通過 `--max-ms 300`,負向 `--max-ms 1` 會咬
+  - [ ] 2.1 裸 `just test` 跑完七個階段(依序為 lint、unit、matrix、integration、system、acceptance、system-real);system-real 確認盒內有 fish、首次進盒以 SHA-256 驗證並安裝 herdr，且 `herdr --version` 回報釘選版 0.9.5（#1201）,bench 以 `fish -c exit` 通過 `--max-ms 300`,負向 `--max-ms 1` 會咬
     - 預期看到資訊(完整入口請預留至少一小時，負載下實測約 65 分鐘（見上方說明）;每層 `required specs OK` 後全部 ok,案例數隨版本增加不釘死)
       輸出類型：動態示例；編號、數量、SHA、行號與實測值不逐字比對，固定判準依本項說明。
       ```text
@@ -576,7 +576,7 @@ prereq-ok
       ...(stdout：每層的 N 由來源掃描取得，1..N 全部 ok;沒有 not ok，skip 僅允許下列 unit 負載重現例外)
       ok 10 real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)
       ok 11 real engine: distrobox enter dev -- fish --version prints a fish version (auto-enter prerequisite)
-      ok 12 real engine (#1126): distrobox enter dev -- herdr --version prints the pinned version
+      ok 12 real engine (#1201): default assemble initializes Herdr with the pinned version and SHA-256
       ...(省略其餘 herdr 與盒 HOME 案例)
       # bench: enter: min=91.1 median=93.8 max=102.0 ms
       # bench: shell: min=95.2 median=99.7 max=100.3 ms
