@@ -517,7 +517,7 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
 
 1. **Sync**：從 `git worktree list --porcelain` 找到 `base` 的 linked worktree，
    沒有時在 repo 同層 `.worktree/` 建立；不使用主 checkout。先確認乾淨且 PR head 分支相符，
-   fetch `origin/main`。main 已是 HEAD 的祖先時略過 merge、gate、push，仍須確認同 head CI 全綠才進 Head。
+   fetch `origin/main`。main 已是 HEAD 的祖先時略過 merge、gate、push，仍須以共用規則檢查同一個 head 才進 Head。
    否則以 merge commit 合入，訊息透過 `-F` 檔案提供，末段為 milestone issue 的 `Refs: #N`，
    author 與 committer 使用 GitHub noreply，不加署名、不改寫歷史、不 force push。
    衝突逐處記錄兩邊意圖、解法、理由與驗證；無法安全解決就列出路徑和原因並停止。
@@ -525,14 +525,13 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
    每次確認最多兩個 worktool-test container；失敗即停止，不推送。
    推送後分輪在前景等待，每輪最多 540 秒，從開始等待起以實際經過時間累計最多 7200 秒；
    最後一輪只使用剩餘時間，單輪到期仍繼續下一輪，超過 1800 秒也不停止。
-   每輪開始、結束與每次 poll 都重新確認同一 PR head；除了 `milestone-gate-approval`，
-   所有 check（含兩種架構的 `verify-all` 與 `ci-passed`）都須成功。
-   每次等待前先判斷失敗；commit status 的 FAILURE／ERROR，以及已完成但非 SUCCESS 的 check
-   （含取消、job 逾時與跳過）立即停止，回報 job 名稱、連結與 log 的具體原因；查詢失敗或 head 改變立即停止。
+   每輪開始、結束與每次 poll 都重新確認同一 PR head，每次 poll 也重查標籤。
+   每次等待前先判定最新 check；不符合下方共用規則的已完成失敗立即停止，
+   回報 job 名稱、連結與 log 的具體原因。查詢失敗或 head 改變也立即停止。
    缺少或仍在執行的 check 跨輪繼續等待；只有累計 7200 秒用盡才判為 CI 逾時。
-   上限到期再查一次 head／checks，先判斷失敗或全綠；仍未完成才回報逾時，列出
-   已經過時間與所有 pending check 的名稱、狀態、連結，缺少的必要 check 標為 MISSING，
-   不列入 milestone-gate-approval，並保存最後一輪證據。
+   上限到期再查一次 head／checks 並套用共用規則；仍未完成才回報逾時，列出
+   已經過時間與所有尚未完成的 check 名稱、狀態、連結，缺少的必要 check 標為 MISSING，
+   並保存最後一輪證據。
    命令、退出碼、衝突紀錄與 gate／CI 證據留在驗收 worktree 的
    `.agents/state/milestone-handover-<pr>-sync/`；保留 worktree 供後續階段使用。
    Sync、Head、Evidence 的選取、等待與成敗判定只由共用的 `CHECK_POLICY` 定義，
@@ -544,10 +543,16 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
    新 run 取代的舊 run 不參與成敗判定。時間缺失或相同而無法判定先後時保留候選，
    除非全部成功，否則封閉失敗。最新一筆為 IN_PROGRESS／QUEUED 或缺少必要 check 時，
    三階段都分輪前景等待（每輪最多 540 秒、總計最多 7200 秒且不重設；Sync 沿用既有等待預算），
-   每次 poll 重查 head 與 checks，套用相同選取規則；最新失敗、查詢失敗或 head 改變立即停止。
-   上限到期仍未完成才回報含 pending 名稱、狀態、URL 的錯誤，不能判綠。只排除 `milestone-gate-approval`，其餘最新結果仍須 COMPLETED／SUCCESS。
-2. **Head**：確認 full head SHA、`milestone-gate`、所有 head checks 綠燈，
-   包括兩種架構的 `verify-all` 與 `ci-passed`；只排除 `milestone-gate-approval`。
+   每次 poll 重查 head 與 checks，套用相同選取規則；共用規則判為失敗、查詢失敗或 head 改變時立即停止。
+   上限到期仍未完成才回報含 pending 名稱、狀態、URL 的錯誤。
+   兩種架構的 `verify-all` 均須 COMPLETED／SUCCESS。只有同一 PR、同一 head 的 CI run
+   證明路由未啟用，且最新 code run 的必要 job 都成功，才接受路由產生的 SKIPPED placeholder。
+   fork PR 的 run 若沒有關聯 PR 編號，從 workflow 設定的 run title 固定前綴核對 PR 編號。
+   `ci-passed` 須成功，或有完整證據證明只差維護者核准。後者要求 PR 有 `milestone-gate`，
+   同一 run 的其他必要 job 全部成功，且唯一失敗步驟為 `Milestone approval gate`，
+   該步驟的日誌明確表示缺少維護者核准。查詢快照保留 `ci-passed` 的 FAILURE；
+   GitHub 仍以伺服器端的 `ci-passed` 擋住合併。
+2. **Head**：確認 full head SHA、`milestone-gate`，並以同一套規則檢查同一 head。
    最新仍在執行或缺少必要 check 時依共用規則等待；失敗或逾時即回報並停止。
    **Full run**（#837、ADR-0019）：交出前同一個 head 必須有綠燈的完整序列執行。
    前景執行 `./.agents/script/monitor/full-run.sh --repo <repo> --sha <head> --dispatch --wait 540`
@@ -633,8 +638,9 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
    Claude 不代貼或重寫；再由 Codex publisher 透過自己的 hook 發布最終判定，附兩份報告連結、待開 issue 與人工待驗項目。
    原 Review 的負面判定仍阻擋；最終正面判定必須在獨立驗收之後，不能只引用早期 Review。
    任一發布或核對失敗即停止，不宣告就緒。
-9. **Evidence**：再次查詢並回傳 SHA 與含時間欄位的 checks，workflow 依共用規則驗證同 head 全綠後，才產生 PR 說明證據段落 `evidence.md` 與
+9. **Evidence**：再次查詢並回傳 SHA、標籤與含時間欄位的 checks，workflow 依共用規則驗證同一 head 後，才產生 PR 說明證據段落 `evidence.md` 與
    `ready.md` 草稿，兩者使用發布草稿的 Claude session 身分標記 `[claude]`。
+   若最終快照只差維護者核准，兩份草稿均會明列核准待辦，結果回傳 `approvalPending: true`。
    採用上方唯一四欄目標對照範本，含 CI 連結、每個 finding 與
    第 5 節的輸出／還原／待驗項目、兩份獨立報告與最終判定連結。ready 留言必須明列全部
    待維護者人工項目及待開 issue，即使判定可交出也不省略人工項目。不自動更新 PR 說明或張貼草稿。

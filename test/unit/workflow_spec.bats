@@ -3652,7 +3652,7 @@ _pl_retry_run() {
         contains("For both unchanged and merged paths") and
         contains("each at most 540 seconds") and
         contains("total elapsed wall-clock cap of 7200 seconds") and
-        contains("Only after completed green CI") and
+        contains("Only after the shared check policy admits the head") and
         (contains("directly to Head") | not)' <<<"${output}"
     assert_success
 }
@@ -6051,4 +6051,53 @@ test unit test/unit/pending.bats'
         run jq -e --arg stage "${stage}" '.result.status == ($stage + "-blocked") or ($stage == "evidence" and .result.status != "prepared")' <<<"${output}"
         assert_success
     done
+}
+
+_handover_approval_replies() {
+    _handover_replies | jq --slurpfile fixture "${REPO_ROOT}/test/unit/fixture/handover-approval-1210.json" '
+        $fixture[0] as $f |
+        walk(if type=="string" then gsub("(?<!a)a{40}(?!a)";$f.sha) |
+            gsub("https://github.com/o/r/pull/7#";"https://github.com/ycpss91255/worktool/pull/1210#") else . end) |
+        [$f.routing.jobs[] | {name,status:(.status|ascii_upcase),conclusion:(.conclusion|ascii_upcase),
+            runId:.run_id,url:.html_url,runCreatedAt:(if .run_id == $f.routing.runs[0].id
+                then "2026-12-03T16:00:00Z" else "2026-12-03T21:00:00Z" end)}] as $checks |
+        reduce ["sync:","head:","evidence:"][] as $stage (.;
+            .[$stage] += {checks:$checks, routing:$f.routing, labels:$f.labels})'
+}
+
+@test "milestone-handover prepares fork PR evidence while the owner approval is pending (#1211)" {
+    _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1210}' "$(_handover_approval_replies)"
+    jq -e '[.calls[] | select(.role == "artifact-write:Evidence") | .prompt |
+        splits("維護者核准待辦。GitHub 的 ci-passed 仍擋住合併。")] | length == 3' <<<"${output}"
+    run jq -c '.result | {status, approvalPending}' <<<"${output}"
+    assert_output '{"status":"prepared","approvalPending":true}'
+}
+
+@test "milestone-handover blocks ci-passed failures outside the approval exception in every phase (#1211)" {
+    local replies stage bad mutation expected
+    replies="$(_handover_approval_replies)"
+    for stage in sync head evidence; do
+        expected="${stage}-blocked"
+        if [[ "${stage}" == evidence ]]; then expected="evidence-failed"; fi
+        for mutation in \
+            'del(.labels)' \
+            '.routing.jobs |= map(if .name == "ci-passed" then .approval_line="label query failed" else . end)' \
+            '.routing.jobs |= map(if .name == "ci-passed" then (.steps[] | select(.name == "Checkout").conclusion)="failure" else . end)' \
+            '.routing.jobs |= map(select(.name != "commit-email"))' \
+            '.routing.jobs |= map(if .name == "prior-run" and .conclusion == "success" then .conclusion="failure" else . end)' \
+            '.routing.runs |= map(.display_title |= sub("#1210"; "#12100"))' \
+            '.routing.runs |= map(.pull_requests=[12100])'; do
+            bad="$(jq --arg stage "${stage}:" ".[\$stage] |= (${mutation})" <<<"${replies}")"
+            _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1210}' "${bad}"
+            run jq -r '.result.status' <<<"${output}"
+            assert_output "${expected}"
+        done
+    done
+}
+
+@test "milestone-handover routing fixture tracks the checked-out prior-run policy (#1211)" {
+    local digest
+    digest="$(sha256sum "${REPO_ROOT}/lib/ci_prior_run.sh")"
+    run jq -r '.routing.source_sha' "${REPO_ROOT}/test/unit/fixture/handover-approval-1210.json"
+    assert_output "${digest%% *}"
 }
