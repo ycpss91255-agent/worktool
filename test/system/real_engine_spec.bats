@@ -13,20 +13,10 @@
 #   second assemble is idempotent (exit 0, still exactly one `dev`), and
 #   `distrobox rm -f dev` removes the box.
 #
-#   M3 (issue #160) adds tmux and fish to the manifest: #5 requires "open a
-#   terminal, get the box's fish", and tmux is the tool the user starts in
-#   the box (their configuration - dotfiles, theme, plugins - stays M5).
-#   (Superseded by #1128: tmux left the box.) Two cases asserted `tmux -V` and `distrobox enter
-#   dev -- fish --version` succeed and print a version, and echo those
-#   versions into the TAP stream as evidence.
-#
-#   M3 (issues #179, #360): the terminal runs the enter.sh wrapper and nothing
-#   after it - no tmux. distrobox shares /tmp with the host, so the old
-#   `-- tmux new -A -s main` attached to a HOST tmux server whenever one
-#   was running, and the user got a host shell that looked like the box.
-#   Section (e3) starts a tmux server on the runner (the host side) first
-#   and proves the delivered command still lands in the box. #1128 dropped
-#   tmux from the box, so the in-box tmux server and matrix cases retired.
+#   M3 checks that Ghostty runs the enter.sh wrapper and reaches the box's
+#   fish. The box ships pinned herdr and omits tmux (#1126, #1128).
+#   Section (e3) runs the terminal chain with a live runner-side herdr
+#   server and checks the default CLI route from several entry shapes (#1133).
 #
 #   M3 (issue #180): the FIRST enter runs through the delivered entry
 #   setup-written command through script/box/enter.sh (issue #434),
@@ -87,7 +77,7 @@
 #
 # TIMEOUTS
 #   Pulling ubuntu:26.04 and apt-installing distrobox's own dependencies plus
-#   ripgrep/fzf/tmux/fish inside the box take minutes. Every long step is wrapped in
+#   ripgrep/fzf/fish inside the box take minutes. Every long step is wrapped in
 #   `timeout` with a generous but bounded budget, and every short engine
 #   query (info / ps / inspect / logs, diagnostics included) goes through
 #   `_docker`, which bounds it too - a wedged daemon cannot hold a case or
@@ -192,6 +182,19 @@ _diag() {
 }
 
 # --- preflight: a live engine and the pinned distrobox -----------------------
+
+@test "preflight (#1133): the runner ships the pinned herdr" {
+    local pin
+    pin="$(sed -n 's/^HERDR_VERSION=//p' "${REPO_ROOT}/box/herdr.pins")"
+    run herdr --version
+    assert_success
+    assert_output "herdr ${pin}"
+}
+
+@test "preflight (#1133): the runner no longer ships tmux" {
+    run command -v tmux
+    assert_failure
+}
 
 @test "preflight: a real docker engine is live inside the runner" {
     run _docker info --format '{{.ServerVersion}} driver={{.Driver}} cgroup={{.CgroupDriver}}/{{.CgroupVersion}}'
@@ -299,9 +302,7 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     assert_line --regexp '^[0-9]+\.[0-9]+'
 }
 
-# M3 (issue #160): fish is the shell #5 wants behind the terminal, and tmux
-# is what the user starts inside the box (issue #179: the terminal itself
-# starts no tmux). Their versions go into the TAP stream as evidence.
+# Keep the removed package out of the dev box.
 @test "real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)" {
     cd "${REPO_ROOT}"
     run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- sh -c 'command -v tmux' </dev/null
@@ -510,8 +511,8 @@ _hang_script() { printf '%s/ghostty-hang.fish\n' "${HOME}"; }
 # Write the fish payload the chain runs INSIDE the box: it records the fish
 # version (only fish sets FISH_VERSION, and this runner has no fish at
 # all), the engine's container file it sees, the mount namespace it runs
-# in, whether it runs under tmux (issue #179: the terminal must start
-# none), and the box's own node name.
+# in, and the box's own node name. The negative tmux marker preserves the
+# historical #179 regression check that Ghostty starts the box shell directly.
 #
 # THE CONTAINER IDENTITY (issue #179 asks for /run/.containerenv; codex
 # round 1 on PR #232 asks for an assertion that holds on Docker AND
@@ -626,7 +627,7 @@ _ghostty_run() {
     timeout -k 5 "$1" xvfb-run -a ghostty </dev/null
 }
 
-@test "preflight: the runner has a real ghostty, Xvfb and a host tmux, and no fish of its own" {
+@test "preflight: the runner has a real ghostty and Xvfb, and no fish of its own" {
     run timeout -k 5 "${GHOSTTY_CLI_TIMEOUT}" ghostty +version
     assert_success
     assert_line --regexp '^Ghostty [0-9]+\.[0-9]+'
@@ -638,11 +639,6 @@ _ghostty_run() {
     # box's.
     run command -v fish
     assert_failure
-    # Issue #179: the host-side tmux server of section (e3) needs a tmux on
-    # the runner (the "host" here).
-    run tmux -V
-    assert_success
-    diagnostic_lines host-tmux "${lines[0]}"
 }
 
 @test "ghostty chain: the managed block pins gtk-single-instance = false (no D-Bus false positive)" {
@@ -834,72 +830,68 @@ _desktop_path() {
     _assert_chain_marker_in_box chain-desktop-path
 }
 
-# --- (e3) issue #179: a host tmux server must not capture the box ------------
-#
-# THE BUG
-#   The managed command used to be `'<distrobox>' enter dev -- tmux new -A
-#   -s main`. distrobox bind-mounts the host's /tmp into the box, so the
-#   box's tmux found the HOST server's socket (/tmp/tmux-<uid>/default)
-#   and `-A` attached to the host's `main` session: a fish prompt on the
-#   host, looking like the box. CI stayed green because the runner never
-#   had a tmux server of its own. These cases start one first.
-#
-# WHAT THEY RUN
-#   (1) The command `just box setup` DELIVERS, verbatim: the window gets
-#       whatever shell that command lands in, and ghostty types the payload
-#       (`input`, ghostty >= 1.2) into it. If the command ever attaches to
-#       the host server again, the payload runs on the runner, which has no
-#       fish, and no in-box marker appears.
-#   (2) `tmux` inside the box, with the host server up: the box's server
-#       must be a different process, in the box's mount namespace, on a
-#       socket under the box's TMUX_TMPDIR, listing only its own session.
-#   (3) Entered with TMUX in the caller (a host pane): see the matrix in
-#       section (e4).
+# --- (e3) issue #179: a host multiplexer must not capture the box -----------
 
-# The host (runner) side tmux server and its session. `main` is the session
-# the old managed command attached to (`new -A -s main`), so a regression
-# would find it.
-HOST_TMUX_SESSION=main
-
-# Start a detached tmux server on the runner, with no user config and the
-# default socket - the one under the shared /tmp. Prints nothing.
-_host_tmux_up() {
-    env -u TMUX -u TMUX_TMPDIR tmux -f /dev/null new-session -d -s "${HOST_TMUX_SESSION}"
+_host_herdr() {
+    timeout -k 5 "${QUERY_TIMEOUT}" env -u HERDR_ENV -u HERDR_SESSION \
+        HERDR_SOCKET_PATH="${XDG_CONFIG_HOME}/herdr/herdr.sock" herdr "$@"
 }
 
-# Stop the runner's tmux server. No server to stop is the expected
-# non-zero here (tmux exits 1); anything else is returned.
-_host_tmux_down() {
-    local _rc=0
-    env -u TMUX -u TMUX_TMPDIR tmux kill-server 2>/dev/null || _rc=$?
-    (( _rc <= 1 )) || return "${_rc}"
+_start_host_herdr() {
+    mkdir -p "${XDG_CONFIG_HOME}/herdr"
+    env -u HERDR_ENV -u HERDR_SESSION HERDR_SOCKET_PATH="${XDG_CONFIG_HOME}/herdr/herdr.sock" \
+        SHELL=/bin/bash herdr server </dev/null >"${BATS_TEST_TMPDIR}/host-herdr.log" 2>&1 3>&- &
+    HOST_HERDR_PID=$!
+    local attempt
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        if _host_herdr status server --json | jq -e '.running' >/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    cat "${BATS_TEST_TMPDIR}/host-herdr.log"
+    fail "the runner's herdr fixture did not start"
 }
 
-# The pid of the runner's tmux server.
-_host_tmux_pid() {
-    env -u TMUX -u TMUX_TMPDIR tmux display-message -p -t "${HOST_TMUX_SESSION}" '#{pid}'
+# Only the fixture starters set these per-test PID variables. Check the box
+# namespace before signaling a PID from the shared process namespace.
+teardown() {
+    if [[ -s "${BOX_HERDR_PID_FILE:-}" ]]; then
+        local _pid _pid_namespace _dev_namespace
+        read -r _pid <"${BOX_HERDR_PID_FILE}"
+        if [[ -d "/proc/${_pid}" ]]; then
+            if _pid_namespace="$(readlink "/proc/${_pid}/ns/mnt")" &&
+                _dev_namespace="$(_dev_mntns)" &&
+                [[ "${_pid_namespace}" == "${_dev_namespace}" ]]; then
+                kill "${_pid}"
+            else
+                diagnostic_lines box-herdr "could not verify fixture PID ${_pid}; leaving cleanup to the runner"
+            fi
+        fi
+    fi
+    if [[ -n "${HOST_HERDR_PID:-}" ]]; then
+        if kill -0 "${HOST_HERDR_PID}" 2>/dev/null; then
+            kill "${HOST_HERDR_PID}"
+        fi
+        local _wait_rc=0
+        wait "${HOST_HERDR_PID}" || _wait_rc=$?
+        [[ "${_wait_rc}" -eq 0 || "${_wait_rc}" -eq 143 ]] \
+            || fail "the runner's herdr fixture exited with status ${_wait_rc}"
+    fi
 }
 
-@test "#179 chain: with a host tmux server running, the delivered command lands in the box's fish, not on the host" {
+@test "#179 chain (#1133): the delivered Ghostty command enters the box with a host herdr server running" {
     local _setup="${REPO_ROOT}/script/box/setup.sh" _body _file
-    _host_tmux_down
-    _host_tmux_up
-    run env -u TMUX -u TMUX_TMPDIR tmux ls
-    assert_success
-    assert_line --regexp "^${HOST_TMUX_SESSION}: "
-    diagnostic_lines host-tmux "${lines[@]}"
+    _start_host_herdr
 
-    # The command exactly as the DELIVERED setup.sh writes it.
+    # The command exactly as the delivered setup.sh writes it.
     run "${_setup}" --terminal ghostty --box dev
     assert_success
     _file="$(enter_ghostty_target)"
     _body="$(enter_block_body "${_file}")"
     [[ "${_body}" == "command = "*" --box 'dev'" ]] \
         || fail "setup.sh wrote an unexpected managed body: '${_body}'"
-    diagnostic_lines setup-command "${_body}"
 
-    # Run it, verbatim, in a real window; type the payload into whatever
-    # shell it lands in.
     rm -f "$(_chain_marker)"
     _write_chain_script
     _write_ghostty_config "${_body#command = }"
@@ -907,25 +899,10 @@ _host_tmux_pid() {
     run _ghostty_run "${GHOSTTY_CHAIN_TIMEOUT}"
     [[ "${status}" -eq 0 ]] || _diag
     assert_success
-    _assert_chain_marker_in_box host-tmux-chain
+    _assert_chain_marker_in_box host-herdr-chain
 
-    # The host server is still there, untouched by the window.
-    run env -u TMUX -u TMUX_TMPDIR tmux ls
-    assert_success
-    assert_line --regexp "^${HOST_TMUX_SESSION}: 1 windows"
-    _host_tmux_down
+    _host_herdr status server --json | jq -e '.running'
 }
-
-# Stop the runner's tmux server the chain case started, pass or fail: a
-# failed assertion skips the case's own cleanup.
-teardown() {
-    env -u TMUX -u TMUX_TMPDIR tmux kill-server >/dev/null 2>&1 || :
-}
-
-# Retired by #1128 (ADR-0026): the box has no tmux, so the in-box `#179 tmux`
-# case and the (e4) matrix (every invocation reaching the box's own server)
-# have nothing to run. The "no tmux in the box" proof is the case in section
-# (c); the leftover-server hazard is covered by the #179 chain case above.
 
 # Issue #1129 (ADR-0026): assemble pins HERDR_SOCKET_PATH to the box's own
 # HOME (<box HOME>/.config/herdr/herdr.sock), whatever the caller exports,
@@ -943,23 +920,249 @@ teardown() {
     assert_output ""
 }
 
-# Probe: a host herdr leaves its socket and sessions under the HOST HOME's
-# config dir. Even with host-shared entries in the box's config dir (#1137),
-# the box's herdr talks to its own socket and lists none of the host sessions.
-@test "real engine (#1129): host herdr state does not reach the box's herdr (status / session list see only the box)" {
-    cd "${REPO_ROOT}"
-    local _host_cfg="${HOME}/.config/herdr"
-    mkdir -p "${_host_cfg}/sessions/host-probe-session"
-    : >"${_host_cfg}/herdr.sock"
-    printf '# shared from the host\n' >"${_host_cfg}/config.toml"
-    mkdir -p "${BOX_HOME}/.config/herdr"
-    cp "${_host_cfg}/config.toml" "${BOX_HOME}/.config/herdr/config.toml"
-    run env -u HERDR_SOCKET_PATH -u HERDR_SESSION timeout "${ENTER_TIMEOUT}" \
-        distrobox enter dev -- sh -c 'herdr status 2>&1; herdr session list 2>&1; printenv HERDR_SOCKET_PATH' </dev/null
-    diagnostic_lines herdr-isolation "${lines[@]}"
-    refute_output --partial "host-probe-session"
-    refute_output --partial "${_host_cfg}"
-    assert_line "${BOX_HOME}/.config/herdr/herdr.sock"
+# Each probe prints a routing decision and two independently queried lists.
+# Herdr 0.9.5 resolves status and server stop through the same active API
+# socket. Observe that socket with status; never submit a stop request.
+_write_herdr_probe() {
+    cat >"${1}" <<'PROBE'
+set -eu
+printf 'herdr-env=%s\n' "$(env | awk '/^HERDR_/ {print}' | sort | paste -sd ' ' -)"
+herdr status server --json
+herdr session list --json
+herdr pane list
+PROBE
+}
+
+_herdr_routes_to_box() {
+    jq -e --arg socket "${BOX_HOME}/.config/herdr/herdr.sock" \
+        ".running and .socket == \$socket" <<<"$1"
+}
+
+_herdr_probe_records() {
+    printf '%s\n' "$@" |
+        jq -cs 'if length == 3 then .[] else error("expected three Herdr responses") end'
+}
+
+_assert_box_herdr() {
+    local _context="$1" _response
+    local -a _records
+    shift
+    assert_equal "${_context}" "herdr-env=HERDR_SOCKET_PATH=${BOX_HOME}/.config/herdr/herdr.sock"
+    _response="$(_herdr_probe_records "$@")"
+    mapfile -t _records <<<"${_response}"
+    _herdr_routes_to_box "${_records[0]}"
+    jq -e --arg socket "${BOX_HOME}/.config/herdr/herdr.sock" \
+        ".sessions | length == 1 and .[0].running and .[0].socket_path == \$socket" <<<"${_records[1]}"
+    jq -e '.result.panes | any(.label == "box-only") and all(.label != "host-only")' <<<"${_records[2]}"
+}
+
+_label_herdr_pane() {
+    local _label="$1" _cwd="$2" _new_pane
+    shift 2
+    _new_pane="$("$@" workspace create --cwd "${_cwd}" | jq -er '.result.root_pane.pane_id')" || return
+    "$@" pane rename "${_new_pane}" "${_label}" >/dev/null || return
+    printf '%s\n' "${_new_pane}"
+}
+
+_start_box_herdr() {
+    local _probe="${1}"
+    BOX_HERDR_PID_FILE="${BATS_TEST_TMPDIR}/box-herdr.pid"
+    _docker exec -d -e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config" dev sh -ec \
+        "printf '%s\n' \"\$\$\" >\"\$1\"; exec herdr server" sh "${BOX_HERDR_PID_FILE}"
+    local _deadline=$((SECONDS + 15))
+    while :; do
+        if [[ -S "${BOX_HOME}/.config/herdr/herdr.sock" ]] &&
+            timeout -k 1 2 distrobox enter dev -- herdr status server --json |
+                jq -e '.running' >/dev/null; then
+            break
+        fi
+        [[ "${SECONDS}" -lt "${_deadline}" ]] || fail "the box herdr fixture did not start"
+        sleep 0.1
+    done
+    [[ -s "${BOX_HERDR_PID_FILE}" ]] || fail "the box herdr fixture did not write its PID"
+    local _pid _pid_namespace _dev_namespace
+    read -r _pid <"${BOX_HERDR_PID_FILE}"
+    [[ -e "/proc/${_pid}/ns/mnt" ]] \
+        || fail "the box herdr PID ${_pid} is not visible in the runner's /proc; the fixture requires a shared PID namespace"
+    _pid_namespace="$(readlink "/proc/${_pid}/ns/mnt")"
+    _dev_namespace="$(_dev_mntns)"
+    assert_equal "${_pid_namespace}" "${_dev_namespace}"
+    diagnostic_lines box-herdr "pid=${_pid} mntns=${_pid_namespace}"
+    _label_herdr_pane box-only "${BOX_HOME}" \
+        timeout -k 5 "${QUERY_TIMEOUT}" distrobox enter dev -- herdr
+    _write_herdr_probe "${_probe}"
+}
+
+_probe_entry_shape() {
+    local _shape="${1}" _probe="${2}" _probe_output
+    shift 2
+    local -a _enter _probe_lines
+    case "${_shape}" in
+        positional) _enter=(distrobox enter dev) ;;
+        named) _enter=(distrobox enter --name dev) ;;
+        wrapper) _enter=("${ENTER}" --box dev) ;;
+    esac
+    _probe_output="$(env "$@" timeout -k 5 "${ENTER_TIMEOUT}" "${_enter[@]}" -- sh "${_probe}" </dev/null)" \
+        || fail "${_shape} entry failed: ${_probe_output}"
+    mapfile -t _probe_lines <<<"${_probe_output}"
+    diagnostic_lines "${_shape}" "${_probe_lines[@]}"
+    _assert_box_herdr "${_probe_lines[@]}"
+}
+
+_probe_herdr_entry_shapes() {
+    local _probe="$1" _host_cfg="${XDG_CONFIG_HOME}/herdr" _box_cfg="${BOX_HOME}/.config/herdr"
+    shift
+    local _shared _shape _shared_contents
+    for _shared in off on; do
+        if [[ "${_shared}" == off ]]; then
+            rm -f "${_box_cfg}/config.toml" "${_box_cfg}/plugins"
+        else
+            ln -s "${_host_cfg}/config.toml" "${_box_cfg}/config.toml"
+            ln -s "${_host_cfg}/plugins" "${_box_cfg}/plugins"
+            _shared_contents="$(timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
+                cat "${_box_cfg}/config.toml" "${_box_cfg}/plugins/fixture" </dev/null)"
+            assert_equal "${_shared_contents}" $'# herdr fixture config\nshared-plugin'
+        fi
+        diagnostic_lines shared-config "${_shared}"
+        for _shape in positional named wrapper; do
+            _probe_entry_shape "${_shape}" "${_probe}" "$@"
+        done
+    done
+}
+
+_probe_host_paths() {
+    local _host_cfg="$1" _check_paths="${BATS_TEST_TMPDIR}/host-paths.sh" _host_paths
+    local -a _mount_lines
+    local _probe_status=0
+    # Both mounts still expose the host state with --home. Reverse these
+    # expectations when the production mount isolation follow-up lands.
+    cat >"${_check_paths}" <<'PROBE'
+missing=0
+for config do
+    for path in "$config" "$config/herdr.sock" "$config/sessions"; do
+        if test -e "$path"; then
+            printf 'visible: %s\n' "$path"
+        else
+            printf 'absent: %s\n' "$path"
+            missing=1
+        fi
+    done
+done
+exit "$missing"
+PROBE
+    _host_paths="$(timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- sh "${_check_paths}" \
+        "${_host_cfg}" "/run/host${_host_cfg}" </dev/null)" || _probe_status=$?
+    mapfile -t _mount_lines <<<"${_host_paths}"
+    diagnostic_lines host-paths "${_mount_lines[@]}"
+    assert_equal "${_probe_status}" 0
+}
+
+_probe_from_host_pane() {
+    local _pane="${1}" _probe="${2}" _config_home="${3}"
+    local _output="${BATS_TEST_TMPDIR}/pane.out" _pane_done="${BATS_TEST_TMPDIR}/pane.done"
+    local _runner="${BATS_TEST_TMPDIR}/from-pane.sh" _command _attempt
+    rm -f "${_pane_done}"
+    cat >"${_runner}" <<'PROBE'
+set -eu
+test "${HERDR_ENV-}" = 1
+printf 'pane-socket=%s\n' "$HERDR_SOCKET_PATH"
+export XDG_CONFIG_HOME="$3"
+exec "$1" --box dev -- sh "$2" </dev/null
+PROBE
+    # printf %q quotes the fixture paths for the runner pane's Bash.
+    printf -v _command 'bash %q %q %q %q >%q 2>&1; echo $? >%q' \
+        "${_runner}" "${ENTER}" "${_probe}" "${_config_home}" "${_output}" "${_pane_done}"
+    _host_herdr pane run "${_pane}" "${_command}" >/dev/null
+    for ((_attempt = 0; _attempt < 300; _attempt++)); do
+        if [[ -s "${_pane_done}" ]]; then
+            cat "${_output}"
+            return "$(cat "${_pane_done}")"
+        fi
+        sleep 0.1
+    done
+    [[ ! -f "${_output}" ]] || cat "${_output}"
+    fail "the probe in the runner's herdr pane did not finish"
+}
+
+@test "real engine (#1133): herdr CLI routes to the box for each entry shape and shared config state" {
+    local _host_cfg="${XDG_CONFIG_HOME}/herdr"
+    local _probe="${BATS_TEST_TMPDIR}/route.sh" _setup="${REPO_ROOT}/script/box/setup.sh"
+    local _pane _box_pid _response
+    local -a _records
+    run "${_setup}" --terminal ghostty --box dev
+    assert_success
+    _start_box_herdr "${_probe}"
+    read -r _box_pid <"${BOX_HERDR_PID_FILE}"
+
+    mkdir -p "${_host_cfg}/plugins" "${_host_cfg}/sessions/host-only"
+    printf '# herdr fixture config\n' >"${_host_cfg}/config.toml"
+    printf 'shared-plugin\n' >"${_host_cfg}/plugins/fixture"
+    _host_herdr status server --json | jq -e '.running == false'
+    _probe_herdr_entry_shapes "${_probe}" -u HERDR_SOCKET_PATH -u HERDR_SESSION -u HERDR_ENV
+
+    _start_host_herdr
+    assert [ "${HOST_HERDR_PID}" != "${_box_pid}" ]
+    diagnostic_lines host-herdr "pid=${HOST_HERDR_PID}"
+    _pane="$(_label_herdr_pane host-only "${HOME}" _host_herdr)"
+    _probe_host_paths "${_host_cfg}"
+    run _probe_host_paths "${BATS_TEST_TMPDIR}/missing-host-config"
+    assert_failure 1
+    assert_output --partial "absent: ${BATS_TEST_TMPDIR}/missing-host-config/herdr.sock"
+
+    _probe_herdr_entry_shapes "${_probe}" HERDR_SOCKET_PATH="${_host_cfg}/herdr.sock" \
+        HERDR_ENV=1 HERDR_PANE_ID="${_pane}" HERDR_SESSION=host-only
+
+    # Exercise a real pane, then bypass the managed distrobox.conf with an
+    # empty host XDG config root to prove that the route check detects leakage.
+    run _probe_from_host_pane "${_pane}" "${_probe}" "${XDG_CONFIG_HOME}"
+    assert_success
+    assert_line --index 0 "pane-socket=${_host_cfg}/herdr.sock"
+    _assert_box_herdr "${lines[@]:1}"
+
+    local _unguarded="${BATS_TEST_TMPDIR}/unguarded-config"
+    mkdir "${_unguarded}"
+    run _probe_from_host_pane "${_pane}" "${_probe}" "${_unguarded}"
+    assert_success
+    assert_line --index 0 "pane-socket=${_host_cfg}/herdr.sock"
+    assert_output --partial 'HERDR_ENV=1'
+    _response="$(_herdr_probe_records "${lines[@]:2}")"
+    mapfile -t _records <<<"${_response}"
+    local _nested_status="${_records[0]}"
+    diagnostic_lines unguarded-herdr "${_nested_status}"
+    jq -e --arg socket "${_host_cfg}/herdr.sock" \
+        ".running and .socket == \$socket" <<<"${_nested_status}"
+    run _herdr_routes_to_box "${_nested_status}"
+    assert_failure
+    diagnostic_lines unguarded-route "exit=${status} ${output}"
+
+    # Negative control: share the whole directory in a throwaway config root.
+    # The real box config directory and its server keep their own state.
+    local _linked="${BATS_TEST_TMPDIR}/linked-config"
+    mkdir "${_linked}"
+    ln -s "${_host_cfg}" "${_linked}/herdr"
+    # Even with the pin, session list enumerates the host's session directory.
+    run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
+        env "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
+    assert_success
+    _response="$(_herdr_probe_records "${lines[@]:1}")"
+    mapfile -t _records <<<"${_response}"
+    _herdr_routes_to_box "${_records[0]}"
+    jq -e '.sessions | any(.name == "host-only")' <<<"${_records[1]}"
+
+    # With the pin absent, status and pane list also reach the fixture host.
+    run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- env -u HERDR_SOCKET_PATH \
+        "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
+    assert_success
+    _response="$(_herdr_probe_records "${lines[@]:1}")"
+    mapfile -t _records <<<"${_response}"
+    local _bad_status="${_records[0]}" _bad_sessions="${_records[1]}" _bad_panes="${_records[2]}"
+    run _herdr_routes_to_box "${_bad_status}"
+    assert_failure
+    diagnostic_lines whole-config-route "exit=${status} ${output}" "${_bad_status}"
+    jq -e --arg socket "${_linked}/herdr/herdr.sock" ".running and .socket == \$socket" <<<"${_bad_status}"
+    jq -e '.sessions | any(.name == "host-only")' <<<"${_bad_sessions}"
+    jq -e '.result.panes | any(.label == "host-only")' <<<"${_bad_panes}"
+    _host_herdr status server --json | jq -e '.running'
 }
 
 @test "real engine (#1132): fish startup keeps only the box socket and its pane context" {
