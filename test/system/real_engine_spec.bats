@@ -856,13 +856,25 @@ _start_host_herdr() {
 # Only the fixture starters set these per-test PID variables. Check the box
 # namespace before signaling a PID from the shared process namespace.
 teardown() {
+    local cleanup_rc=0
+    if [[ -n "${HOST_SSHD_PID:-}" ]]; then
+        if kill -0 "${HOST_SSHD_PID}" 2>/dev/null; then
+            kill "${HOST_SSHD_PID}" || cleanup_rc=$?
+        fi
+        local sshd_rc=0
+        wait "${HOST_SSHD_PID}" || sshd_rc=$?
+        if [[ "${sshd_rc}" -ne 0 && "${sshd_rc}" -ne 143 ]]; then
+            diagnostic_lines remote-herdr "runner sshd exited with status ${sshd_rc}"
+            cleanup_rc="${sshd_rc}"
+        fi
+    fi
     if [[ -n "${REMOTE_HERDR_CONTAINER:-}" ]]; then
-        _docker rm -f "${REMOTE_HERDR_CONTAINER}" >/dev/null
+        _docker rm -f "${REMOTE_HERDR_CONTAINER}" >/dev/null || cleanup_rc=$?
     fi
     if [[ -n "${REMOTE_HERDR_SSH_DIR:-}" ]]; then
-        rm -rf -- "${REMOTE_HERDR_SSH_DIR}"
+        rm -rf -- "${REMOTE_HERDR_SSH_DIR}" || cleanup_rc=$?
         if [[ -e "${BATS_TEST_TMPDIR}/saved-box-ssh" || -L "${BATS_TEST_TMPDIR}/saved-box-ssh" ]]; then
-            mv "${BATS_TEST_TMPDIR}/saved-box-ssh" "${REMOTE_HERDR_SSH_DIR}"
+            mv -T "${BATS_TEST_TMPDIR}/saved-box-ssh" "${REMOTE_HERDR_SSH_DIR}" || cleanup_rc=$?
         fi
     fi
     if [[ -s "${BOX_HERDR_PID_FILE:-}" ]]; then
@@ -887,6 +899,7 @@ teardown() {
         [[ "${_wait_rc}" -eq 0 || "${_wait_rc}" -eq 143 ]] \
             || fail "the runner's herdr fixture exited with status ${_wait_rc}"
     fi
+    [[ "${cleanup_rc}" -eq 0 ]] || fail "SSH fixture cleanup failed with status ${cleanup_rc}"
 }
 
 @test "#179 chain (#1133): the delivered Ghostty command enters the box with a host herdr server running" {
@@ -1425,6 +1438,41 @@ CONFIG
     diagnostic_lines remote-herdr "hostname=${remote_host}; pid=${remote_pid}; box pid=${box_pid}; runner pid=${HOST_HERDR_PID}"
 }
 
+_start_host_sshd() {
+    local key="${BATS_TEST_TMPDIR}/host-sshd-key" port=22222
+    _prepare_remote_client
+    ssh-keygen -q -t ed25519 -N '' -f "${key}"
+    install -d -m 0755 /run/sshd
+    /usr/sbin/sshd -D -e -f /dev/null -h "${key}" -p "${port}" \
+        -o ListenAddress=127.0.0.1 -o PidFile=none -o AuthorizedKeysFile=none \
+        -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+        </dev/null >"${BATS_TEST_TMPDIR}/host-sshd.log" 2>&1 3>&- &
+    HOST_SSHD_PID=$!
+    local deadline=$((SECONDS + 10))
+    # The TCP probe must succeed from the box before checking Herdr's refusal.
+    until _docker exec dev timeout 1 bash -c "exec 9<>\"/dev/tcp/127.0.0.1/\$1\"" bash "${port}" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            cat "${BATS_TEST_TMPDIR}/host-sshd.log"
+            fail "the runner SSH listener is not reachable from dev"
+        fi
+        sleep 0.1
+    done
+    kill -0 "${HOST_SSHD_PID}"
+    printf 'Host localhost\n    Port %s\n    BatchMode yes\n    ConnectTimeout 5\n' "${port}" \
+        >"${REMOTE_HERDR_SSH_DIR}/config"
+}
+
+_seed_host_machine() {
+    # Machine add itself requires a working SSH target. Use a catalog fixture
+    # to exercise the user's saved-machine path after a target points at host.
+    local catalog="${BATS_TEST_TMPDIR}/client-state/herdr/client"
+    install -d -m 0700 "${catalog}"
+    (umask 077; cat >"${catalog}/endpoints.json" <<'JSON'
+{"version":1,"ssh":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","label":"ci-host","target":"localhost","session":"default","enabled":true}]}
+JSON
+    )
+}
+
 @test "real engine (#1135): Herdr rejects the runner SSH endpoint without changing its server" {
     _start_host_herdr
     _start_host_sshd
@@ -1444,6 +1492,7 @@ CONFIG
     kill -0 "${HOST_HERDR_PID}"
     assert_equal "$(_host_herdr status server --json)" "${status_before}"
     assert_equal "$(_host_herdr workspace list | jq -c '.result.workspaces')" "${workspaces_before}"
+    diagnostic_lines remote-herdr "both routes rejected the runner's SSH endpoint"
 }
 
 @test "real engine (#1137): installed sh, Bash and fish helpers query the remote fixture" {
