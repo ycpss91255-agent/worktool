@@ -1362,7 +1362,9 @@ _start_remote_herdr() {
     _prepare_remote_client
     local key="${REMOTE_HERDR_SSH_DIR}/fixture_key" ip host_key deadline
     _docker exec dev ssh-keygen -q -t ed25519 -N '' -f "${key}"
-    timeout -k 5 "${ASSEMBLE_TIMEOUT}" docker build \
+    # The runner also tags its customised dev image ubuntu:26.04.
+    # Resolve the sibling's base from the registry, outside that setup.
+    timeout -k 5 "${ASSEMBLE_TIMEOUT}" docker build --pull \
         --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
         -t worktool-herdr-remote:local -f "${REPO_ROOT}/dockerfile/Dockerfile.herdr-remote" "${REPO_ROOT}"
 
