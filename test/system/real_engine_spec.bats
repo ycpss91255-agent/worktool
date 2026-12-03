@@ -856,6 +856,15 @@ _start_host_herdr() {
 # Only the fixture starters set these per-test PID variables. Check the box
 # namespace before signaling a PID from the shared process namespace.
 teardown() {
+    if [[ -n "${REMOTE_HERDR_CONTAINER:-}" ]]; then
+        _docker rm -f "${REMOTE_HERDR_CONTAINER}" >/dev/null
+    fi
+    if [[ -n "${REMOTE_HERDR_SSH_DIR:-}" ]]; then
+        rm -rf -- "${REMOTE_HERDR_SSH_DIR}"
+        if [[ -e "${BATS_TEST_TMPDIR}/saved-box-ssh" || -L "${BATS_TEST_TMPDIR}/saved-box-ssh" ]]; then
+            mv "${BATS_TEST_TMPDIR}/saved-box-ssh" "${REMOTE_HERDR_SSH_DIR}"
+        fi
+    fi
     if [[ -s "${BOX_HERDR_PID_FILE:-}" ]]; then
         local _pid _pid_namespace _dev_namespace
         read -r _pid <"${BOX_HERDR_PID_FILE}"
@@ -1316,10 +1325,65 @@ HELPER
     assert_output 'fish machine helper'
 }
 
+# --- SSH remote fixture (#1135) --------------------------------------------
+# The dev box shares the runner's network. The sibling's bridge address is
+# reachable from that namespace without publishing a port on the runner.
+_box_remote_herdr() {
+    _docker exec -e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config" \
+        -e "XDG_STATE_HOME=${BATS_TEST_TMPDIR}/client-state" dev herdr "$@"
+}
+
+_prepare_remote_client() {
+    if [[ -e "${BOX_HOME}/.ssh" || -L "${BOX_HOME}/.ssh" ]]; then
+        mv "${BOX_HOME}/.ssh" "${BATS_TEST_TMPDIR}/saved-box-ssh"
+    fi
+    REMOTE_HERDR_SSH_DIR="${BOX_HOME}/.ssh"
+    install -d -m 0700 "${REMOTE_HERDR_SSH_DIR}"
+}
+
+_start_remote_herdr() {
+    _prepare_remote_client
+    local key="${REMOTE_HERDR_SSH_DIR}/fixture_key" ip host_key deadline
+    _docker exec dev ssh-keygen -q -t ed25519 -N '' -f "${key}"
+    timeout -k 5 "${ASSEMBLE_TIMEOUT}" docker build \
+        --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
+        -t worktool-herdr-remote:local -f "${REPO_ROOT}/dockerfile/Dockerfile.herdr-remote" "${REPO_ROOT}"
+
+    REMOTE_HERDR_NAME="ci-sibling-${BATS_RUN_TMPDIR##*-}-${BATS_TEST_NUMBER}"
+    REMOTE_HERDR_CONTAINER="$(_docker run -d --network bridge --hostname "${REMOTE_HERDR_NAME}" \
+        --mount "type=bind,src=${key}.pub,dst=/fixture/authorized_key,readonly" \
+        worktool-herdr-remote:local "${REMOTE_HERDR_NAME}")"
+    ip="$(_docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' "${REMOTE_HERDR_CONTAINER}")"
+    [[ -n "${ip}" ]] || fail "the sibling did not receive a bridge address"
+    deadline=$((SECONDS + 30))
+    until timeout 1 bash -c "exec 9<>\"/dev/tcp/\$1/22\"" bash "${ip}" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            _docker logs "${REMOTE_HERDR_CONTAINER}"
+            fail "the sibling SSH server did not start"
+        fi
+        sleep 0.1
+    done
+    host_key="$(_docker exec "${REMOTE_HERDR_CONTAINER}" cat /run/sshd/fixture_key.pub)"
+    printf '%s %s\n' "${ip}" "${host_key}" >"${REMOTE_HERDR_SSH_DIR}/known_hosts"
+    cat >"${REMOTE_HERDR_SSH_DIR}/config" <<CONFIG
+Host ci-sibling
+    HostName ${ip}
+    User root
+    IdentityFile "${key}"
+    IdentitiesOnly yes
+    UserKnownHostsFile "${REMOTE_HERDR_SSH_DIR}/known_hosts"
+    StrictHostKeyChecking yes
+    BatchMode yes
+    ConnectTimeout 5
+CONFIG
+}
 @test "real engine (#1135): machine add without a TTY reaches the sibling herdr server" {
     _start_remote_herdr
 
     run _box_remote_herdr machine add ci-sibling --remote-session ci --label ci-remote </dev/null
+    if [[ "${status}" -ne 0 ]]; then
+        _docker logs "${REMOTE_HERDR_CONTAINER}"
+    fi
     assert_success
     diagnostic_lines remote-herdr "machine add completed without a TTY"
 
