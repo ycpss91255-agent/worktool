@@ -1024,7 +1024,7 @@ _52_search_pause() {
 }
 
 _52_find_window() {
-    # Reserve one second of the ten-second search budget for the final bounded probe.
+    # Reserve one second of the search budget for the final bounded probe.
     local mode="$1" _52_DEADLINE=$((SECONDS + 19)) _52_ROWS apply_root rc nonfish=''
     local -A _52_PARENTS=() _52_COMMS=()
     while (( SECONDS < _52_DEADLINE )); do
