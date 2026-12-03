@@ -449,7 +449,10 @@ STUB
 }
 
 _assert_unsupported_herdr_root() {
-    printf '#!/usr/bin/env bash\n[[ "$1" == ps || "$1" == info ]]\n' >"${MOCKBIN}/docker"
+    cat >"${MOCKBIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == ps || "$1" == info ]]
+STUB
     chmod +x "${MOCKBIN}/docker"
 
     run env XDG_CONFIG_HOME="$1" DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
