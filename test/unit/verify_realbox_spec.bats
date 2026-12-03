@@ -2873,15 +2873,15 @@ EOF
 }
 
 @test "5.2.3: every unsafe or unsuccessful herdr stop fails cleanup" {
-    local repo failure REALBOX
+    local repo failure copied_realbox
     repo="$(_repo_copy)"
-    REALBOX="${repo}/script/verify/realbox.sh"
-    _realbox_quiet 5.2.1
-    _realbox_quiet 5.2.2
-    _herdr_failure_fixture "${REALBOX}" "${STUBS}"
+    copied_realbox="${repo}/script/verify/realbox.sh"
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.1
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.2
+    _herdr_failure_fixture "${copied_realbox}" "${STUBS}"
     for failure in exec timeout symlink regular identity; do
         printf "# herdr stop failure: %s\n" "${failure}" >&3
-        HERDR_STOP_FAILURE="${failure}" run _restore_input 4242
+        REALBOX="${copied_realbox}" HERDR_STOP_FAILURE="${failure}" run _restore_input 4242
         assert_failure 1
         assert_output --partial "cannot confirm the owned herdr server stopped"
         rm -- "$(_backup_dir)/box-home/.config/herdr/herdr.sock"
