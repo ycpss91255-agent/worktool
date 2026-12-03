@@ -213,6 +213,11 @@ _link_one() {
 link_apply() {
     local _box_home="$1" _rel _rc=0 _entries
     _entries="$(link_entries)"
+    if ! _link_parent_unsafe .config/herdr/herdr.sock "${_box_home}" >/dev/null \
+        && ! mkdir -p -m 700 -- "${_box_home}/.config/herdr"; then
+        log_error "link: could not create the private herdr directory in ${_box_home}"
+        _rc=1
+    fi
     while IFS= read -r _rel; do
         [[ -n "${_rel}" ]] || continue
         log_warn "link: ${_box_home}/${_rel} is an old default link and is no longer managed (it stays as is); remove it, or add link=${_rel} to the state file to keep it"
