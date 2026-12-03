@@ -948,10 +948,15 @@ teardown() {
 @test "real engine (#1137): herdr reads shared settings without sharing socket or sessions" {
     cd "${REPO_ROOT}"
     local host_config="${HOME}/.config/herdr"
-    mkdir -p "${host_config}"/{plugins,sessions/host-probe-session}
+    mkdir -p "${host_config}"/{plugins/probe,sessions/host-probe-session}
     touch "${host_config}/herdr.sock"
     printf 'worktool_probe_unknown_key = true\n' >"${host_config}/config.toml"
-    printf 'worktool-plugin-probe\n' >"${host_config}/plugins/probe.txt"
+    cat >"${host_config}/plugins/probe/herdr-plugin.toml" <<'PLUGIN'
+id = "worktool.probe"
+name = "Worktool test plugin"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+PLUGIN
     run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
     [[ "${status}" -eq 0 ]] || _diag
     assert_success
@@ -971,9 +976,10 @@ teardown() {
     assert_success
     run _docker exec dev test ! -e "${box_config}/sessions/host-probe-session"
     assert_success
-    run _docker exec dev cat "${box_config}/plugins/probe.txt"
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
+        herdr plugin link "${box_config}/plugins/probe" --disabled
     assert_success
-    assert_output 'worktool-plugin-probe'
+    assert_output --partial 'worktool.probe'
 
     run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
         herdr session list --json
@@ -983,6 +989,7 @@ teardown() {
     refute_output --partial "${host_config}"
 
     run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" herdr status
+    assert_success
     assert_output --partial "${BOX_HOME}/.config/herdr/herdr.sock"
     refute_output --partial "${host_config}"
 
