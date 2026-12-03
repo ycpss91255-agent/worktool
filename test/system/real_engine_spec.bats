@@ -920,6 +920,81 @@ teardown() {
     assert_output ""
 }
 
+# The box reads the host settings through real assemble links. A deliberately
+# invalid key proves that herdr reads config.toml even without a running TUI.
+@test "real engine (#1137): herdr reads shared settings without sharing socket or sessions" {
+    cd "${REPO_ROOT}"
+    local host_config="${HOME}/.config/herdr"
+    mkdir -p "${host_config}"/{plugins/probe,sessions/host-probe-session}
+    touch "${host_config}/herdr.sock"
+    printf 'worktool_probe_unknown_key = true\n' >"${host_config}/config.toml"
+    cat >"${host_config}/plugins/probe/herdr-plugin.toml" <<'PLUGIN'
+id = "worktool.probe"
+name = "Worktool test plugin"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+PLUGIN
+    run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
+    [[ "${status}" -eq 0 ]] || _diag
+    assert_success
+
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
+        herdr config check
+    assert_failure 1
+    assert_output --partial 'worktool_probe_unknown_key'
+    printf 'onboarding = false\n' >"${host_config}/config.toml"
+
+    local box_config="${BOX_HOME}/.config/herdr"
+    run _docker exec dev test -d "${box_config}"
+    assert_success
+    run _docker exec dev test ! -L "${box_config}"
+    assert_success
+    run _docker exec dev test ! -e "${box_config}/herdr.sock"
+    assert_success
+    run _docker exec dev test ! -e "${box_config}/sessions/host-probe-session"
+    assert_success
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
+        herdr plugin link "${box_config}/plugins/probe" --disabled
+    assert_success
+    assert_output --partial 'worktool.probe'
+
+    local socket="${box_config}/herdr.sock" _attempt
+    local -a box_env=(env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config"
+        XDG_STATE_HOME="${BOX_HOME}/.local/state" HERDR_SOCKET_PATH="${socket}")
+    run _docker exec -d dev "${box_env[@]}" herdr server
+    assert_success
+    for _attempt in {1..10}; do
+        run _docker exec dev "${box_env[@]}" herdr status server
+        [[ "${status}" -eq 0 && "${output}" == *'status: running'* ]] && break
+        sleep 1
+    done
+    assert_success
+    assert_output --partial 'status: running'
+    assert_output --partial "${socket}"
+    refute_output --partial "${host_config}"
+
+    run _docker exec dev "${box_env[@]}" herdr session list --json
+    assert_success
+    assert_output --partial "${BOX_HOME}/.config/herdr/herdr.sock"
+    refute_output --partial 'host-probe-session'
+    refute_output --partial "${host_config}"
+
+    run _docker exec dev "${box_env[@]}" herdr server stop
+    assert_success
+
+    # An entire-directory link would make the host socket and session visible
+    # at the same paths that the box's normal herdr invocations use.
+    local control="${BOX_HOME}/herdr-whole-directory-control"
+    mkdir -p "${control}/.config"
+    ln -s "${host_config}" "${control}/.config/herdr"
+    run _docker exec dev test ! -e "${control}/.config/herdr/herdr.sock"
+    assert_failure 1
+    run _docker exec dev env -u HERDR_SOCKET_PATH HOME="${control}" \
+        XDG_CONFIG_HOME="${control}/.config" herdr session list --json
+    assert_success
+    assert_output --partial 'host-probe-session'
+}
+
 # Each probe prints a routing decision and two independently queried lists.
 # Herdr 0.9.5 resolves status and server stop through the same active API
 # socket. Observe that socket with status; never submit a stop request.
@@ -1084,6 +1159,19 @@ PROBE
     fail "the probe in the runner's herdr pane did not finish"
 }
 
+@test "real engine (#1137): entering with host XDG_CONFIG_HOME still routes herdr to the box" {
+    local host_xdg="${BATS_TEST_TMPDIR}/host-config"
+    local probe="${BATS_TEST_TMPDIR}/shared-entry.sh"
+    mkdir -p "${host_xdg}/herdr/sessions/host-xdg-probe"
+    _start_box_herdr "${probe}"
+
+    run env XDG_CONFIG_HOME="${host_xdg}" timeout -k 5 "${ENTER_TIMEOUT}" \
+        distrobox enter dev -- sh "${probe}" </dev/null
+    assert_success
+    refute_output --partial 'host-xdg-probe'
+    _assert_box_herdr "${lines[@]}"
+}
+
 @test "real engine (#1133): herdr CLI routes to the box for each entry shape and shared config state" {
     local _host_cfg="${XDG_CONFIG_HOME}/herdr"
     local _probe="${BATS_TEST_TMPDIR}/route.sh" _setup="${REPO_ROOT}/script/box/setup.sh"
@@ -1200,6 +1288,32 @@ PROBE
             refute_line --regexp '^HERDR_'
         fi
     done
+}
+
+@test "real engine (#1137): installed sh and fish startup load the shared machine helper" {
+    cd "${REPO_ROOT}"
+    local shell_dir="${HOME}/.config/herdr/shell"
+    mkdir -p "${shell_dir}"
+    cat >"${shell_dir}/herdr-machine.bash" <<'HELPER'
+worktool_herdr_machine_probe() { printf '%s\n' 'sh machine helper'; }
+HELPER
+    cat >"${shell_dir}/herdr-machine.fish" <<'HELPER'
+function worktool_herdr_machine_probe
+    echo 'fish machine helper'
+end
+HELPER
+    run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
+    [[ "${status}" -eq 0 ]] || _diag
+    assert_success
+
+    run _docker exec dev env HOME="${BOX_HOME}" sh -ec \
+        '. /etc/profile.d/worktool-herdr.sh; worktool_herdr_machine_probe'
+    assert_success
+    assert_output 'sh machine helper'
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
+        fish -c worktool_herdr_machine_probe
+    assert_success
+    assert_output 'fish machine helper'
 }
 
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------

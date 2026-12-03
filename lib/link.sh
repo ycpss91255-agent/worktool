@@ -11,8 +11,8 @@
 # the box, so the link resolves there too.
 #
 # Entries (HOME-relative paths):
-#   default  .gitconfig .gnupg .config/gh   (no .ssh: ADR-0026 decision 4,
-#            issue #1130; `link=.ssh` opts in)
+#   default  .gitconfig .gnupg .config/gh and individual herdr settings
+#            (no .ssh: ADR-0026 decision 4, issue #1130; `link=.ssh` opts in)
 #   extra    one `link=<path>` line each in the state file
 #            (lib/config.sh); `~/` and an absolute path
 #            under $HOME are accepted, anything outside HOME or holding a
@@ -36,7 +36,8 @@
 #   link_normalize <entry>         -> the HOME-relative path, or return 1
 #   link_entries                   -> defaults + `link=` entries, deduped
 #   link_legacy <box_home>         -> old default links (.ssh) still in the box HOME
-#   link_state <rel> <box_home>    -> linked | missing-source | blocked | absent
+#   link_state <rel> <box_home>    -> linked | missing-source | unsafe-source | blocked | absent
+#   link_check_herdr_home <box_home> -> 1 when an existing path would share runtime state
 #   link_apply <box_home>          -> make the links; 1 when one could not be made
 #
 # This is a library: it defines functions and must be sourced, not executed.
@@ -49,7 +50,10 @@ _LINK_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${_LINK_LIB_DIR}/config.sh"
 
 # The default user config, one HOME-relative path per line.
-link_defaults() { printf '%s\n' .gitconfig .gnupg .config/gh; }
+link_defaults() {
+    printf '%s\n' .gitconfig .gnupg .config/gh \
+        .config/herdr/{config.toml,status.sh,lib_stat.sh,shell,plugins}
+}
 
 # Print each former default entry that is no longer an entry but still sits
 # in box HOME $1 as OUR link ($HOME/<rel>): an old default link (issue #1130
@@ -74,6 +78,7 @@ link_normalize() {
     elif [[ "${_e}" == "${HOME}/"* ]]; then
         _e="${_e#"${HOME}/"}"
     fi
+    while [[ "${_e}" == *//* ]]; do _e="${_e/\/\//\/}"; done
     while [[ "${_e}" == */ ]]; do _e="${_e%/}"; done
     [[ "${_e}" =~ [^[:space:]] && "${_e}" != \~ && "${_e}" != /* ]] || return 1
     case "/${_e}/" in
@@ -92,6 +97,12 @@ link_entries() {
             config_log warn "link: '${_raw}' in " " is not a path under \$HOME - skipped"
             continue
         fi
+        case "${_rel}" in
+            .config/herdr/config.toml|.config/herdr/status.sh|.config/herdr/lib_stat.sh|.config/herdr/shell|.config/herdr/plugins) ;;
+            .config|.config/herdr|.config/herdr/*|.local|.local/state|.local/state/herdr|.local/state/herdr/*)
+                config_log warn "link: '${_rel}' in " " would expose herdr state that is private to the box - skipped"
+                continue ;;
+        esac
         [[ -z "${_seen[${_rel}]:-}" ]] || continue
         _seen[${_rel}]=1
         printf '%s\n' "${_rel}"
@@ -118,9 +129,102 @@ _link_parent_unsafe() {
     return 1
 }
 
+# A prior link= may already have linked runtime state. Check before create
+# so assemble never reports success with such a HOME or removes user files.
+link_check_herdr_home() {
+    local _box_home="$1" _path _unsafe
+    if _unsafe="$(_link_parent_unsafe .config/herdr/sessions/herdr.sock "${_box_home}")" \
+        || _unsafe="$(_link_parent_unsafe .local/state/herdr/client/endpoints.json "${_box_home}")"; then
+        log_error "link: private herdr directory required at ${_unsafe}; resolve the existing path before assembling"
+        return 1
+    fi
+    for _path in .config/herdr/herdr.sock .config/herdr/herdr-client.sock .config/herdr/plugins.json; do
+        if [[ -L "${_box_home}/${_path}" ]]; then
+            log_error "link: private herdr state required at ${_box_home}/${_path}; resolve the existing symlink before assembling"
+            return 1
+        fi
+    done
+    for _path in .config/herdr/sessions .local/state/herdr/client; do
+        [[ -d "${_box_home}/${_path}" ]] || continue
+        if ! _unsafe="$(find "${_box_home}/${_path}" -type l -print -quit)"; then
+            log_error "link: could not inspect private herdr state under ${_box_home}/${_path}"
+            return 1
+        fi
+        if [[ -n "${_unsafe}" ]]; then
+            log_error "link: private herdr state required at ${_unsafe}; resolve the existing symlink before assembling"
+            return 1
+        fi
+    done
+}
+
+# Walk the path from host HOME, expanding links in place. A final canonical
+# path inside HOME is insufficient: the box must resolve each intermediate hop.
+_link_herdr_hops_in_home() {
+    local _logical_home="$2" _home="$3" _dir="$3" _pending="${1#"$2"/}"
+    local _part _target _hops=0
+    while [[ -n "${_pending}" ]]; do
+        _part="${_pending%%/*}"
+        _pending="${_pending#"${_part}"}"
+        _pending="${_pending#/}"
+        case "${_part}" in
+            ''|.) continue ;;
+            ..)
+                [[ "${_dir}" != "${_home}" ]] || return 1
+                _dir="${_dir%/*}"
+                continue ;;
+        esac
+        if [[ ! -L "${_dir}/${_part}" ]]; then
+            _dir="${_dir}/${_part}"
+            continue
+        fi
+        _hops=$((_hops + 1))
+        [[ "${_hops}" -le 40 ]] || return 1
+        _target="$(readlink -- "${_dir}/${_part}")" || return 1
+        case "${_target}" in
+            "${_logical_home}"/*) _dir="${_home}"; _target="${_target#"${_logical_home}"/}" ;;
+            "${_home}"/*) _dir="${_home}"; _target="${_target#"${_home}"/}" ;;
+            /*) return 1 ;;
+        esac
+        _pending="${_target}/${_pending}"
+    done
+}
+
+_link_herdr_target_usable() {
+    local _path="$1" _src="$2" _logical_home="$3" _home="$4" _config="$5" _state="$6" _resolved
+    [[ ! -S "${_path}" ]] || return 1
+    if [[ "${_path}" != "${_src}" && ! -L "${_path}" ]]; then
+        return 0
+    fi
+    _resolved="$(readlink -e -- "${_path}")" || return 1
+    [[ "${_resolved}" == "${_home}/"* ]] || return 1
+    case "${_config}" in "${_resolved}"|"${_resolved}"/*) return 1 ;; esac
+    case "${_state}" in "${_resolved}"|"${_resolved}"/*) return 1 ;; esac
+    case "${_resolved}" in
+        "${_config}"/config.toml|"${_config}"/status.sh|"${_config}"/lib_stat.sh) ;;
+        "${_config}"/shell|"${_config}"/shell/*|"${_config}"/plugins|"${_config}"/plugins/*) ;;
+        "${_config}"/*|"${_state}"/*) return 1 ;;
+    esac
+    _link_herdr_hops_in_home "${_path}" "${_logical_home}" "${_home}"
+}
+
+# Check directory contents too, including symlinked subdirectories. Stop
+# at the first unusable path, before descending into it.
+_link_herdr_source_unsafe() (
+    local _src="$1" _host_home _host_config _host_state _invalid
+    [[ -e "${_src}" || -L "${_src}" ]] || return 1
+    _host_home="$(readlink -e -- "${HOME}")" || return 0
+    _host_config="$(readlink -e -- "${HOME}/.config/herdr")" || return 0
+    _host_state="$(readlink -m -- "${HOME}/.local/state/herdr")" || return 0
+    export -f _link_herdr_target_usable _link_herdr_hops_in_home
+    _invalid="$(find -L "${_src}" -exec bash -c '_link_herdr_target_usable "$@"' bash '{}' \
+        "${_src}" "${HOME%/}" "${_host_home}" "${_host_config}" "${_host_state}" \; -o -print -quit)" || return 0
+    [[ -n "${_invalid}" ]]
+)
+
 # The state of entry $1 (HOME-relative) in box HOME $2:
 #   linked          <box home>/<rel> is our link and the source exists
 #   missing-source  the host source does not exist
+#   unsafe-source   a shared herdr entry has an unusable symlink chain
 #   blocked         something else already sits at <box home>/<rel>, or the
 #                   box HOME or a parent of <rel> in it is a symlink or not
 #                   a directory
@@ -129,6 +233,8 @@ link_state() {
     local _src="${HOME}/$1" _dst="$2/$1"
     if _link_parent_unsafe "$1" "$2" >/dev/null; then
         printf 'blocked\n'
+    elif [[ "$1" == .config/herdr/* ]] && _link_herdr_source_unsafe "${_src}"; then
+        printf 'unsafe-source\n'
     elif [[ -L "${_dst}" && "$(readlink -- "${_dst}")" == "${_src}" ]]; then
         [[ -e "${_src}" ]] && { printf 'linked\n'; return 0; }
         printf 'missing-source\n'
@@ -150,6 +256,8 @@ _link_one() {
             log_info "link: ${_dst} -> ${_src} (already linked)" ;;
         missing-source)
             log_info "link: ${_src} not found on the host - skipped" ;;
+        unsafe-source)
+            log_warn "link: ${_src} has a broken link, a target outside host HOME, or a target exposing herdr state; fix the host settings and reassemble - skipped" ;;
         blocked)
             if _parent="$(_link_parent_unsafe "${_rel}" "$2")"; then
                 log_warn "link: ${_parent} (parent of ${_dst}) is a symlink or not a directory - not followed (skipped)"
@@ -174,6 +282,11 @@ _link_one() {
 link_apply() {
     local _box_home="$1" _rel _rc=0 _entries
     _entries="$(link_entries)"
+    if ! _link_parent_unsafe .config/herdr/herdr.sock "${_box_home}" >/dev/null \
+        && ! mkdir -p -- "${_box_home}/.config/herdr"; then
+        log_error "link: could not create the private herdr directory in ${_box_home}"
+        _rc=1
+    fi
     while IFS= read -r _rel; do
         [[ -n "${_rel}" ]] || continue
         log_warn "link: ${_box_home}/${_rel} is an old default link and is no longer managed (it stays as is); remove it, or add link=${_rel} to the state file to keep it"

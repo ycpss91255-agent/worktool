@@ -229,3 +229,24 @@ EOF
         fi
     done
 }
+
+@test "sh and Bash load the box herdr machine helper after dropping host pane context (#1137)" {
+    local box_home="${BATS_TEST_TMPDIR}/box [custom]" shell
+    mkdir -p "${box_home}/.config/herdr/shell"
+    cat >"${box_home}/.config/herdr/shell/herdr-machine.bash" <<'HELPER'
+worktool_herdr_machine_probe() {
+    printf 'machine helper: %s\n' "${HERDR_SESSION-dropped}"
+}
+HELPER
+    local probe="${BATS_TEST_TMPDIR}/load-machine-helper.sh"
+    cat >"${probe}" <<'PROBE'
+. "$1"
+worktool_herdr_machine_probe
+PROBE
+    for shell in sh bash; do
+        run env HOME="${box_home}" HERDR_SOCKET_PATH=/host/herdr.sock HERDR_SESSION=host \
+            "${shell}" "${probe}" "${ENV_SH}"
+        assert_success
+        assert_output 'machine helper: dropped'
+    done
+}

@@ -208,7 +208,7 @@ user config 的 symlink(見下兩節)。選項:
 - 每一項是 `<盒子 HOME>/<路徑> -> $HOME/<路徑>` 的**絕對路徑** symlink。distrobox
   會把 host HOME 以原路徑掛進盒內,所以這條連結在盒內也解得開。**不複製、不修改**,
   host 那份是唯一一份。
-- 預設清單:`~/.gitconfig`、`~/.gnupg`、`~/.config/gh`。herdr 的預設共享項目由 #1137 補上，見[設定共享](#herdr-設定共享)。**預設不連結 `~/.ssh`**(ADR-0026 決策 4、issue #1130):要用的話在狀態檔寫 `link=.ssh` 明確選用。先前版本留下的預設 `.ssh` 連結不會替你刪除,`just box assemble` 與 `just box status` 會提示(`old default link`),要不要留由你決定。
+- 預設清單:`~/.gitconfig`、`~/.gnupg`、`~/.config/gh`。herdr 的預設共享項目見[設定共享](#herdr-設定共享)（#1137）。**預設不連結 `~/.ssh`**(ADR-0026 決策 4、issue #1130):要用的話在狀態檔寫 `link=.ssh` 明確選用。先前版本留下的預設 `.ssh` 連結不會替你刪除,`just box assemble` 與 `just box status` 會提示(`old default link`),要不要留由你決定。
   在 `~/.config/worktool/config`(`$XDG_CONFIG_HOME/worktool/config`)加
   `link=<路徑>`(一行一項,可寫 `~/.aws` 或相對 HOME 的 `.aws`)可以擴充;HOME
   以外的路徑、含 `..` 的路徑會 `[WARN]` 並略過。
@@ -425,12 +425,10 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 
 ## herdr 設定共享
 
-依 [ADR-0026](adr/0026-box-multiplexer-herdr.md) 與 #1137，使用獨立 HOME 時，預設共享將以個別 symlink 引用
-host 已部署在 `~/.config/herdr/` 的 `config.toml`、`status.sh`、`lib_stat.sh`、
-`shell/` 與 `plugins/`。缺少來源時略過，無法在盒內解析的連結須回報。
-盒 HOME 的 `.config/herdr` 是盒子的真實目錄，存放自己的 `herdr.sock`、
-`sessions/` 與 machine 設定。`link=` 拒絕整個 `.config/herdr`、socket 與 sessions
-路徑，以免連到 host 執行期狀態。私有設定的安裝由使用者管理。此共享機制由 #1137 交付。
+- worktool 將使用者已安裝在 host `~/.config/herdr/` 的 `config.toml`、`status.sh`、`lib_stat.sh`、`shell/`、`plugins/` 逐項連結到盒 HOME。來源不存在就略過。已安裝的 `herdr_setting` 由使用者管理。
+- 盒 HOME 的 `.config/herdr` 是實體目錄，存放 socket、`sessions/` 與 plugin 登錄資料。盒內可用 `herdr plugin link` 登錄共享目錄裡的插件。herdr 0.9.5 的 machine catalog 位於盒 HOME 的 `.local/state/herdr/client/endpoints.json`。`link=` 指定共享清單以外的 `.config/herdr` 項目、`.local/state/herdr` 項目或這兩個目錄的上層時，會警告並略過。assemble 遇到舊盒 HOME 的這些路徑已有不安全的連結會拒絕執行，並指出需處理的路徑。此隔離保護盒 HOME 下的路徑，Distrobox 掛載的 host 路徑仍可明確指定。使用 `--home ~` 時沿用共用 HOME 的規則。
+- 若五個來源項目或共享目錄內的 symlink 無法解析、連結鏈經過 host HOME 以外或連到 herdr 執行期狀態，assemble 會對整項發出警告並跳過，`just box status` 會顯示 `unsafe herdr source`。把來源與各段連結目標放在 host HOME 內、修好連結後再執行 `just box assemble`。既有連結由使用者處理。
+- 盒內 sh／Bash 的登入設定讀取 `~/.config/herdr/shell/herdr-machine.bash`，fish 啟動時讀取同目錄的 `herdr-machine.fish`；檔案需可讀，且語法需與載入它的 shell 相容。既有盒子的啟動 hook 在重建後更新。
 
 ## 盒內 ssh 預設:拒絕解析到 host 的目標(issue #1130,ADR-0026 決策 3、4、5)
 

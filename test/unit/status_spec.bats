@@ -324,8 +324,13 @@ _write_block() {
     assert_line --index 7 "link: ${HOME}/dev-box/.gitconfig -> ${HOME}/.gitconfig (missing source)"
     assert_line --index 8 "link: ${HOME}/dev-box/.gnupg -> ${HOME}/.gnupg (missing source)"
     assert_line --index 9 "link: ${HOME}/dev-box/.config/gh -> ${HOME}/.config/gh (missing source)"
-    assert_line --index 10 "home: ${HOME}/dev-box (default)"
-    assert_equal "${#lines[@]}" 11
+    local entry index=10
+    for entry in config.toml status.sh lib_stat.sh shell plugins; do
+        assert_line --index "${index}" "link: ${HOME}/dev-box/.config/herdr/${entry} -> ${HOME}/.config/herdr/${entry} (missing source)"
+        index=$((index + 1))
+    done
+    assert_line --index 15 "home: ${HOME}/dev-box (default)"
+    assert_equal "${#lines[@]}" 16
     refute_output --partial "/.ssh"
 }
 
@@ -525,4 +530,14 @@ _write_block() {
     assert_success
     assert_line "wrapper: ${_repo}/script/box/enter.sh (recorded in a managed block: runnable)"
     refute_output --partial "NOT RUNNABLE"
+}
+
+@test "status explains why an unsafe herdr source was skipped (#1137)" {
+    local box_home="${HOME}/dev-box" source="${HOME}/.config/herdr/plugins"
+    _write_config "home=${box_home}" 'home.source=default'
+    mkdir -p "${source%/*}"
+    ln -s missing "${source}"
+    run "${STATUS}"
+    assert_success
+    assert_line "link: ${box_home}/.config/herdr/plugins -> ${source} (unsafe herdr source)"
 }

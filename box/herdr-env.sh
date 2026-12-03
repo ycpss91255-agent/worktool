@@ -15,3 +15,9 @@ $(env -0 | cut -z -d= -f1 |
 EOF_NAMES
     unset _worktool_herdr_name
 fi
+
+if [ -n "${HOME-}" ] && [ -f "${HOME}/.config/herdr/shell/herdr-machine.bash" ] \
+    && [ -r "${HOME}/.config/herdr/shell/herdr-machine.bash" ]; then
+    # shellcheck source=/dev/null
+    . "${HOME}/.config/herdr/shell/herdr-machine.bash"
+fi

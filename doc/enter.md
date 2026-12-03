@@ -381,19 +381,21 @@ distrobox: not found on PATH (install distrobox, then re-run: just box setup)
 但使用者機器上可能還有先前寫入的區塊,所以報告仍然認得並指出它。
 
 `home:` 前面是 user config 連結(issue #199,由 `just box assemble` 建立,見
-[`manifest.md`](manifest.md)「user config 連結」),每一項一行,四種狀態（`.aws` 為自訂的 `link=.aws`，其餘三項為預設）:
+[`manifest.md`](manifest.md)「user config 連結」)，每一項一行。下列 `.aws` 為自訂的 `link=.aws`，其餘設定項目為預設，最後一行是舊版 `.ssh` 連結的提示。
 
 ```text
 link: /home/me/dev-box/.gitconfig -> /home/me/.gitconfig (linked)
 link: /home/me/dev-box/.gnupg -> /home/me/.gnupg (blocked by existing file)
 link: /home/me/dev-box/.aws -> /home/me/.aws (missing source)
 link: /home/me/dev-box/.config/gh -> /home/me/.config/gh (not linked yet; run: just box assemble)
+link: /home/me/dev-box/.config/herdr/plugins -> /home/me/.config/herdr/plugins (unsafe herdr source)
+link: /home/me/dev-box/.ssh -> /home/me/.ssh (old default link, no longer managed; remove it, or add link=.ssh to keep it)
 ```
 
 若盒內仍有舊版預設建立的 `.ssh` 連結，且目前未以 `link=.ssh` 選用，status
-會另外回報第五種狀態 `old default link, no longer managed`。
+會另外回報狀態 `old default link, no longer managed`。
 
-預設略過 host 的 `~/.ssh`（#1130）。依 #1137 規劃，herdr 設定按項目共享，盒內 socket、
+預設略過 host 的 `~/.ssh`（#1130）。依 #1137，herdr 設定按項目共享，盒內 socket、
 sessions 與 machine 設定留在盒子自己的目錄。見 [共享規則](manifest.md#herdr-設定共享)。
 
 盒子 HOME 就是 `home:` 那行的值,也就是 `just box assemble` 記下的那一個(#198),
