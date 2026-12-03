@@ -1226,7 +1226,7 @@ PROBE
     run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
         env -u HERDR_SOCKET_PATH "XDG_CONFIG_HOME=${_linked}" herdr session list --json </dev/null
     assert_success
-    jq -e '.sessions | all(.name != "host-only" and (.running | not))' <<<"${output}"
+    jq -ef "${REPO_ROOT}/test/helper/herdr_hidden_sessions.jq" <<<"${output}"
     _host_herdr status server --json | jq -e '.running'
 }
 
