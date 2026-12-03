@@ -461,9 +461,9 @@ user config 以 symlink 從 host 帶入;解析、記錄與連結規則見
   - shim 組 `test/system/real_assemble_spec.bats` —— 在測試映像內跑**真正
     的、鎖定版本的 distrobox**(1.8.2.5),容器管理器換成假的 `docker`
     (`test/system/fixture/fake_container_manager.sh`),斷言真正抵達管理器的
-    create 請求帶有 `dev` / `ubuntu:26.04` / `ripgrep fzf fish`，也驗證 realbox 5.1
-    隔離設定後仍能送出含兩個 host Herdr 遮蔽掛載的 create 請求。不需要 docker-in-docker，
-    快。不證明映像可拉、套件可裝、盒子可用。
+    create 請求帶有 `dev` / `ubuntu:26.04` / `ripgrep fzf fish`,也驗證 realbox 5.1
+    隔離設定後仍能送出含兩個 host Herdr 遮蔽掛載的 create 請求。
+    這組測試不需要 docker-in-docker,不證明映像可拉、套件可裝、盒子可用。
   - real-engine 組 `test/system/real_engine_spec.bats` —— 在專用的 docker-in-docker
     runner(`dockerfile/Dockerfile.system-real`,`docker run --rm --privileged`,
     入口 `script/test/system-real-entry.sh` 起巢狀 dockerd)內,以同一鎖定版 distrobox
