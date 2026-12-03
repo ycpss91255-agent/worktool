@@ -171,11 +171,17 @@ _root_shape_valid() {
     assert_success
 }
 
+@test "root justfile declares only box, dev, and test modules" {
+    run awk '/^mod[?] / { print $2 }' "${REPO_ROOT}/justfile"
+    assert_success
+    assert_output $'test\nbox\ndev'
+}
+
 @test "developer commands are listed only under the dev namespace" {
     local entry
     _just --list
     assert_success
-    assert_equal "$(_listed_names)" "box default dev test verify "
+    assert_equal "$(_listed_names)" "box default dev test "
 
     _just --list dev
     assert_success
@@ -202,6 +208,14 @@ _root_shape_valid() {
     cd "${REPO_ROOT}"
     run grep -rInE --exclude-dir=state 'just[[:space:]]+(agent|job|worktree)([^[:alnum:]_-]|$)' \
         doc test script .agents .claude .github dockerfile AGENTS.md CONTEXT.md README.md justfile
+    assert_failure 1
+    assert_output ""
+}
+
+@test "repository command references use the test namespace for acceptance" {
+    cd "${REPO_ROOT}"
+    run grep -rInE --exclude-dir=state 'just[[:space:]]+verify([^[:alnum:]_-]|$)' \
+        doc test script lib .agents .claude .github dockerfile AGENTS.md CONTEXT.md README.md justfile
     assert_failure 1
     assert_output ""
 }
@@ -389,18 +403,18 @@ _readme_test_matrix_rows() {
     assert_output --partial 'just box bench --help'
     assert_output --partial '未判定回傳 3'
 
-    run _readme_command_row "${_readme}" "| \`just verify\`"
+    run _readme_command_row "${_readme}" "| \`just --list test\`"
     assert_success
     assert_output --partial '不執行驗證'
-    run _readme_command_row "${_readme}" "| \`just verify all\`"
+    run _readme_command_row "${_readme}" "| \`just test accept-all\`"
     assert_success
     assert_output --partial '實機驗收須另行執行'
-    run _readme_command_row "${_readme}" '| `just verify <'
+    run _readme_command_row "${_readme}" '| `just test <'
     assert_success
     for _group in ui gate setup diagram evidence; do
         assert_output --partial "${_group}"
     done
-    run _readme_command_row "${_readme}" '| `just verify realbox '
+    run _readme_command_row "${_readme}" '| `just test realbox '
     assert_success
     assert_output --partial '--allow-real-box'
 }
@@ -435,17 +449,17 @@ _readme_test_matrix_rows() {
     assert_equal "$(_stub_calls)" ""
 }
 
-@test "verify listing names every long option accepted by each group" {
+@test "test listing names every long option accepted by each group" {
     local group option entry
     local -a options
-    _just --list verify
+    _just --list test
     assert_success
-    for group in diagram ui setup evidence gate realbox publish all; do
+    for group in diagram ui setup evidence gate realbox publish accept-all; do
         entry="$(printf '%s\n' "${output}" | awk -v group="${group}" '$1 == group { print }')"
-        [[ -n "${entry}" ]]
+        assert [ -n "${entry}" ]
         case "${group}" in
             diagram) options=(--root --list --realbox --help) ;;
-            ui|gate|all) options=(--list --help) ;;
+            ui|gate|accept-all) options=(--list --help) ;;
             setup) options=(--list --allow-real-box --help) ;;
             evidence) options=(--list --allow-realbox --help) ;;
             realbox) options=(--list --allow-real-box --record-dir --repo --issue --comment-tag --box --image --help) ;;
@@ -457,89 +471,96 @@ _readme_test_matrix_rows() {
     done
 }
 
-@test "verify diagram forwards arguments without splitting" {
+@test "legacy acceptance namespace cannot be invoked" {
+    local legacy=verify
+    _just "$legacy"
+    assert_failure 1
+    assert_output --partial 'does not contain recipe'
+}
+
+@test "test diagram forwards arguments without splitting" {
     cat >"${COPY}/script/verify/diagram.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@"
 EOF
     chmod +x "${COPY}/script/verify/diagram.sh"
-    _just verify diagram --root 'path with spaces' 4.1
+    _just test diagram --root 'path with spaces' 4.1
     assert_success
     assert_line '<--root>'
     assert_line '<path with spaces>'
     assert_line '<4.1>'
 }
 
-@test "verify ui forwards arguments without splitting" {
+@test "test ui forwards arguments without splitting" {
     cat >"${COPY}/script/verify/ui.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@"
 EOF
     chmod +x "${COPY}/script/verify/ui.sh"
-    _just verify ui 1.1 --list
+    _just test ui 1.1 --list
     assert_success
     assert_line '<1.1>'
     assert_line '<--list>'
 }
 
-@test "verify setup forwards arguments without splitting" {
+@test "test setup forwards arguments without splitting" {
     cat >"${COPY}/script/verify/setup.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@"
 EOF
     chmod +x "${COPY}/script/verify/setup.sh"
-    _just verify setup --allow-real-box '3.1 with spaces'
+    _just test setup --allow-real-box '3.1 with spaces'
     assert_success
     assert_line '<--allow-real-box>'
     assert_line '<3.1 with spaces>'
 }
 
-@test "verify evidence forwards arguments without splitting" {
+@test "test evidence forwards arguments without splitting" {
     cat >"${COPY}/script/verify/evidence.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@"
 EOF
     chmod +x "${COPY}/script/verify/evidence.sh"
-    _just verify evidence --example 'value with spaces' 6.1
+    _just test evidence --example 'value with spaces' 6.1
     assert_success
     assert_line '<--example>'
     assert_line '<value with spaces>'
     assert_line '<6.1>'
 }
 
-@test "verify gate forwards arguments without splitting" {
+@test "test gate forwards arguments without splitting" {
     cat >"${COPY}/script/verify/gate.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@"
 EOF
     chmod +x "${COPY}/script/verify/gate.sh"
-    _just verify gate --example 'value with spaces' 2.1
+    _just test gate --example 'value with spaces' 2.1
     assert_success
     assert_line '<--example>'
     assert_line '<value with spaces>'
     assert_line '<2.1>'
 }
 
-@test "verify realbox forwards arguments without splitting" {
+@test "test realbox forwards arguments without splitting" {
     cat >"${COPY}/script/verify/realbox.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@"
 EOF
     chmod +x "${COPY}/script/verify/realbox.sh"
-    _just verify realbox --comment-tag 'tag with spaces' 5.1
+    _just test realbox --comment-tag 'tag with spaces' 5.1
     assert_success
     assert_line '<--comment-tag>'
     assert_line '<tag with spaces>'
     assert_line '<5.1>'
 }
 
-@test "verify all forwards arguments without splitting" {
+@test "test accept-all forwards arguments without splitting" {
     cat >"${COPY}/script/verify/all.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@"
 EOF
     chmod +x "${COPY}/script/verify/all.sh"
-    _just verify all --example 'value with spaces'
+    _just test accept-all --example 'value with spaces'
     assert_success
     assert_line '<--example>'
     assert_line '<value with spaces>'
@@ -903,7 +924,7 @@ EOF
     assert_line --regexp '^ +run: just test system-real$'
     # The unit tier runs as weighted shards of the same recipe (#831).
     assert_line --regexp '^ +run: just test unit --shard \$\{\{ matrix\.shard \}\}/\$\{\{ matrix\.shards \}\}$'
-    # Milestone acceptance runs just verify all in the real-tool container
+    # Milestone acceptance runs just test accept-all in the real-tool container
     # through the same entry a local run uses (#1097).
     assert_line --regexp '^ +run: just test verify-all$'
     assert_line --regexp '^ +run: just test verify-env$'

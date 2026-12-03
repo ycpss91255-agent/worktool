@@ -34,7 +34,7 @@ _implementer_payload() {
 @test "implementer without role allows standalone long jobs without a timeout field" {
     unset WORKTOOL_AGENT_ROLE
     local cmd
-    for cmd in 'just test lint' 'just verify all'; do
+    for cmd in 'just test lint' 'just test accept-all'; do
         run_hook enforce_long_job_timeout "$(_implementer_payload "$cmd")"
         assert_success
     done
@@ -48,6 +48,22 @@ _implementer_payload() {
         run_hook enforce_long_job_timeout "$(_implementer_payload "$cmd")"
         assert_failure 2
         assert_output --partial 'pr-loop: delegate'
+    done
+}
+
+@test "Claude permits standalone acceptance and pr-loop permits individual short checks" {
+    unset WORKTOOL_AGENT_ROLE
+    local cmd
+    for cmd in 'just test accept-all' 'just test realbox'; do
+        _check "$cmd"
+        assert_success
+    done
+    local WORKTOOL_AGENT_ROLE=pr-loop
+    export WORKTOOL_AGENT_ROLE
+    for cmd in 'just test diagram' 'just test ui' 'just test setup' \
+        'just test evidence' 'just test gate' 'just test publish'; do
+        _check "$cmd"
+        assert_success
     done
 }
 
@@ -247,7 +263,7 @@ _implementer_payload() {
     local cmd
     local WORKTOOL_AGENT_ROLE=pr-loop
     export WORKTOOL_AGENT_ROLE
-    for cmd in 'just test changed' 'just test' 'just test unit' 'just verify all' 'just verify realbox' 'just box assemble' 'just box bench' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'just dev job start gates -- just test changed' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
+    for cmd in 'just test changed' 'just test' 'just test unit' 'just test accept-all' 'just test realbox' 'just box assemble' 'just box bench' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'just dev job start gates -- just test changed' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
         _check "$cmd" true 600000
         assert_failure 2
     done
@@ -256,7 +272,7 @@ _implementer_payload() {
         assert_success
     done
     unset WORKTOOL_AGENT_ROLE
-    for cmd in 'just verify all' 'just verify realbox' 'just test' 'just test unit' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
+    for cmd in 'just test accept-all' 'just test realbox' 'just test' 'just test unit' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
         _check "$cmd" null 600000
         assert_success
     done
@@ -282,7 +298,7 @@ _implementer_payload() {
     export WORKTOOL_AGENT_ROLE
     local launcher payload
     for launcher in 'just dev job' '.agents/script/job.sh' 'bash .agents/script/job.sh'; do
-        for payload in 'just test changed' 'just test unit' 'just verify all' \
+        for payload in 'just test changed' 'just test unit' 'just test accept-all' \
             'just box assemble' 'just dev job wait gate' 'sleep 1' \
             'timeout 1800 just test changed' 'just dev job start nested -- just test changed'; do
             _check "$launcher start gate -- $payload" true 600000

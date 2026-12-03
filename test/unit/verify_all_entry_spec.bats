@@ -42,7 +42,7 @@ EOF
     assert_line "${linked}:${linked}"
     assert_line "${FIXTURE_ROOT}/.git:${FIXTURE_ROOT}/.git:ro"
     assert_line 'worktool-verify:local'
-    assert_line 'just verify all'
+    assert_line 'just test accept-all'
     assert_line '/var/run/docker.sock:/var/run/docker.sock'
     local name
     for name in TEST_IMAGE_PREBUILT GH_TOKEN CI WORKTOOL_VERIFY_GATE_RUN \
