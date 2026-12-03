@@ -1422,7 +1422,7 @@ CONFIG
     jq -e 'any(.result.agents[]; .name == "ci-remote-only-agent")' <<<"${output}"
 
     local remote_host remote_pid box_pid
-    remote_host="$(_docker exec "${REMOTE_HERDR_CONTAINER}" hostname)"
+    remote_host="$(_docker exec "${REMOTE_HERDR_CONTAINER}" cat /proc/sys/kernel/hostname)"
     assert_equal "${remote_host}" "${REMOTE_HERDR_NAME}"
     assert [ "${remote_host}" != "$(hostname)" ]
     assert [ "${remote_host}" != "$(_docker exec dev hostname)" ]

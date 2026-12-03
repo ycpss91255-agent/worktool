@@ -15,7 +15,11 @@ until herdr --session ci status server --json | jq -e '.running and .capabilitie
     fi
     sleep 0.1
 done
-herdr --session ci workspace create --cwd /root --label "$1"
+workspace="$(herdr --session ci workspace create --cwd /root --label "$1")"
+pane="$(jq -er '.result.root_pane.pane_id' <<<"${workspace}")"
+# Report a fixture agent through the same API as a shell hook.
+herdr --session ci pane report-agent "${pane}" --source worktool-ci --agent codex --state idle
+herdr --session ci agent rename "${pane}" ci-remote-only-agent
 exec /usr/sbin/sshd -D -e -f /dev/null \
     -h /run/sshd/fixture_key -o PermitRootLogin=prohibit-password \
     -o UsePAM=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no
