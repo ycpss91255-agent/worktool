@@ -357,3 +357,17 @@ _host_fingerprint() {
     run link_state .gitconfig "${BOX_HOME}"
     assert_output "blocked"
 }
+
+@test "herdr state and its parent directories are refused as link entries (#1137)" {
+    _write_config 'link=.config' 'link=~/.config/herdr/' \
+        "link=${HOME}/.config/herdr/herdr.sock" 'link=.config//herdr//sessions' \
+        'link=.config/herdr/sessions/host-probe' 'link=.config/herdr/machines'
+    run --separate-stderr link_entries
+    assert_success
+    for path in .config .config/herdr .config/herdr/herdr.sock \
+        .config/herdr/sessions .config/herdr/sessions/host-probe .config/herdr/machines; do
+        refute_line "${path}"
+        [[ "${stderr}" == *"'${path}'"*"private to the box"* ]] || fail "${stderr}"
+    done
+}
+
