@@ -445,10 +445,11 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 
 herdr 沒有 apt 套件,所以不在 `additional_packages` 裡(清單屬 #1128)。預設 `just box assemble` 與共用這條路徑的 realbox 在第一次進盒時安裝釘選的二進位檔。
 
-- **建盒**:組裝預設 manifest 時,Worktool 將 checkout 的 `box/` 唯讀掛載至 `/usr/local/share/worktool/herdr`。盒子存在期間須保留這個 checkout 路徑，以便容器重新啟動時掛載。init hook 以盒內的 dpkg 架構呼叫同一個安裝器,驗證並安裝成功後才記錄完成。既有容器要採用更新的 pin,須重新組裝。直接呼叫原生 distrobox assemble 時,若無這個掛載,會跳過 herdr 安裝。
+- **預設盒初始化**:Worktool 將 checkout 的 `box/` 唯讀掛載至 `/usr/local/share/worktool/herdr`。盒子存在期間須保留這個 checkout 路徑，以便容器重新啟動時掛載。首次進盒時，init hook 依盒內的 dpkg 架構呼叫安裝器，驗證並安裝成功後才寫入 `/usr/local/libexec/worktool/herdr-init-done`。有此標記便跳過安裝，已成功安裝的盒子須重建才會採用新 pin。
+- **失敗與重試**:離線、下載失敗或 SHA-256 不符時，預設盒不會裝入 herdr，也不會寫入完成標記。初始化回報錯誤，之後每次嘗試進盒都會重新執行安裝。直接呼叫原生 distrobox assemble 時，若無安裝器掛載，init hook 會在 stderr 顯示警告並跳過安裝，盒子仍可繼續初始化。
 
 - **單一記錄處**:`box/herdr.pins` 記 `HERDR_VERSION`(目前 0.9.5)、`HERDR_SHA256_AMD64`、`HERDR_SHA256_ARM64`(上游 release 資產 `herdr-linux-x86_64`、`herdr-linux-aarch64` 的 sha256)。
-- **建置**:`dockerfile/Dockerfile.box` 在 `BASE_IMAGE`(`box/dev.ini` 的 `image=`)上疊一層。`box/herdr-install.sh` 依 `TARGETARCH` 以 curl 下載(所以建置的 `http_proxy` build arg 照常生效,見 ADR-0023)、核對 sha256 後才安裝;不用 `curl | sh`。缺雜湊、雜湊不是 64 個小寫十六進位字元、版本不是 `x.y.z`、下載失敗、雜湊不符,全部以明確訊息讓建置失敗(ADR-0007),且什麼都不安裝。`herdr-install.sh --check` 只驗證釘選檔。
+- **測試映像建置**:`dockerfile/Dockerfile.box` 只供 system-real runner 在巢狀 daemon 中準備測試盒映像。它依 `TARGETARCH` 使用同一個 `box/herdr-install.sh`，在 `BASE_IMAGE` 上疊加驗證過的 herdr。映像建置時的 `http_proxy` build arg 照常生效（ADR-0023）。安裝器以 curl 下載二進位檔，核對 SHA-256 後才安裝。pin 格式不合法、下載失敗或雜湊不符都會回報錯誤（ADR-0007）。`herdr-install.sh --check` 只驗證釘選檔。
 - **安裝位置**:真正的二進位在 `/usr/local/libexec/worktool/herdr`(root 擁有、模式 0555),`/usr/local/bin/herdr` 是 `box/herdr-wrapper.sh`。wrapper 拒絕 `herdr update`(含 `--session`/`--machine`/`--remote` 之後的寫法)與 `herdr channel set`,結束碼 2 並指向本節;其餘指令原樣 exec 真正的二進位。herdr 的背景檢查只會通知有新版(「waiting for explicit install」),從不自行安裝;二進位唯讀且屬 root,也無法自我替換。通知本身(`[update] version_check`)屬使用者的 herdr 設定,不在映像層處理。
 - **測試**:`test/unit/herdr_supply_spec.bats`(釘選檔格式、缺漏與不符即失敗、wrapper、Dockerfile)、`test/unit/system_real_entry_spec.bats`(`_bake_herdr_image`)、`test/system/real_engine_spec.bats`(`distrobox enter dev -- herdr --version` 印釘選版本、`herdr update` 被拒絕)。system-real gate 的巢狀 daemon 內,entry 以同一個 tag 重建 box 映像並疊上 herdr 層。
 

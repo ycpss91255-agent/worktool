@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Covers the host-side distrobox.conf guard and the in-box login snippets.
 load "${BATS_TEST_DIRNAME}/../helper/common"
+bats_require_minimum_version 1.5.0
 
 setup() {
     ENV_SH="${REPO_ROOT}/box/herdr-env.sh"

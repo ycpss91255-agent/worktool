@@ -122,7 +122,7 @@ worktool/
 │       ├── diagnostics.bash / interrupt_load.bash / realbox_window.bash  驗收診斷、負載與視窗測試 helper
 │       └── hook.bash    hook spec 共用:hook_json / run_hook / disable_line
 ├── dockerfile/
-│   ├── Dockerfile.box   box 映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
+│   ├── Dockerfile.box   system-real 測試盒映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
 │   ├── Dockerfile.agent  `just dev agent codex` 的 docker 容器映像:bash + git + jq + just + docker CLI + 鎖定版 codex(#1163)
 │   ├── Dockerfile.test  測試映像(bash + bats + shellcheck + just + jq + 鎖定版 distrobox)
 │   └── Dockerfile.system-real  DinD runner 映像(docker:29.8.0-dind + bash + bats 1.14.0 + 同一鎖定版 distrobox)
