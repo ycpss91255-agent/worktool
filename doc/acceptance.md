@@ -1184,6 +1184,16 @@ prereq-ok
       ghostty-reload=1
       ghostty-new-window=1
       window-evidence: pid=4242 comm=fish host=mnt:[100] window=mnt:[200] dev=mnt:[200]
+      herdr-host-isolation=待驗
+      在已執行的 host herdr pane 記錄 `herdr session list --json`，再執行
+      `just box enter`。如有需要，在盒內另啟預設 herdr server。比對盒內的
+      `herdr session list --json`，確認只列出盒內 session，並以
+      `herdr status server` 確認 socket 由盒內 HOME 提供。
+      herdr-remote=待驗
+      若盒內已有可用的遠端設定，在同一個盒內執行
+      `herdr --machine <label> agent list`，確認能看到遠端的 agent。
+      缺少 host server 或可用遠端時，對應項目維持待驗。
+      要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
       restore-rc=0
       restore-files-ok=1
       ghostty-reload=1
