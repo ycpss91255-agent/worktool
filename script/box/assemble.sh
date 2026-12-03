@@ -314,6 +314,13 @@ _assemble_exec() {
     local _herdr_mounts=""
     if [[ "${BOX_HOME}" != "$(home_normalize "${HOME}")" ]]; then
         link_check_herdr_home "${BOX_HOME}" || return 1
+        if [[ "${_resolved}" -ef "${REPO_ROOT}/${DEFAULT_MANIFEST}" ]]; then
+            local _host_config="${XDG_CONFIG_HOME:-${HOME%/}/.config}"
+            if [[ "${_host_config%/}" != "${HOME%/}/.config" ]]; then
+                log_error "unsupported host Herdr config root: ${_host_config}; the dev box masks ${HOME%/}/.config/herdr"
+                return 1
+            fi
+        fi
         _herdr_mounts="$(_herdr_mount_flags)" || return 1
         # Let the user own a missing mount point instead of having the
         # container runtime create it through the host HOME bind.
