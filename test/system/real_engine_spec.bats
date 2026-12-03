@@ -1318,14 +1318,10 @@ PROBE
     mkdir -p "${shell_dir}"
     cat >"${shell_dir}/herdr-machine.bash" <<'HELPER'
 worktool_herdr_machine_probe() { printf '%s\n' 'sh machine helper'; }
-worktool_herdr_machine_status() { herdr machine status "$1" --json; }
 HELPER
     cat >"${shell_dir}/herdr-machine.fish" <<'HELPER'
 function worktool_herdr_machine_probe
     echo 'fish machine helper'
-end
-function worktool_herdr_machine_status
-    herdr machine status $argv[1] --json
 end
 HELPER
     run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
