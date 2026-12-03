@@ -557,16 +557,18 @@ _write_fixture_wording_moved() {
 }
 
 @test "#1141 architecture diagram: the terminal note shows local herdr isolation and remote SSH in both forms" {
-    local _f _rendered _line
+    local _f _marker
+    local -a _markers=('手動開 herdr' 'HERDR_SOCKET_PATH' 'HERDR_*' 'herdr --remote' 'herdr machine' 'SSH')
     _f="$(_svg architecture)"
     run _cell_label_lines "${_f}" t_note
     assert_success
-    _rendered="${output}"
+    for _marker in "${_markers[@]}"; do
+        assert_output --partial "${_marker}"
+    done
     run _source_cell "${_f}" t_note
     assert_success
-    for _line in '手動開 herdr' 'HERDR_SOCKET_PATH' 'HERDR_*' 'herdr --remote' 'herdr machine' 'SSH'; do
-        assert [[ "${_rendered}" == *"${_line}"* ]]
-        assert_output --partial "${_line}"
+    for _marker in "${_markers[@]}"; do
+        assert_output --partial "${_marker}"
     done
 }
 
