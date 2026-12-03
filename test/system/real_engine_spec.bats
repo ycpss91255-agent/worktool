@@ -981,17 +981,29 @@ PLUGIN
     assert_success
     assert_output --partial 'worktool.probe'
 
-    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
-        herdr session list --json
+    local socket="${box_config}/herdr.sock" _attempt
+    local -a box_env=(env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config"
+        XDG_STATE_HOME="${BOX_HOME}/.local/state" HERDR_SOCKET_PATH="${socket}")
+    run _docker exec -d dev "${box_env[@]}" herdr server
+    assert_success
+    for _attempt in {1..10}; do
+        run _docker exec dev "${box_env[@]}" herdr status server
+        [[ "${status}" -eq 0 && "${output}" == *'status: running'* ]] && break
+        sleep 1
+    done
+    assert_success
+    assert_output --partial 'status: running'
+    assert_output --partial "${socket}"
+    refute_output --partial "${host_config}"
+
+    run _docker exec dev "${box_env[@]}" herdr session list --json
     assert_success
     assert_output --partial "${BOX_HOME}/.config/herdr/herdr.sock"
     refute_output --partial 'host-probe-session'
     refute_output --partial "${host_config}"
 
-    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" herdr status
+    run _docker exec dev "${box_env[@]}" herdr server stop
     assert_success
-    assert_output --partial "${BOX_HOME}/.config/herdr/herdr.sock"
-    refute_output --partial "${host_config}"
 
     # An entire-directory link would make the host socket and session visible
     # at the same paths that the box's normal herdr invocations use.
