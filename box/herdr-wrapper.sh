@@ -30,8 +30,13 @@ for _a in "$@"; do
     if [ "${_skip:-0}" -eq 1 ]; then _skip=0; continue; fi
     case "${_a}" in
         --session) _skip=1; continue ;;
-        --machine|--remote) _ssh=yes; _skip=1; continue ;;
-        --machine=*|--remote=*) _ssh=yes; continue ;;
+        --machine|--remote)
+            if [ -z "${_sub}" ]; then _ssh=yes; fi
+            _skip=1
+            continue ;;
+        --machine=*|--remote=*)
+            if [ -z "${_sub}" ]; then _ssh=yes; fi
+            continue ;;
         -*) continue ;;
     esac
     if [ -z "${_sub}" ]; then _sub="${_a}"; continue; fi
