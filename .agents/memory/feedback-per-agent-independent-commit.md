@@ -14,7 +14,7 @@ into a single commit.
 
 **How to apply to fan-out milestones (M3+):** when a milestone's sub-issues are
 fanned out to several parallel sub-agents, each agent works in its OWN
-worktree/branch and produces ONE commit for its sub-issue. Collect each agent's
+`.worktree/<name>` directory and produces ONE commit for its sub-issue. Collect each agent's
 single commit onto the milestone branch as a DISTINCT commit (e.g. cherry-pick
 each), then open one milestone PR and MERGE PRESERVING COMMITS (gh pr merge
 --merge or --rebase, NOT --squash) so every agent's commit stays in history and
