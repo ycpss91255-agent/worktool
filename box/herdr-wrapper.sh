@@ -25,10 +25,13 @@ _refuse() {
 _i=1
 _sub=""
 _next=""
+_ssh=""
 for _a in "$@"; do
     if [ "${_skip:-0}" -eq 1 ]; then _skip=0; continue; fi
     case "${_a}" in
-        --session|--machine|--remote) _skip=1; continue ;;
+        --session) _skip=1; continue ;;
+        --machine|--remote) _ssh=yes; _skip=1; continue ;;
+        --machine=*|--remote=*) _ssh=yes; continue ;;
         -*) continue ;;
     esac
     if [ -z "${_sub}" ]; then _sub="${_a}"; continue; fi
@@ -38,5 +41,18 @@ done
 case "${_sub}" in
     update) _refuse "herdr update" ;;
     channel) [ "${_next}" = "set" ] && _refuse "herdr channel set" ;;
+esac
+
+# Distrobox sets SHELL to a basename. OpenSSH uses it as an executable
+# path when evaluating the box's Match exec rule.
+case "${_sub}:${_ssh}" in
+    machine:*|*:yes)
+        case "${SHELL:-}" in
+            ''|*/*) ;;
+            *)
+                if _shell_path="$(command -v -- "${SHELL}")" && [ -x "${_shell_path}" ]; then
+                    export SHELL="${_shell_path}"
+                fi ;;
+        esac ;;
 esac
 exec "${REAL}" "$@"
