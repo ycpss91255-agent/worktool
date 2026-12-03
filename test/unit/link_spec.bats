@@ -414,3 +414,14 @@ _expected_defaults() {
     [[ -d "${BOX_HOME}/.config/herdr" && ! -L "${BOX_HOME}/.config/herdr" ]]
     [[ ! -e "${HOME}/.config/herdr" ]]
 }
+
+@test "the herdr machine catalog and its ancestors are refused as link entries (#1137)" {
+    _write_config 'link=.local' 'link=.local/state' 'link=.local/state/herdr' \
+        'link=.local/state/herdr/client/endpoints.json'
+    run --separate-stderr link_entries
+    assert_success
+    for path in .local .local/state .local/state/herdr .local/state/herdr/client/endpoints.json; do
+        refute_line "${path}"
+        [[ "${stderr}" == *"'${path}'"*"private to the box"* ]] || fail "${stderr}"
+    done
+}
