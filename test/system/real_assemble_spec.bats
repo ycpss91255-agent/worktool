@@ -387,18 +387,24 @@ SHIM
     chmod +x "${SHIMBIN}/just" "${SHIMBIN}/distrobox"
 
     cd "${REPO_ROOT}"
-    unset XDG_CONFIG_HOME
     export TMPDIR="${BATS_TEST_TMPDIR}"
-    run env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${REPO_ROOT}" \
-        "${REAL_JUST}" test realbox --allow-real-box 5.1
-    assert_success
-    assert_line 'cleanup-rc=0'
-    assert [ ! -e "${HOME}/.config/worktool/config" ]
+    local _root="${HOME}/.config/herdr" _config _dest _i
+    # The first run creates the missing mount point. The second reuses it
+    # with a trailing slash in the host's explicit default config root.
+    for _config in '' "${HOME}/.config/"; do
+        CM_LOG="$(mktemp -d "${BATS_TEST_TMPDIR}/create.XXXXXXXX")"
+        export FAKE_CM_LOG_DIR="${CM_LOG}"
+        run env XDG_CONFIG_HOME="${_config}" GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${REPO_ROOT}" \
+            "${REAL_JUST}" test realbox --allow-real-box 5.1
+        assert_success
+        assert_line 'cleanup-rc=0'
+        assert [ ! -e "${HOME}/.config/worktool/config" ]
 
-    _load_argv "$(_argv_file_of create)"
-    local _root="${HOME}/.config/herdr" _i
-    for _root in "${_root}" "/run/host${_root}"; do
-        _i="$(_index_of "type=tmpfs,\"destination=${_root}\",tmpfs-mode=0755")"
-        assert_equal "${ARGV[$((_i - 1))]}" "--mount"
+        _load_argv "$(_argv_file_of create)"
+        for _dest in "${_root}" "/run/host${_root}"; do
+            _i="$(_index_of "type=tmpfs,\"destination=${_dest}\",tmpfs-mode=0755")"
+            assert_equal "${ARGV[$((_i - 1))]}" "--mount"
+        done
     done
 }
