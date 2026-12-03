@@ -28,7 +28,7 @@ worktool 對 tmux 的依賴多半是隔離而非功能：產品從不自動啟�
 4. 遠端模型：box 可經 `herdr --remote` 或 `herdr machine`（ssh）連遠端 herdr server。盒預設不連結 host 的 `~/.ssh`，使用者在盒內自建專用金鑰連遠端與 GitHub；盒內 ssh 設定盡力拒絕解析到 host 的目標（#1130）。遠端正向案例由 CI 替身（sibling 容器含 sshd 與固定版本 herdr，#1135）與實機（VM）證據各驗一次。
 5. 保證邊界：本機 socket 層（決策 2）是保證，有測試。網路層不在保證內：使用者蓄意把 host 已授權的金鑰放進盒內，再 ssh 回 host，不在保證內。distrobox 照原樣使用、不修改，也不另開網路命名空間。
 6. 舊 tmux 隔離產物的遷移：host `distrobox.conf` 中 ADR 0002 補記建立的 tmux 受管區塊，在 `just box setup` 時遷移為 herdr 區塊或清除，不留 tmux 殘餘（#1131）；盒內 `TMUX_TMPDIR` 與 tmux 套件隨 `box/dev.ini` 移除（#1128）。
-7. 盒內設定共享（#1137）：有獨立 HOME 的盒子從 host 的 `~/.config/herdr/` 逐項連結 `config.toml`、`status.sh`、`lib_stat.sh`、`shell/`、`plugins/`。worktool 使用使用者已安裝的設定。盒 HOME 下的 `.config/herdr` 是實體目錄，socket、`sessions/` 與 machine 設定留在盒 HOME。狀態檔 `link=` 若指定 `.config`、`.config/herdr` 或共享清單以外的 herdr 路徑，會警告並略過。來源或目錄內的 symlink 若無法解析、指向 host HOME 以外或指向 herdr 執行期狀態，該項會警告並略過。盒內 sh／Bash 及 fish 的啟動設定從盒 HOME 下的 `shell/` 載入各自的 `herdr-machine` 輔助檔。
+7. 盒內設定共享（#1137）。有獨立 HOME 的盒子從 host 的 `~/.config/herdr/` 逐項連結 `config.toml`、`status.sh`、`lib_stat.sh`、`shell/`、`plugins/`。這五項是使用者已安裝的 user config。盒 HOME 下的 `.config/herdr` 是實體目錄，存放 socket 與 `sessions/`，machine catalog 則留在盒 HOME 的 `.local/state/herdr/`。狀態檔 `link=` 只能共享前述五個 herdr 設定項目，會略過指向其父目錄或執行期狀態的項目。來源的連結鏈若懸空、經過 host HOME 以外或指向 herdr 執行期狀態，會警告並略過該項。盒內 sh／Bash 及 fish 的啟動設定從盒 HOME 下的 `shell/` 載入各自的 `herdr-machine` 輔助檔。
    - 連結守門保護盒 HOME 下 herdr 使用的路徑。Distrobox 仍可用絕對路徑存取掛載的 host HOME 和 `/run/host`。
 
 ## 影響
