@@ -773,6 +773,12 @@ _51_prepare_config() {
         ln -s -- "${_entry}" "${_51_W}/config/${_entry##*/}" \
             || { guard_fail "linking user config '${_entry}' failed"; return 1; }
     done
+    # Keep the alias to the masked host Herdr root even on a clean host.
+    # Assemble creates the mount point if it does not exist yet.
+    if [[ "${_config%/}" == "${HOME%/}/.config" && ! -L "${_51_W}/config/herdr" ]]; then
+        ln -s -- "${HOME%/}/.config/herdr" "${_51_W}/config/herdr" \
+            || { guard_fail "linking the default Herdr config root failed"; return 1; }
+    fi
     return 0
 }
 
