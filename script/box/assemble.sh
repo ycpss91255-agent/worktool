@@ -282,7 +282,7 @@ _herdr_mount_flags() {
                 return 1
             fi
             _arg="${_dest}/${_rel##*/}"
-            _arg="type=bind,\"source=${_source//\"/\"\"}\",\"destination=${_arg//\"/\"\"}\",readonly"
+            _arg="type=bind,\"source=${_source//\"/\"\"}\",\"destination=${_arg//\"/\"\"}\""
             printf ' --mount %q' "${_arg}"
         done
     done
