@@ -943,23 +943,60 @@ teardown() {
     assert_output ""
 }
 
-# Probe: a host herdr leaves its socket and sessions under the HOST HOME's
-# config dir. Even with host-shared entries in the box's config dir (#1137),
-# the box's herdr talks to its own socket and lists none of the host sessions.
-@test "real engine (#1129): host herdr state does not reach the box's herdr (status / session list see only the box)" {
+# The box reads the host settings through real assemble links. A deliberately
+# invalid key proves that herdr reads config.toml even without a running TUI.
+@test "real engine (#1137): herdr reads shared settings without sharing socket or sessions" {
     cd "${REPO_ROOT}"
-    local _host_cfg="${HOME}/.config/herdr"
-    mkdir -p "${_host_cfg}/sessions/host-probe-session"
-    : >"${_host_cfg}/herdr.sock"
-    printf '# shared from the host\n' >"${_host_cfg}/config.toml"
-    mkdir -p "${BOX_HOME}/.config/herdr"
-    cp "${_host_cfg}/config.toml" "${BOX_HOME}/.config/herdr/config.toml"
-    run env -u HERDR_SOCKET_PATH -u HERDR_SESSION timeout "${ENTER_TIMEOUT}" \
-        distrobox enter dev -- sh -c 'herdr status 2>&1; herdr session list 2>&1; printenv HERDR_SOCKET_PATH' </dev/null
-    diagnostic_lines herdr-isolation "${lines[@]}"
-    refute_output --partial "host-probe-session"
-    refute_output --partial "${_host_cfg}"
-    assert_line "${BOX_HOME}/.config/herdr/herdr.sock"
+    local host_config="${HOME}/.config/herdr"
+    mkdir -p "${host_config}"/{plugins,sessions/host-probe-session}
+    touch "${host_config}/herdr.sock"
+    printf 'worktool_probe_unknown_key = true\n' >"${host_config}/config.toml"
+    printf 'worktool-plugin-probe\n' >"${host_config}/plugins/probe.txt"
+    run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
+    [[ "${status}" -eq 0 ]] || _diag
+    assert_success
+
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
+        herdr config check
+    assert_failure 1
+    assert_output --partial 'worktool_probe_unknown_key'
+    printf 'onboarding = false\n' >"${host_config}/config.toml"
+
+    local box_config="${BOX_HOME}/.config/herdr"
+    run _docker exec dev test -d "${box_config}"
+    assert_success
+    run _docker exec dev test ! -L "${box_config}"
+    assert_success
+    run _docker exec dev test ! -e "${box_config}/herdr.sock"
+    assert_success
+    run _docker exec dev test ! -e "${box_config}/sessions/host-probe-session"
+    assert_success
+    run _docker exec dev cat "${box_config}/plugins/probe.txt"
+    assert_success
+    assert_output 'worktool-plugin-probe'
+
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
+        herdr session list --json
+    assert_success
+    assert_output --partial "${BOX_HOME}/.config/herdr/herdr.sock"
+    refute_output --partial 'host-probe-session'
+    refute_output --partial "${host_config}"
+
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" herdr status
+    assert_output --partial "${BOX_HOME}/.config/herdr/herdr.sock"
+    refute_output --partial "${host_config}"
+
+    # An entire-directory link would make the host socket and session visible
+    # at the same paths that the box's normal herdr invocations use.
+    local control="${BOX_HOME}/herdr-whole-directory-control"
+    mkdir -p "${control}/.config"
+    ln -s "${host_config}" "${control}/.config/herdr"
+    run _docker exec dev test ! -e "${control}/.config/herdr/herdr.sock"
+    assert_failure 1
+    run _docker exec dev env -u HERDR_SOCKET_PATH HOME="${control}" \
+        XDG_CONFIG_HOME="${control}/.config" herdr session list --json
+    assert_success
+    assert_output --partial 'host-probe-session'
 }
 
 @test "real engine (#1132): fish startup keeps only the box socket and its pane context" {
