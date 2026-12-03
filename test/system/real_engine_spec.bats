@@ -1036,6 +1036,32 @@ teardown() {
     done
 }
 
+@test "real engine (#1137): installed sh and fish startup load the shared machine helper" {
+    cd "${REPO_ROOT}"
+    local shell_dir="${HOME}/.config/herdr/shell"
+    mkdir -p "${shell_dir}"
+    cat >"${shell_dir}/herdr-machine.bash" <<'HELPER'
+worktool_herdr_machine_probe() { printf '%s\n' 'sh machine helper'; }
+HELPER
+    cat >"${shell_dir}/herdr-machine.fish" <<'HELPER'
+function worktool_herdr_machine_probe
+    echo 'fish machine helper'
+end
+HELPER
+    run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
+    [[ "${status}" -eq 0 ]] || _diag
+    assert_success
+
+    run _docker exec dev env HOME="${BOX_HOME}" sh -ec \
+        '. /etc/profile.d/worktool-herdr.sh; worktool_herdr_machine_probe'
+    assert_success
+    assert_output 'sh machine helper'
+    run _docker exec dev env HOME="${BOX_HOME}" XDG_CONFIG_HOME="${BOX_HOME}/.config" \
+        fish -c worktool_herdr_machine_probe
+    assert_success
+    assert_output 'fish machine helper'
+}
+
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
 
 @test "real engine: a second assemble.sh run exits 0 and does not duplicate the dev box" {
