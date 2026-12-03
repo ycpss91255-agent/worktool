@@ -65,6 +65,35 @@ _implementer_payload() {
     assert_output --partial 'long-running foreground command with no time bound'
 }
 
+@test "Claude allows bounded acceptance commands" {
+    unset WORKTOOL_AGENT_ROLE
+    local cmd
+    for cmd in 'just test accept-all' 'just test realbox'; do
+        _check "$cmd" null 600000
+        assert_success
+        _check "$cmd" true
+        assert_success
+        _check "timeout 600 $cmd"
+        assert_success
+    done
+}
+
+@test "pr-loop delegates 'just test accept-all' even with a time bound" {
+    local WORKTOOL_AGENT_ROLE=pr-loop
+    export WORKTOOL_AGENT_ROLE
+    _check 'just test accept-all' true 600000
+    assert_failure 2
+    assert_output --partial 'pr-loop: delegate long gates'
+}
+
+@test "pr-loop delegates 'just test realbox' even with a time bound" {
+    local WORKTOOL_AGENT_ROLE=pr-loop
+    export WORKTOOL_AGENT_ROLE
+    _check 'just test realbox' true 600000
+    assert_failure 2
+    assert_output --partial 'pr-loop: delegate long gates'
+}
+
 @test "pr-loop permits individual short acceptance checks" {
     local cmd
     local WORKTOOL_AGENT_ROLE=pr-loop
@@ -272,7 +301,7 @@ _implementer_payload() {
     local cmd
     local WORKTOOL_AGENT_ROLE=pr-loop
     export WORKTOOL_AGENT_ROLE
-    for cmd in 'just test changed' 'just test' 'just test unit' 'just test accept-all' 'just test realbox' 'just box assemble' 'just box bench' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'just dev job start gates -- just test changed' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
+    for cmd in 'just test changed' 'just test' 'just test unit' 'just box assemble' 'just box bench' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'just dev job start gates -- just test changed' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
         _check "$cmd" true 600000
         assert_failure 2
     done
@@ -281,7 +310,7 @@ _implementer_payload() {
         assert_success
     done
     unset WORKTOOL_AGENT_ROLE
-    for cmd in 'just test accept-all' 'just test realbox' 'just test' 'just test unit' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
+    for cmd in 'just test' 'just test unit' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
         _check "$cmd" null 600000
         assert_success
     done
