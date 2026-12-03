@@ -201,7 +201,7 @@ _root_shape_valid() {
 @test "repository command references use the developer namespace" {
     cd "${REPO_ROOT}"
     run grep -rInE --exclude-dir=state 'just[[:space:]]+(agent|job|worktree)([^[:alnum:]_-]|$)' \
-        doc test script .agents .claude .github dockerfile README.md justfile
+        doc test script .agents .claude .github dockerfile AGENTS.md CONTEXT.md README.md justfile
     assert_failure 1
     assert_output ""
 }
