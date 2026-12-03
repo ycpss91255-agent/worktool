@@ -1221,12 +1221,17 @@ PROBE
     # Point another config root at the host directory to check both the
     # explicit socket path and session discovery without the box pin.
     local _linked="${BATS_TEST_TMPDIR}/linked-config"
+    local _session_check="${REPO_ROOT}/test/helper/herdr_hidden_sessions.jq" _host_sessions
+    _host_sessions="$(_host_herdr session list --json)"
+    jq -e '.sessions | any(.name == "host-only")' <<<"${_host_sessions}"
+    run jq -ef "${_session_check}" <<<"${_host_sessions}"
+    assert_failure 1
     mkdir "${_linked}"
     ln -s "${_host_cfg}" "${_linked}/herdr"
     run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
         env -u HERDR_SOCKET_PATH "XDG_CONFIG_HOME=${_linked}" herdr session list --json </dev/null
     assert_success
-    jq -ef "${REPO_ROOT}/test/helper/herdr_hidden_sessions.jq" <<<"${output}"
+    jq -ef "${_session_check}" <<<"${output}"
     _host_herdr status server --json | jq -e '.running'
 }
 
