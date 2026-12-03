@@ -437,7 +437,7 @@ _user_config() {
     assert_line "[INFO] link: box dev shares the host HOME - user config already in place"
     [[ ! -L "${HOME}/.ssh" ]] || fail "the host .ssh was touched"
     run cat "${MOUNT_RECORD}"
-    assert_output --partial 'destination=/usr/local/share/worktool/herdr'
+    assert_output --partial 'destination=/usr/local/share/worktool/herdr\,readonly'
     refute_output --partial 'type=tmpfs'
     assert [ ! -e "${HOME}/.config/herdr" ]
 }
