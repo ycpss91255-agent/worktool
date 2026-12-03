@@ -56,7 +56,7 @@ worktool/
 │   └── box/             dev 盒生命週期(just box ...)
 │       ├── justfile.box         `box` 命名空間:薄轉發到 assemble.sh / bench.sh / setup.sh / status.sh / enter.sh
 │       ├── assemble.sh          從清單 assemble dev 盒的薄包裝器(--dry-run / --file / --home / --help);建立時指定盒子獨立 HOME
-│       ├── setup.sh             終端自動進盒設定:--auto-enter / --terminal / --box / --distrobox / --dry-run / --help;寫單一設定檔 + Ghostty 受管區塊 `command = '<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box '<盒>'`(wrapper 與 distrobox 都是已 quote 的絕對路徑,#180;不開 tmux、不碰 ~/.tmux.conf,#179),每次另寫 distrobox.conf 受管區塊(進盒時丟掉 TMUX / TMUX_PANE,#179);見 enter.md)
+│       ├── setup.sh             終端自動進盒設定:--auto-enter / --terminal / --box / --distrobox / --dry-run / --help;寫單一設定檔 + Ghostty 受管區塊 `command = '<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box '<盒>'`(wrapper 與 distrobox 都是已 quote 的絕對路徑,#180;直接進盒，不啟動多工器，#179／#1134),每次另寫 distrobox.conf 受管區塊(只對受管盒清除呼叫端 herdr 環境，#1131);見 enter.md)
 │       ├── enter.sh             Ghostty 受管命令與手動進盒共用的包裝層(just box enter):首次啟動偵測(docker inspect StartedAt 零值)、說明 + docker logs 指令 + host log、每 10 秒進度、逾時 / 失敗印原因與復原方式、trap 清背景行程,完成後 exec distrobox enter(#180;--box / --distrobox / --timeout / -- 指令 / --help)
 │       └── status.sh            印出生效的進盒決策、來源(default / user)、受管區塊是否存在,以及受管 command 裡的 wrapper 與 distrobox 是否可執行;repo 搬走或 wrapper 不可執行時提示重跑 just box setup(--help)
 ├── test/
@@ -64,7 +64,7 @@ worktool/
 │   │   ├── log_spec.bats
 │   │   ├── manifest_spec.bats    清單驗證與欄位擷取
 │   │   ├── assemble_spec.bats    assemble 指令組裝(dry-run)+ CLI(--help / 未知選項 exit 2)
-│   │   ├── setup_spec.bats       setup.sh:預設 + 每行 log、user 覆蓋、區塊只寫一次且冪等、沒有 tmux 決策且不碰 ~/.tmux.conf(#179)、--auto-enter no 移除並回報、--dry-run 不寫、CLI、ghostty 執行檔偵測與 distrobox 絕對路徑(#175)(暫時 HOME)
+│   │   ├── setup_spec.bats       setup.sh:預設 + 每行 log、user 覆蓋、區塊只寫一次且冪等、沒有多工器決策且保護 host herdr 設定（#1134）、--auto-enter no 移除並回報、--dry-run 不寫、CLI、ghostty 執行檔偵測與 distrobox 絕對路徑(#175)(暫時 HOME)
 │   │   ├── enter_spec.bats       enter.sh:首次啟動偵測、進度行持續產生、host log、逾時 / 失敗 exit 1 並印 log 最後 20 行與復原方式、成功 / 失敗 / SIGINT / SIGTERM 後沒有遺留背景行程、TTY 原地覆寫、CLI(假 docker / distrobox,#180)
 │   │   ├── status_spec.bats      status.sh:設定檔與來源、受管區塊 present / absent、distrobox 是否還跑得起來(#175)、無設定檔時的預設報告、CLI(暫時 HOME)
 │   │   ├── test_sh_spec.bats     test.sh host 端 CLI:--help、未知選項、無旗標的執行順序與遇錯即停(假 docker 記錄呼叫)
@@ -107,11 +107,11 @@ worktool/
 │   ├── integration/     整合測試(bats):元件協作,在 Docker 內跑
 │   │   ├── smoke_spec.bats
 │   │   ├── assemble_spec.bats    以 mock distrobox 驗證 assemble 接線
-│   │   ├── setup_spec.bats       setup -> status 來回(暫時 HOME):直接進盒且不開 tmux、--auto-enter no、--dry-run、log 與報告一致、受管 command 在桌面式縮減 PATH 下可執行(#175)
-│   │   └── enter_spec.bats       首次進盒端到端:just box enter 經過 enter.sh 顯示進度;setup 寫出的 ghostty command 直接進盒且不開 tmux(假 docker / distrobox,#180)
+│   │   ├── setup_spec.bats       setup -> status 來回(暫時 HOME):直接進盒且不啟動多工器、--auto-enter no、--dry-run、log 與報告一致、受管 command 在桌面式縮減 PATH 下可執行(#175)
+│   │   └── enter_spec.bats       首次進盒端到端:just box enter 經過 enter.sh 顯示進度;setup 寫出的 ghostty command 直接進盒且不啟動多工器(假 docker / distrobox,#180)
 │   ├── system/          系統測試(bats):真實 distrobox 端到端,分兩組
 │   │   ├── real_assemble_spec.bats  shim 組:真實 distrobox 1.8.2.5 + 假容器管理器(不需 DinD)
-│   │   ├── real_enter_env_spec.bats shim 組:真實 distrobox-enter --dry-run,setup.sh 寫的 distrobox.conf 區塊讓進盒請求不帶 host pane 的 TMUX / TMUX_PANE(#179)
+│   │   ├── real_enter_env_spec.bats shim 組:真實 distrobox-enter --dry-run,setup.sh 寫的 distrobox.conf 區塊讓進盒請求不帶 host pane 的 herdr 環境（#1131）
 │   │   ├── real_engine_spec.bats    real-engine 組:真實 docker 引擎(DinD)建出可用 dev 盒
 │   │   └── fixture/
 │   │       └── fake_container_manager.sh  假 docker:逐一參數記錄、可注入失敗
@@ -141,7 +141,7 @@ worktool/
 │   │   └── negative/    empty-red-block.md / wrong-order.md
 │   └── diagram/         README 嵌入的 draw.io 圖;`.drawio.svg` 同時是圖與可編輯原始檔(單一事實來源,
 │       │                純 SVG 文字、無 foreignObject,GitHub 可直接顯示;以 Docker 內的 drawio 匯出,host 不裝 draw.io)
-│       ├── architecture.drawio.svg  架構:host -> distrobox -> dev 盒、盒子 HOME、ghostty -> enter.sh wrapper -> distrobox enter dev -> fish(不自動開 tmux,#179)
+│       ├── architecture.drawio.svg  架構:host -> distrobox -> dev 盒、盒子 HOME、ghostty -> enter.sh wrapper -> distrobox enter dev -> fish(不自動啟動多工器，#179)
 │       ├── flow.drawio.svg          流程:clone -> just test -> just box assemble -> 進盒 -> 日常;CI matrix -> ci-passed
 │       └── milestone.drawio.svg     milestone:M1-M17 順序、每段之間的人類 gate、目前位置
 ├── .agents/             agent 設定的實體檔(repo 層級:不依賴別的 repo、不在使用者層級建立任何東西;#189)
@@ -462,7 +462,7 @@ user config 以 symlink 從 host 帶入;解析、記錄與連結規則見
     入口 `script/test/system-real-entry.sh` 起巢狀 dockerd)內,以同一鎖定版 distrobox
     與**真實 docker 引擎**把交付的 `box/dev.ini` 建成真正的 `dev` 盒
     (`ubuntu:26.04`),斷言 `distrobox enter dev -- rg --version` / `fzf --version`
-    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `command -v tmux` 找不到(#1128:tmux 套件已移除)、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
+    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出映像釘選版本、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
     `distrobox rm -f dev` 清理乾淨;慢(約 2-3 分鐘)。
     測試建立的容器/映像/volume 都在巢狀 daemon 內、隨 runner 銷毀,host daemon
     只留下 runner 映像 `worktool-system-real:local` 與建置快取(見
