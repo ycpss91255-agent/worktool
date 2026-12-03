@@ -29,6 +29,19 @@ _rootless_home_acl_image() {
     printf '%s\n' "${_image}"
 }
 
+_rootless_home_warn_parent() {
+    local _parent="${1%/*}" _mode
+    while :; do
+        _mode="$(stat -c '%a' -- "${_parent:-/}")" || return 0
+        if [[ "${_mode}" != *[1357] ]]; then
+            log_warn "rootless box user may not be able to traverse ${_parent:-/}; choose a path with traversable parents using --home"
+            return 0
+        fi
+        [[ -n "${_parent}" ]] || return 0
+        _parent="${_parent%/*}"
+    done
+}
+
 rootless_home_grant() {
     local _path="$1" _uid _identity _image _program
     _uid="$(id -u)" || return 1
@@ -50,7 +63,8 @@ find /box-home -xdev -type d -user root -exec sh -ec '
 EOF
 )"
     docker run --rm --pull never --user 0:0 --network none --mount "$(_rootless_home_mount "${_path}")" \
-        "${_image}" sh -ec "${_program}" sh "${_uid}" "${_identity}"
+        "${_image}" sh -ec "${_program}" sh "${_uid}" "${_identity}" || return 1
+    _rootless_home_warn_parent "${_path}"
 }
 
 # Called only for a freshly allocated realbox HOME with a recorded owner.
