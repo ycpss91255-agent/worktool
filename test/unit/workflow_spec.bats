@@ -3023,6 +3023,27 @@ SH
     done
 }
 
+@test "pr-loop resume: reuses a registered legacy worktree for the existing branch (#1165)" {
+    _pl_resume_setup
+    _pl_resume_codex_complete
+    local root="${BATS_TEST_TMPDIR}" legacy
+    legacy="${root}/worktree/old name"
+    mkdir -p "${root}/worktree"
+    git -C "${root}/src" worktree move "${root}/.worktree/n" "${legacy}"
+
+    run _pl_resume_run '{"pr":7}'
+    assert_success
+    run jq -cr --arg wt "${legacy}" '[
+        .result.ciState,
+        any(.calls[]; .role == "ci:#7" and (.prompt | contains($wt))),
+        any(.calls[]; (.role | startswith("review:")) and (.prompt | contains($wt)))
+    ]' <<<"${output}"
+    assert_output '["green",true,true]'
+    assert [ ! -e "${root}/.worktree/n" ]
+    run git -C "${legacy}" branch --show-current
+    assert_output b
+}
+
 @test "pr-loop resume: existing PR goes straight to CI and independent review (#386)" {
     _pl_resume_setup
     _pl_resume_codex_complete
