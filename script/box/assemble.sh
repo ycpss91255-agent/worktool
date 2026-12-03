@@ -320,14 +320,13 @@ _assemble_exec() {
                 log_error "unsupported host Herdr config root: ${_host_config}; the dev box masks ${HOME%/}/.config/herdr"
                 return 1
             fi
-        fi
-        _herdr_mounts="$(_herdr_mount_flags)" || return 1
-        # Let the user own a missing mount point instead of having the
-        # container runtime create it through the host HOME bind.
-        if [[ "${_resolved}" -ef "${REPO_ROOT}/${DEFAULT_MANIFEST}" ]] \
-            && ! mkdir -p -- "${HOME%/}/.config/herdr"; then
-            log_error "could not prepare the herdr mount point: ${HOME%/}/.config/herdr"
-            return 1
+            _herdr_mounts="$(_herdr_mount_flags)" || return 1
+            # Let the user own a missing mount point instead of having the
+            # container runtime create it through the host HOME bind.
+            if ! mkdir -p -- "${HOME%/}/.config/herdr"; then
+                log_error "could not prepare the herdr mount point: ${HOME%/}/.config/herdr"
+                return 1
+            fi
         fi
     fi
     log_info "assembling box from ${_resolved}"
