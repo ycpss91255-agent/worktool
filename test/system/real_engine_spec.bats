@@ -1536,10 +1536,17 @@ _assert_herdr_ssh_reaches_listener() {
     run _herdr_host_ssh --remote localhost </dev/null
     assert_failure 1
     _assert_herdr_ssh_targets_listener
+    run grep -F 'ssh: refused to connect to localhost:' "${BATS_TEST_TMPDIR}/host-ssh-refusals"
+    assert_success
+    assert_output --partial '00-worktool-host-guard.conf'
+    : >"${BATS_TEST_TMPDIR}/host-ssh-refusals"
     : >"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
     run _herdr_host_ssh --machine ci-host workspace list
     assert_failure 1
     _assert_herdr_ssh_targets_listener
+    run grep -F 'ssh: refused to connect to localhost:' "${BATS_TEST_TMPDIR}/host-ssh-refusals"
+    assert_success
+    assert_output --partial '00-worktool-host-guard.conf'
 
     # Herdr can collapse the proxy's stderr into a transport error. The TCP
     # control is the only connection sshd should have received.
