@@ -22,7 +22,7 @@ _prepare_realbox_doc_stubs() {
     cat >"${bin}/just" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "${1:-}" == verify ]]; then
+if [[ "${1:-}" == test && "${2:-}" == realbox ]]; then
     if [[ -n "${DOC_EXTRA_STDOUT:-}" ]]; then printf '%s\n' "${DOC_EXTRA_STDOUT}"; fi
     if [[ -n "${DOC_EXTRA_STDERR:-}" ]]; then printf '%s\n' "${DOC_EXTRA_STDERR}" >&2; fi
     if [[ "${DOC_MOVE_RECIPE:-0}" == 1 ]]; then
@@ -116,7 +116,7 @@ _assert_realbox_doc_streams() {
         block { sub(/^      /, ""); print }' <<<"${section}")"
     [[ -n "${expected}" ]] || return 1
     [[ "${expected}" == *"box-state before-cleanup: home=1 herdr=1"* ]] || return 1
-    run --separate-stderr just verify realbox --allow-real-box 5.1
+    run --separate-stderr just test realbox --allow-real-box 5.1
     if ! assert_success; then printf '%s\n' "${stderr}"; return 1; fi
     actual="${output}"$'\nrc=0'
     assert_equal "$(printf '%s\n' "${actual}" | _normalize_realbox_doc_output)" \

@@ -14,8 +14,7 @@ def default_kind:
          .recipes.default.body as $body |
          (["@just --justfile '", [["call", "source_file"]], "' --list"]) as $self |
          (["@just --justfile " + $source + " --list"]) as $literal |
-         ($body == [$self] or $body == [$literal] or
-          $body == [$self, ["@echo 'NOTE: listing checks does not run verification.'"]]) then "list"
+         ($body == [$self] or $body == [$literal]) then "list"
     elif .recipes.default.body == [["./script/test/test.sh"]] then "all"
     else "unknown" end;
 
