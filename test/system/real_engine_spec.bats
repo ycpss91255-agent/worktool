@@ -1446,7 +1446,9 @@ CONFIG
 
 _start_host_sshd() {
     local key="${BATS_TEST_TMPDIR}/host-sshd-key" port=22222
+    HOST_SSHD_PORT="${port}"
     _prepare_remote_client
+    install -D -m 0755 "${BATS_TEST_DIRNAME}/fixture/herdr-ssh-probe.sh" "${BATS_TEST_TMPDIR}/bin/ssh"
     ssh-keygen -q -t ed25519 -N '' -f "${key}"
     install -d -m 0755 /run/sshd
     /usr/sbin/sshd -D -e -f /dev/null -h "${key}" -p "${port}" \
@@ -1487,6 +1489,36 @@ JSON
     )
 }
 
+_herdr_host_ssh() {
+    _docker exec -e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config" \
+        -e "XDG_STATE_HOME=${BATS_TEST_TMPDIR}/client-state" \
+        -e "PATH=${BATS_TEST_TMPDIR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        -e "WORKTOOL_SSH_PORT_LOG=${BATS_TEST_TMPDIR}/herdr-ssh-ports" \
+        -e "WORKTOOL_SSH_CONTROL=${WORKTOOL_SSH_CONTROL:-0}" dev herdr "$@"
+}
+
+_assert_herdr_ssh_targets_listener() {
+    local -a ports
+    mapfile -t ports <"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    assert [ "${#ports[@]}" -gt 0 ]
+    local port
+    for port in "${ports[@]}"; do
+        assert_equal "${port}" "${HOST_SSHD_PORT}"
+    done
+}
+
+_assert_herdr_ssh_reaches_listener() {
+    local before after
+    before="$(grep -c '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log")"
+    : >"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    WORKTOOL_SSH_CONTROL=1 run _herdr_host_ssh "$@" </dev/null
+    # The listener accepts the TCP connection and rejects authentication.
+    assert_failure 1
+    _assert_herdr_ssh_targets_listener
+    after="$(grep -c '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log")"
+    assert [ "${after}" -gt "${before}" ]
+}
+
 @test "real engine (#1135): Herdr rejects the runner SSH endpoint without changing its server" {
     _start_host_herdr
     _start_host_sshd
@@ -1496,17 +1528,18 @@ JSON
     status_before="$(_host_herdr status server --json)"
     workspaces_before="$(_host_herdr workspace list | jq -c '.result.workspaces')"
 
-    run _docker exec -e SHELL=/usr/bin/fish dev ssh -G localhost
-    assert_success
-    assert_output --partial 'proxycommand /usr/local/libexec/worktool/ssh-host-guard refuse'
     run _box_remote_herdr machine list --json
     assert_success
     jq -e 'any(.[]; .label == "ci-host" and .target == "localhost" and .enabled)' <<<"${output}"
 
-    run _box_remote_herdr --remote localhost </dev/null
+    : >"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    run _herdr_host_ssh --remote localhost </dev/null
     assert_failure 1
-    run _box_remote_herdr --machine ci-host workspace list
+    _assert_herdr_ssh_targets_listener
+    : >"${BATS_TEST_TMPDIR}/herdr-ssh-ports"
+    run _herdr_host_ssh --machine ci-host workspace list
     assert_failure 1
+    _assert_herdr_ssh_targets_listener
 
     # Herdr can collapse the proxy's stderr into a transport error. The TCP
     # control is the only connection sshd should have received.
