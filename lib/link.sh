@@ -37,6 +37,7 @@
 #   link_entries                   -> defaults + `link=` entries, deduped
 #   link_legacy <box_home>         -> old default links (.ssh) still in the box HOME
 #   link_state <rel> <box_home>    -> linked | missing-source | unsafe-source | blocked | absent
+#   link_check_herdr_home <box_home> -> 1 when an existing path would share runtime state
 #   link_apply <box_home>          -> make the links; 1 when one could not be made
 #
 # This is a library: it defines functions and must be sourced, not executed.
@@ -126,6 +127,34 @@ _link_parent_unsafe() {
         fi
     done
     return 1
+}
+
+# A prior link= may already have linked runtime state. Check before create
+# so assemble never reports success with such a HOME or removes user files.
+link_check_herdr_home() {
+    local _box_home="$1" _path _unsafe
+    if _unsafe="$(_link_parent_unsafe .config/herdr/sessions/herdr.sock "${_box_home}")" \
+        || _unsafe="$(_link_parent_unsafe .local/state/herdr/client/endpoints.json "${_box_home}")"; then
+        log_error "link: private herdr directory required at ${_unsafe}; resolve the existing path before assembling"
+        return 1
+    fi
+    for _path in .config/herdr/herdr.sock .config/herdr/herdr-client.sock .config/herdr/plugins.json; do
+        if [[ -L "${_box_home}/${_path}" ]]; then
+            log_error "link: private herdr state required at ${_box_home}/${_path}; resolve the existing symlink before assembling"
+            return 1
+        fi
+    done
+    for _path in .config/herdr/sessions .local/state/herdr/client; do
+        [[ -d "${_box_home}/${_path}" ]] || continue
+        if ! _unsafe="$(find "${_box_home}/${_path}" -type l -print -quit)"; then
+            log_error "link: could not inspect private herdr state under ${_box_home}/${_path}"
+            return 1
+        fi
+        if [[ -n "${_unsafe}" ]]; then
+            log_error "link: private herdr state required at ${_unsafe}; resolve the existing symlink before assembling"
+            return 1
+        fi
+    done
 }
 
 # The box can follow a host symlink only when the target is visible under

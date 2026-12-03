@@ -290,6 +290,9 @@ _assemble_exec() {
     fi
 
     _check_existing_box || return 1
+    if [[ "${BOX_HOME}" != "$(home_normalize "${HOME}")" ]]; then
+        link_check_herdr_home "${BOX_HOME}" || return 1
+    fi
     log_info "assembling box from ${_resolved}"
     local _rc=0
     # distrobox-create records SHELL's basename; init resolves fish in-box.
