@@ -9,8 +9,8 @@
 #   `distrobox assemble create` -> real `distrobox-create` run, and the
 #   request that actually reaches the container manager carries container
 #   name `dev`, image `ubuntu:26.04`, and the manifest's additional_packages
-#   (`ripgrep fzf fish` - M3, issue #160, adds tmux and fish as the
-#   auto-enter prerequisite), which distrobox hands to its in-container
+#   (`ripgrep fzf fish`, with fish as the auto-enter prerequisite from
+#   M3, issue #160), which distrobox hands to its in-container
 #   entrypoint (distrobox-init) as `--additional-packages`. A manager
 #   failure on `create` propagates back through the wrapper as a non-zero
 #   exit.
@@ -25,7 +25,7 @@
 #
 # WHAT THIS DOES NOT PROVE (see doc/manifest.md)
 #   - that ubuntu:26.04 can actually be pulled,
-#   - that ripgrep/fzf/tmux/fish actually install inside the box
+#   - that the additional packages install inside the box
 #     (distrobox-init never runs here - no container is ever started),
 #   - that the resulting box is usable (`distrobox enter dev -- rg --version`).
 #   Those need a real container manager and are proven by the real-engine
