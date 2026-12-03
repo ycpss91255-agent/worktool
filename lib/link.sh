@@ -232,7 +232,10 @@ link_herdr_mount_sources() {
     local _rel _source
     while IFS= read -r _rel; do
         _source="${HOME%/}/${_rel}"
-        [[ -f "${_source}" || -d "${_source}" ]] || continue
+        case "${_rel##*/}" in
+            shell|plugins) [[ -d "${_source}" ]] || continue ;;
+            *) [[ -f "${_source}" ]] || continue ;;
+        esac
         if ! _link_herdr_source_unsafe "${_source}"; then
             printf '%s\n' "${_rel}"
         fi
