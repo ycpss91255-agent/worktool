@@ -371,3 +371,15 @@ _host_fingerprint() {
     done
 }
 
+@test "assemble links individual herdr settings and keeps runtime paths private (#1137)" {
+    local config="${HOME}/.config/herdr" entry
+    mkdir -p "${config}/"{shell,plugins,sessions/host-probe}
+    touch "${config}/"{config.toml,status.sh,lib_stat.sh,herdr.sock}
+    run link_apply "${BOX_HOME}"
+    assert_success
+    for entry in config.toml status.sh lib_stat.sh shell plugins; do
+        assert_equal "$(readlink "${BOX_HOME}/.config/herdr/${entry}")" "${config}/${entry}"
+    done
+    [[ -d "${BOX_HOME}/.config/herdr" && ! -L "${BOX_HOME}/.config/herdr" ]]
+    [[ ! -e "${BOX_HOME}/.config/herdr/herdr.sock" && ! -e "${BOX_HOME}/.config/herdr/sessions" ]]
+}
