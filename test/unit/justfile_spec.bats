@@ -55,7 +55,7 @@ _make_repo_copy() {
     cp "${REPO_ROOT}/justfile" "${COPY}/justfile"
     cp -R "${REPO_ROOT}/script" "${REPO_ROOT}/lib" "${REPO_ROOT}/box" "${COPY}/"
     mkdir -p "${COPY}/.agents/script"
-    cp "${REPO_ROOT}/.agents/script/job.sh" "${REPO_ROOT}/.agents/script/justfile.job" "${COPY}/.agents/script/"
+    cp "${REPO_ROOT}/.agents/script/job.sh" "${REPO_ROOT}"/.agents/script/justfile.* "${COPY}/.agents/script/"
     cp -R "${REPO_ROOT}/.agents/script/worktree" "${COPY}/.agents/script/"
 }
 
