@@ -1449,7 +1449,7 @@ _start_host_sshd() {
     install -d -m 0755 /run/sshd
     /usr/sbin/sshd -D -e -f /dev/null -h "${key}" -p "${port}" \
         -o ListenAddress=127.0.0.1 -o PidFile=none -o AuthorizedKeysFile=none \
-        -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+        -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o LogLevel=VERBOSE \
         </dev/null >"${BATS_TEST_TMPDIR}/host-sshd.log" 2>&1 3>&- &
     HOST_SSHD_PID=$!
     local deadline=$((SECONDS + 10))
@@ -1462,6 +1462,14 @@ _start_host_sshd() {
         sleep 0.1
     done
     kill -0 "${HOST_SSHD_PID}"
+    # Wait for the successful TCP control probe to appear in sshd's log.
+    until grep -q '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log"; do
+        if (( SECONDS >= deadline )); then
+            cat "${BATS_TEST_TMPDIR}/host-sshd.log"
+            fail "the runner SSH listener did not log the TCP control probe"
+        fi
+        sleep 0.1
+    done
     printf 'Host localhost\n    Port %s\n    BatchMode yes\n    ConnectTimeout 5\n' "${port}" \
         >"${REMOTE_HERDR_SSH_DIR}/config"
 }
@@ -1486,12 +1494,23 @@ JSON
     status_before="$(_host_herdr status server --json)"
     workspaces_before="$(_host_herdr workspace list | jq -c '.result.workspaces')"
 
+    run _docker exec -e SHELL=/usr/bin/fish dev ssh -G localhost
+    assert_success
+    assert_output --partial 'proxycommand /usr/local/libexec/worktool/ssh-host-guard refuse'
+    run _box_remote_herdr machine list --json
+    assert_success
+    jq -e 'any(.[]; .label == "ci-host" and .target == "localhost" and .enabled)' <<<"${output}"
+
     run _box_remote_herdr --remote localhost </dev/null
-    assert_failure
-    assert_output --partial '00-worktool-host-guard.conf'
+    assert_failure 1
     run _box_remote_herdr --machine ci-host workspace list
-    assert_failure
-    assert_output --partial '00-worktool-host-guard.conf'
+    assert_failure 1
+
+    # Herdr can collapse the proxy's stderr into a transport error. The TCP
+    # control is the only connection sshd should have received.
+    run grep -c '^Connection from ' "${BATS_TEST_TMPDIR}/host-sshd.log"
+    assert_success
+    assert_output 1
 
     kill -0 "${HOST_HERDR_PID}"
     assert_equal "$(_host_herdr status server --json)" "${status_before}"
