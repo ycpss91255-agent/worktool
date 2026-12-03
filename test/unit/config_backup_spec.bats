@@ -117,7 +117,9 @@ BASH
     cfgbk_restore_one tmux-conf
     cmp -- "${original}" "${config}"
     assert_equal "$(stat -c %a "${config}")" 640
+}
 
+@test "#1136: acceptance documents the historical tmux-conf backup" {
     run grep -F "歷史備份中的 \`tmux-conf\`" "${REPO_ROOT}/doc/acceptance.md"
     assert_success
 }
