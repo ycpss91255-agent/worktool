@@ -1318,10 +1318,14 @@ PROBE
     mkdir -p "${shell_dir}"
     cat >"${shell_dir}/herdr-machine.bash" <<'HELPER'
 worktool_herdr_machine_probe() { printf '%s\n' 'sh machine helper'; }
+worktool_herdr_machine_status() { herdr machine status "$1" --json; }
 HELPER
     cat >"${shell_dir}/herdr-machine.fish" <<'HELPER'
 function worktool_herdr_machine_probe
     echo 'fish machine helper'
+end
+function worktool_herdr_machine_status
+    herdr machine status $argv[1] --json
 end
 HELPER
     run timeout "${ASSEMBLE_TIMEOUT}" "${ASSEMBLE}" </dev/null
@@ -1512,6 +1516,7 @@ JSON
     run _docker exec "${env_args[@]}" dev fish -c 'worktool_herdr_machine_status ci-remote'
     assert_success
     jq -e 'any(.[]; .label == "ci-remote" and .status == "reachable")' <<<"${output}"
+    diagnostic_lines remote-herdr "sh, Bash and fish helpers reported ci-remote reachable"
 }
 
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
