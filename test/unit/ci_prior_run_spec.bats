@@ -83,7 +83,7 @@ _green_jobs() {
     assert_output 810
 }
 
-@test "a fork code run still going is pending and the legacy name still needs the PR field (#1172)" {
+@test "a fork code run still going is pending (#1172)" {
     run ci_prior_run_select 900 7 < <(
         _run 800 40 completed 'CI code run' ''
         _run 810 41 in_progress 'CI code run · PR #7 · fork title' ''
