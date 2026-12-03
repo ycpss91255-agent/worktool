@@ -4179,10 +4179,17 @@ test unit test/unit/pending.bats'
     local root="${BATS_TEST_TMPDIR}"
     git -C "${root}/src" worktree remove "${root}/worktree/n"
     git -C "${root}/src" branch -D b
+    run just --justfile "${root}/src/justfile" job help
+    assert_success
+    assert_output "job help"
+
     run _pl_resume_run '{"implementer":"claude"}'
     assert_success
-    run jq -e '.result.blockingLeft == ["base 分支缺少 job 模組，先同步 main"] and
-        ([.calls[].role | test("^(implement|gates|gate-fix):")] | any | not)' <<<"$output"
+    local result="$output"
+    run jq -c '.result.blockingLeft' <<<"$result"
+    assert_success
+    assert_output '["base 分支缺少 job 模組，先同步 main"]'
+    run jq -e '[.calls[].role | test("^(implement|gates|gate-fix):")] | any | not' <<<"$result"
     assert_success
     assert [ ! -e "${root}/worktree/n" ]
 }
