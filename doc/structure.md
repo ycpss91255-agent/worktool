@@ -401,7 +401,7 @@ namespace 與 recipe 前的選項），可能連純文字提及或 help 也拒�
 | `just test ui [args]` | `./script/verify/ui.sh [args]`（檢查 box 動詞與 help） |
 | `just test gate [args]` | `./script/verify/gate.sh [args]`（檢查自動 gate 與 TDD 證據） |
 | `just test evidence [args]` | `./script/verify/evidence.sh [args]`（查驗 M3 外部 CI 與流程證據） |
-| `just test realbox [args]` | `./script/verify/realbox.sh [args]`（在測試機直接執行實機驗收；需 `--allow-real-box`） |
+| `just test realbox [args]` | `./script/verify/realbox.sh [args]`（在測試機直接執行實機驗收；需 `--allow-real-box`）。5.2 視窗搜尋預算為 20 秒，清理共用期限為 10 秒，詳見 [驗收](acceptance.md) |
 | `just test publish [args] <紀錄檔>` | `./script/verify/publish.sh [args] <紀錄檔>`（開發機發佈實機紀錄到 #22 並逐位元組讀回驗證；測試機不需要 gh） |
 | `just box` | 列出 box 的動詞(`just --justfile script/box/justfile.box --list`) |
 | `just box assemble [args]` | `./script/box/assemble.sh [args]`(`--dry-run`、`--file <清單>`、`--home <路徑>`、`--help`) |
