@@ -1,5 +1,5 @@
 # Shared external-tool adapters for realbox window and documentation specs.
-REALBOX_FAKED_TOOLS=(distrobox just gh jq loginctl git)
+REALBOX_FAKED_TOOLS=(distrobox just gh jq loginctl git docker)
 REALBOX_SHIMMED_TOOLS=(mkdir grep cut wc sort sha256sum readlink tee mktemp id date uname cp mv rm awk)
 
 _prepare_realbox_tools() {
@@ -87,6 +87,16 @@ _fake_window_process() {
     cat >"${STUBS}/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1" == info ]]; then
+    printf '%s\n' "${FAKE_DOCKER_SECURITY:-name=seccomp}"
+    exit 0
+fi
+if [[ "$1" == run && -n "${FAKE_ROOTLESS_HOME:-}" ]]; then
+    [[ "$*" == *"source=${FAKE_ROOTLESS_HOME}\""*'find /box-home -xdev -mindepth 1 -delete' ]] || exit 2
+    [[ "${FAKE_ROOTLESS_CLEANUP_RC:-0}" == 0 ]] || exit "${FAKE_ROOTLESS_CLEANUP_RC}"
+    rm -r -- "${FAKE_ROOTLESS_HOME}/.ssh"
+    exit 0
+fi
 [[ "$*" == "exec ${FAKE_BOX_NAME:-dev} readlink /proc/self/ns/mnt" ]] || exit 2
 printf '%s\n' "${FAKE_DEV_NS-mnt:[200]}"
 exit "${FAKE_DEV_NS_RC:-0}"

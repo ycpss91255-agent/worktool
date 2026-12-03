@@ -2725,6 +2725,32 @@ STUB
     assert_line "just box assemble --home $(_backup_dir)/box-home"
 }
 
+@test "5.2: rootless Docker uses a sibling HOME and retries private state cleanup" {
+    _auto_window_tools
+    export FAKE_DOCKER_SECURITY=name=rootless
+    local _backup
+    _backup="$(_backup_dir)"
+    export FAKE_ROOTLESS_HOME="${_backup}.box-home"
+    _realbox_quiet 5.2.1
+    run "${REALBOX}" --allow-real-box 5.2.2
+    assert_success
+    run cat "${STATE}/calls.log"
+    assert_line "just box assemble --home ${FAKE_ROOTLESS_HOME}"
+    assert_equal "$(stat -c %a "${_backup}")" 700
+    mkdir -m 700 "${FAKE_ROOTLESS_HOME}/.ssh"
+    touch "${FAKE_ROOTLESS_HOME}/.ssh/key"
+
+    FAKE_ROOTLESS_CLEANUP_RC=1 run _restore_input 4242
+    assert_failure 1
+    assert_line "box-state after-cleanup: home=1 herdr=0"
+    [ -d "${_backup}" ]
+    [ -f "${FAKE_ROOTLESS_HOME}/.ssh/key" ]
+    run _restore_input 4242
+    assert_success
+    assert_line "box-state after-cleanup: home=0 herdr=0"
+    [ ! -e "${FAKE_ROOTLESS_HOME}" ]
+}
+
 @test "single source: acceptance backup paths equal every file real setup writes" {
     local _home="${BATS_TEST_TMPDIR}/product-home" _actual _expected _name
     local _just
