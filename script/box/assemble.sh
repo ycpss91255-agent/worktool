@@ -73,6 +73,8 @@ source "${LIB_DIR}/manifest.sh"
 source "${LIB_DIR}/home.sh"
 # shellcheck source=link.sh
 source "${LIB_DIR}/link.sh"
+# shellcheck source=rootless_home.sh
+source "${LIB_DIR}/rootless_home.sh"
 
 # Default manifest, relative to the repo root. It is resolved to a concrete
 # path at run time (see _resolve_manifest): `box/dev.ini` when invoked from the
@@ -311,9 +313,24 @@ _assemble_exec() {
     fi
 
     _check_existing_box || return 1
-    local _herdr_mounts=""
+    local _herdr_mounts="" _rootless=1 _manager _host_home _box_home
     if [[ "${BOX_HOME}" != "$(home_normalize "${HOME}")" ]]; then
         link_check_herdr_home "${BOX_HOME}" || return 1
+        _manager="$(_home_manager)" || return 1
+        _rootless=0
+        rootless_home_engine "${_manager}" || _rootless=$?
+        if [[ "${_rootless}" -eq 2 ]]; then
+            log_error "could not check Docker's security options"
+            return 1
+        fi
+        if [[ "${_rootless}" -eq 0 ]]; then
+            _host_home="$(realpath -m -- "${HOME}")" || return 1
+            _box_home="$(realpath -m -- "${BOX_HOME}")" || return 1
+            if [[ "${_box_home}" == / || "${_host_home}/" == "${_box_home}/"* ]]; then
+                log_error "rootless Docker needs a dedicated box HOME: ${BOX_HOME}"
+                return 1
+            fi
+        fi
         if [[ "${_resolved}" -ef "${REPO_ROOT}/${DEFAULT_MANIFEST}" ]]; then
             local _host_config="${XDG_CONFIG_HOME:-${HOME%/}/.config}"
             if [[ "${_host_config%/}" != "${HOME%/}/.config" ]]; then
@@ -347,7 +364,11 @@ _assemble_exec() {
         return 1
     fi
     config_log info "recorded box home in "
-    _assemble_link
+    _assemble_link || return 1
+    if [[ "${_rootless}" -eq 0 ]] && ! rootless_home_grant "${_box_home}"; then
+        log_error "could not grant access to the rootless box HOME: ${BOX_HOME}"
+        return 1
+    fi
 }
 
 # Link the user config into the box HOME (issue #199, lib/link.sh): only

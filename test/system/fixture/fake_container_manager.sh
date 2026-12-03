@@ -20,6 +20,7 @@
 # call on the manager; read from the upstream sources):
 #   version, --version         plausible "Docker version ..." line, exit 0
 #   ps ...                     no containers (empty list), exit 0
+#   info ...                   security options for rootful Docker
 #   inspect ...                object does not exist: "[]" + error, exit 1
 #                              (so distrobox proceeds to pull + create)
 #   pull <image>               succeeds, exit 0
@@ -68,6 +69,10 @@ case "${1:-}" in
         ;;
     ps)
         # distrobox-list: `ps -a --no-trunc --format ...` -> no containers.
+        exit 0
+        ;;
+    info)
+        printf '%s\n' name=seccomp
         exit 0
         ;;
     inspect)

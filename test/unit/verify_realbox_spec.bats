@@ -1750,6 +1750,7 @@ _fake_unreadable_dev_init() {
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
+    'info --format '*) printf '%s\n' name=seccomp ;;
     'inspect --type container --format {{.State.Pid}} dev') printf '4343\n' ;;
     'exec dev readlink /proc/self/ns/mnt')
         printf '%s\n' "${FAKE_ENGINE_NS-mnt:[200]}"
@@ -2723,6 +2724,32 @@ STUB
     assert_success
     run cat "${STATE}/calls.log"
     assert_line "just box assemble --home $(_backup_dir)/box-home"
+}
+
+@test "5.2: rootless Docker uses a sibling HOME and retries private state cleanup" {
+    _auto_window_tools
+    export FAKE_DOCKER_SECURITY=name=rootless
+    local _backup
+    _backup="$(_backup_dir)"
+    export FAKE_ROOTLESS_HOME="${_backup}.box-home"
+    _realbox_quiet 5.2.1
+    run "${REALBOX}" --allow-real-box 5.2.2
+    assert_success
+    run cat "${STATE}/calls.log"
+    assert_line "just box assemble --home ${FAKE_ROOTLESS_HOME}"
+    assert_equal "$(stat -c %a "${_backup}")" 700
+    mkdir -m 700 "${FAKE_ROOTLESS_HOME}/.ssh"
+    touch "${FAKE_ROOTLESS_HOME}/.ssh/key"
+
+    FAKE_ROOTLESS_CLEANUP_RC=1 run _restore_input 4242
+    assert_failure 1
+    assert_line "box-state after-cleanup: home=1 herdr=0"
+    [ -d "${_backup}" ]
+    [ -f "${FAKE_ROOTLESS_HOME}/.ssh/key" ]
+    run _restore_input 4242
+    assert_success
+    assert_line "box-state after-cleanup: home=0 herdr=0"
+    [ ! -e "${FAKE_ROOTLESS_HOME}" ]
 }
 
 @test "single source: acceptance backup paths equal every file real setup writes" {
@@ -5628,7 +5655,7 @@ STUB
 _path_no_github() {
     local _tool _path="${BATS_TEST_TMPDIR}/no-github"
     mkdir -p "${_path}"
-    for _tool in env bash dirname realpath ghostty distrobox just git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
+    for _tool in env bash dirname realpath ghostty distrobox docker just git mktemp timeout awk grep cut sort wc tee date uname mkdir ln find cmp sha256sum cp mv rm readlink id rmdir cat ps stat touch gapplication sleep kill; do
         ln -sf "$(type -P "${_tool}")" "${_path}/${_tool}"
     done
     printf '%s\n' "${_path}"

@@ -70,6 +70,7 @@ setup() {
     cat >"${MOCKBIN}/docker" <<'EOF'
 #!/bin/sh
 [ "$1" = ps ] && exit 0
+if [ "$1" = info ]; then printf '%s\n' name=seccomp; exit 0; fi
 exit 2
 EOF
     chmod +x "${MOCKBIN}/distrobox" "${MOCKBIN}/docker"

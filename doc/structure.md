@@ -21,6 +21,7 @@ worktool/
 │   ├── commit_email.sh  commit email 判斷:author 必須是 GitHub noreply,committer 為 noreply 或 noreply@github.com(格式判斷為純函式,#234);`<id>+<帳號>` 的 ID 須是該帳號的 GitHub ID(只有 commit_email_lookup_id 呼叫 gh,查詢失敗即擋,#515)(commit_email_evaluate / commit_email_range)
 │   ├── config_backup.sh 驗收設定檔備份與還原
 │   ├── distrobox_manager.sh 容器管理器解析
+│   ├── rootless_home.sh  rootless Docker 盒 HOME 的 ACL 與 realbox 專用清理
 │   ├── guard.sh         失敗封閉的狀態原語，區分不存在與無法判定，避免失敗被當作通過
 │   ├── head_sha.sh      驗收紀錄的 commit：取完整 head SHA 與確認工作樹乾淨，失敗封閉(#1096)
 │   ├── realbox_interrupt.sh 實機驗收中斷清理
@@ -113,6 +114,7 @@ worktool/
 │   │   ├── real_assemble_spec.bats  shim 組:真實 distrobox 1.8.2.5 + 假容器管理器(不需 DinD)
 │   │   ├── real_enter_env_spec.bats shim 組:真實 distrobox-enter --dry-run,setup.sh 寫的 distrobox.conf 區塊讓進盒請求不帶 host pane 的 herdr 環境（#1131）
 │   │   ├── real_engine_spec.bats    real-engine 組:真實 docker 引擎(DinD)建出可用 dev 盒
+│   │   ├── rootless/     獨立 rootless DinD runner 與盒 HOME、SSH 及 herdr 回歸測試（#1202）
 │   │   └── fixture/
 │   │       └── fake_container_manager.sh  假 docker:逐一參數記錄、可注入失敗
 │   ├── acceptance/      交付/驗收測試(bats):跑交付的公開入口
@@ -123,6 +125,7 @@ worktool/
 │       └── hook.bash    hook spec 共用:hook_json / run_hook / disable_line
 ├── dockerfile/
 │   ├── Dockerfile.box   system-real 測試盒映像的 herdr 層:BASE_IMAGE 上疊釘選的 herdr(#1126)
+│   ├── Dockerfile.rootless-home  rootless Docker 盒 HOME 的離線 ACL 輔助映像（#1202）
 │   ├── Dockerfile.agent  `just dev agent codex` 的 docker 容器映像:bash + git + jq + just + docker CLI + 鎖定版 codex(#1163)
 │   ├── Dockerfile.test  測試映像(bash + bats + shellcheck + just + jq + 鎖定版 distrobox)
 │   └── Dockerfile.system-real  DinD runner 映像(docker:29.8.0-dind + bash + bats 1.14.0 + 同一鎖定版 distrobox)

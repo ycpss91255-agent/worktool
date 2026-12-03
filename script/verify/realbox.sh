@@ -85,6 +85,8 @@ source "${LIB_DIR}/verify_run.sh"
 source "${LIB_DIR}/manifest.sh"
 # shellcheck source=lib/distrobox_manager.sh
 source "${LIB_DIR}/distrobox_manager.sh"
+# shellcheck source=lib/rootless_home.sh
+source "${LIB_DIR}/rootless_home.sh"
 # shellcheck source=lib/head_sha.sh
 source "${LIB_DIR}/head_sha.sh"
 # shellcheck source=lib/realbox_record.sh
@@ -271,6 +273,49 @@ _finish_box_confirmation() {
     _confirm_box_ownership "${dir}" "${mode}"
 }
 
+# A rootless Docker box cannot traverse the private backup directory. Use
+# an adjacent HOME and record its identity before allowing later cleanup.
+_owned_box_home() {
+    if [[ -f "$1/rootless-home" ]]; then
+        printf '%s.box-home\n' "$1"
+    else
+        printf '%s/box-home\n' "$1"
+    fi
+}
+
+_rootless_home_owned() {
+    local _dir="$1" _path="$1.box-home" _identity
+    # The identity marker lives in the user's 0700 backup or scratch directory.
+    # The path checks and stat are separate, so cleanup verifies the identity
+    # again after Docker binds the sibling HOME.
+    [[ -d "${_path}" && ! -L "${_path}" && -O "${_path}" && ! -L "${_dir}/rootless-home" ]] || return 1
+    _identity="$(stat -c '%d:%i' -- "${_path}")" || return 1
+    [[ "${_identity}" == "$(<"${_dir}/rootless-home")" ]]
+}
+
+_prepare_owned_box_home() {
+    local _dir="$1" _manager _rc=0
+    _manager="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}")" || return 1
+    rootless_home_engine "${_manager}" guard_timed "${TIMEOUT_SHORT}" || _rc=$?
+    case "${_rc}" in
+        0) ;;
+        1) return 0 ;;
+        *) guard_fail "cannot determine whether Docker is rootless"; return 1 ;;
+    esac
+    if [[ -e "${_dir}/rootless-home" || -L "${_dir}/rootless-home" ]]; then
+        _rootless_home_owned "${_dir}" || {
+            guard_fail "cannot confirm ownership of the rootless box HOME at ${_dir}.box-home"
+            return 1
+        }
+        return 0
+    fi
+    mkdir -m 700 -- "${_dir}.box-home" || return 1
+    if ! stat -c '%d:%i' -- "${_dir}.box-home" >"${_dir}/rootless-home"; then
+        rmdir -- "${_dir}.box-home" || log_warn "could not remove empty box HOME at ${_dir}.box-home"
+        return 1
+    fi
+}
+
 # Keep the actual assemble result even when supervision returns a signal.
 _assemble_owned_box() {
     # Only this invocation may finish confirmation after stopping its children.
@@ -282,6 +327,7 @@ _assemble_owned_box() {
         trap 'exit 129' HUP
         cd -- "${REPO_ROOT}" || exit 1
         _refuse_preexisting_box "No ownership without confirmed absence." || exit 1
+        _prepare_owned_box_home "$1" || exit 1
         : >"$1/assemble-started" || exit 1
         verify_run "${TIMEOUT_LONG}" bash -c "
             set -euo pipefail
@@ -291,11 +337,11 @@ _assemble_owned_box() {
             mkdir -p -- \"\${dir}/assemble-tmp\" || {
                 guard_fail \"cannot create assemble temp dir at \${dir}/assemble-tmp\" || exit 2
             }
-            TMPDIR=\"\${dir}/assemble-tmp\" just box assemble --home \"\${dir}/box-home\" || exit 1
+            TMPDIR=\"\${dir}/assemble-tmp\" just box assemble --home \"\$2\" || exit 1
             : >\"\${dir}/assemble-success\" || {
                 guard_fail \"cannot record assemble success at \${dir}/assemble-success\" || exit 2
             }
-        " _ "$1" || rc=$?
+        " _ "$1" "$(_owned_box_home "$1")" || rc=$?
         verify_restore_allowed || exit 1
         # Deadline cleanup can kill the inner shell before it reports failure.
         # Report from the surviving supervisor after its process group stops.
@@ -346,7 +392,11 @@ _drop_owned_box() {
 # Address the confirmed container ID and the run-private default socket.
 # Wait for the socket to disappear before removal can hide a failed stop.
 _stop_owned_herdr() {
-    local dir="$1" home="$1/box-home" manager id current_id uid gid deadline rc=0
+    local dir="$1" home manager id current_id uid gid deadline rc=0
+    home="$(_owned_box_home "${dir}")"
+    if [[ -f "${dir}/rootless-home" && ( -e "${home}" || -L "${home}" ) ]]; then
+        _rootless_home_owned "${dir}" || return 1
+    fi
     local socket="${home}/.config/herdr/herdr.sock"
     [[ -e "${socket}" || -L "${socket}" ]] || return 0
     current_id="$(guard_box_id "${BOX}" "${TIMEOUT_SHORT}")" || rc=$?
@@ -393,6 +443,26 @@ _box_state_cleanup() {
     _box_state_report after-cleanup "${_home}" || _rc=1
     [[ "${_rc}" -eq 0 ]] || guard_fail "box HOME state survived cleanup at ${_home}"
     return "${_rc}"
+}
+
+_owned_box_home_cleanup() {
+    local _dir="$1" _home
+    _home="$(_owned_box_home "${_dir}")"
+    if [[ -f "${_dir}/rootless-home" && ( -e "${_home}" || -L "${_home}" ) ]]; then
+        _rootless_home_owned "${_dir}" || {
+            guard_fail "cannot confirm ownership of the rootless box HOME at ${_home}"
+            return 1
+        }
+        _box_state_report before-cleanup "${_home}" || return 1
+        if ! rootless_home_empty "${_home}" "${TIMEOUT_SHORT}" "$(<"${_dir}/rootless-home")" \
+            || ! rmdir -- "${_home}"; then
+            _box_state_report after-cleanup "${_home}" || guard_fail "box HOME state survived cleanup at ${_home}"
+            return 1
+        fi
+        _box_state_report after-cleanup "${_home}"
+        return
+    fi
+    _box_state_cleanup "${_home}"
 }
 
 # Keep a NUL-delimited inventory: filenames and sockets need no text parsing.
@@ -571,7 +641,7 @@ _51_cleanup() {
             || { guard_fail "box '${BOX}' survived cleanup -- remove it by hand"; _crc=1; }
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
-        _box_state_cleanup "${_51_W}/box-home" || _crc=1
+        _owned_box_home_cleanup "${_51_W}" || _crc=1
         _host_state_cleanup "${_51_W}" || _crc=1
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
@@ -1357,13 +1427,16 @@ _52_remove_owned_box() {
     if [[ ! -e "${CFGBK_B}/created-box" ]]; then
         printf 'dev-untouched=1\n'
         log_info "this run has no confirmed box ownership; leaving every box alone"
+        if [[ -f "${CFGBK_B}/rootless-home" ]]; then
+            _owned_box_home_cleanup "${CFGBK_B}" || return 1
+        fi
         return 0
     fi
     _stop_owned_herdr "${CFGBK_B}" \
         || { guard_fail "cannot confirm the owned herdr server stopped"; return 1; }
     if XDG_DATA_HOME="${CFGBK_B}/data" _drop_owned_box; then
         printf 'dev-gone=1\n'
-        _box_state_cleanup "${CFGBK_B}/box-home" || return 1
+        _owned_box_home_cleanup "${CFGBK_B}" || return 1
         return 0
     fi
     printf 'dev-gone=0\n'
@@ -1384,7 +1457,7 @@ _52_cleanup_state() {
     _host_state_cleanup "${CFGBK_B}" || return 1
     # Keep ownership across retries until all owned state is clean.
     rm -f -- "${CFGBK_B}/created-box" "${CFGBK_B}/assemble-success" \
-        "${CFGBK_B}/assemble-started" \
+        "${CFGBK_B}/assemble-started" "${CFGBK_B}/rootless-home" \
         || { guard_fail "cannot clear the ownership marker ${CFGBK_B}/created-box"; return 1; }
 }
 

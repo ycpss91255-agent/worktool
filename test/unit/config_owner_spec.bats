@@ -199,6 +199,7 @@ setup() {
     cat >"${MOCKBIN}/docker" <<'EOF'
 #!/bin/sh
 case "$1" in
+    info) printf '%s\n' name=seccomp; exit 0 ;;
     ps) [ -n "${FAKE_BOX_HOME:-}" ] && echo dev; exit 0 ;;
     inspect) printf '%s\n' --name dev --home "${FAKE_BOX_HOME}"; exit 0 ;;
 esac
