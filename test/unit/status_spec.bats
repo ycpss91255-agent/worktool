@@ -526,3 +526,13 @@ _write_block() {
     assert_line "wrapper: ${_repo}/script/box/enter.sh (recorded in a managed block: runnable)"
     refute_output --partial "NOT RUNNABLE"
 }
+
+@test "status explains why an unsafe herdr source was skipped (#1137)" {
+    local box_home="${HOME}/dev-box" source="${HOME}/.config/herdr/plugins"
+    _write_config "home=${box_home}" 'home.source=default'
+    mkdir -p "${source%/*}"
+    ln -s missing "${source}"
+    run "${STATUS}"
+    assert_success
+    assert_line "link: ${box_home}/.config/herdr/plugins -> ${source} (unsafe herdr source)"
+}
