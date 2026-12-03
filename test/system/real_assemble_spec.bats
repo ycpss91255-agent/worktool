@@ -370,6 +370,8 @@ STUB
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-} ${2:-}" == 'box assemble' ]]; then
+    printf '%s\n' "${XDG_CONFIG_HOME}" >"${FAKE_CM_LOG_DIR}/assemble-config-root"
+    readlink -- "${XDG_CONFIG_HOME}/herdr" >"${FAKE_CM_LOG_DIR}/assemble-herdr-target"
     "${REAL_JUST}" "$@"
     printf 'dev\n' >"${FAKE_STATE_DIR}/boxes"
 else
@@ -400,6 +402,8 @@ SHIM
         assert_success
         assert_line 'cleanup-rc=0'
         assert [ ! -e "${HOME}/.config/worktool/config" ]
+        assert [[ "$(<"${CM_LOG}/assemble-config-root")" == "${TMPDIR}"/wt-m3-51.*/config ]]
+        assert_equal "$(<"${CM_LOG}/assemble-herdr-target")" "${_root}"
 
         _load_argv "$(_argv_file_of create)"
         for _dest in "${_root}" "/run/host${_root}"; do
