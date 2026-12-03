@@ -4640,7 +4640,7 @@ STUB
         printf '0\n' >"${STATE}/clock"
         FAKE_NO_WINDOW=1 run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
         assert_failure 3
-        assert_equal "$(cat "${STATE}/clock")" 23
+        assert_equal "$(cat "${STATE}/clock")" 29
         refute_output --partial 'cannot inventory owned window'
         refute_output --partial 'keeping ownership evidence'
         [ ! -d "$(cat "${STATE}/window-directory")" ]
@@ -4760,7 +4760,7 @@ STUB
 set -euo pipefail
 if [[ "$*" == '-e -o pid=,ppid=,comm=' && -f "${FAKE_STATE_DIR}/window-directory" ]]; then
     read -r now <"${FAKE_STATE_DIR}/clock"
-    if (( now < 2 )); then
+    if (( now < 8 )); then
         printf '1 0 init\n900 1 ghostty\n'
         exit 0
     fi
@@ -4774,7 +4774,7 @@ printf '%s\n' "$*" >>"${FAKE_STATE_DIR}/closed"
 STUB
     run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
     assert_failure 1
-    assert_equal "$(cat "${STATE}/clock")" 4
+    assert_equal "$(cat "${STATE}/clock")" 10
     assert_equal "$(cat "${STATE}/closed")" $'-HUP -- -4240\n-TERM -- -4240'
     [ -f "$(cat "${STATE}/window-directory")/before" ]
     [ -f "$(_backup_dir)/manifest" ]
