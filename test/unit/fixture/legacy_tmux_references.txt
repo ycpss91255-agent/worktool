@@ -66,7 +66,6 @@ test/unit/box_herdr_env_spec.bats:    assert [ ! -e "${REPO_ROOT}/box/tmux-guard
 test/unit/box_herdr_env_spec.bats:    run grep -E '^(additional_flags|init_hooks)=.*TMUX_TMPDIR' "${MANIFEST}"
 test/unit/box_herdr_env_spec.bats:    run grep -cE 'dpkg-divert|>/usr/bin/tmux|/usr/libexec/worktool|tmux\.real|/usr/local/bin/tmux' "${MANIFEST}"
 test/unit/box_herdr_env_spec.bats:# --- #1129: the TMUX_TMPDIR flag and its directory hook are gone --------------
-test/unit/box_herdr_env_spec.bats:# --- no tmux wrapper: the packaged binary stays where it is ------------------
 test/unit/box_herdr_env_spec.bats:# TMUX_TMPDIR, and no init hook creates a tmux socket directory any more.
 test/unit/box_herdr_env_spec.bats:@test "#1129: box/dev.ini forwards HERDR_SOCKET_PATH, not TMUX_TMPDIR, and has no hook that creates the tmux socket directory" {
 test/unit/box_herdr_env_spec.bats:@test "there is no tmux wrapper: no box/tmux-guard.sh, no dpkg-divert, nothing installed at /usr/bin/tmux" {
@@ -124,13 +123,6 @@ test/unit/dev_packages_spec.bats:@test "no doc copy lists tmux among the dev box
 test/unit/diagram_spec.bats:        run grep -ic 'tmux' "${_f}"
 test/unit/diagram_spec.bats:    refute_output --regexp 'tmux|herdr'
 test/unit/diagram_spec.bats:@test "#1141 architecture and milestone diagrams: both forms name M5 fish + herdr and have no tmux" {
-test/unit/enter_spec.bats:    _enter --distrobox "${DISTROBOX}" -- tmux new -A -s main
-test/unit/enter_spec.bats:    _enter --distrobox "${DISTROBOX}" -- tmux new -A -s main
-test/unit/enter_spec.bats:    assert_line "FAKE-DISTROBOX enter dev -- tmux new -A -s main"
-test/unit/enter_spec.bats:    assert_output "enter dev -- tmux new -A -s main"
-test/unit/enter_spec.bats:@test "Ghostty managed command keeps reporting cold-init stages and elapsed time before entering without tmux" {
-test/unit/justfile_spec.bats:    _just box enter --box "my box" -- tmux new -A -s main
-test/unit/justfile_spec.bats:    assert_equal "$(_stub_calls)" "enter.sh --box my\\ box -- tmux new -A -s main"
 test/unit/manifest_doc_spec.bats:    run grep -Fnw 'TMUX_TMPDIR' "${doc}"
 test/unit/manifest_doc_spec.bats:    run grep -Fnw 'TMUX_TMPDIR' "${doc}"
 test/unit/manifest_doc_spec.bats:@test "doc/enter.md documents HERDR_SOCKET_PATH and omits TMUX_TMPDIR" {
