@@ -223,4 +223,8 @@ merge_topic() {
     refute_output --partial "kept ${hidden}"
     assert_output --partial "kept ${legacy}"
     assert_output --partial 'git worktree move'
+    prune --apply
+    assert_success
+    assert [ ! -e "${hidden}" ]
+    assert [ -d "${legacy}" ]
 }
