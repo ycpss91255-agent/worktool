@@ -68,7 +68,7 @@ _green_jobs() {
 
 @test "a fork code run with empty pull_requests is identified by its run-name PR number (#1172)" {
     run ci_prior_run_select 900 7 < <(
-        _run 800 40 completed 'CI code run' ''
+        _run 800 50 completed 'CI code run' ''
         _run 810 41 completed 'CI code run · PR #7 · fork title' ''
         _run 820 42 completed 'CI code run · PR #8 · other PR' ''
         _run 830 43 completed 'CI code run · PR #70 · other PR' ''
@@ -83,9 +83,8 @@ _green_jobs() {
     assert_output 810
 }
 
-@test "a fork code run still going is pending and the legacy name still needs the PR field (#1172)" {
+@test "a fork code run still going is pending (#1172)" {
     run ci_prior_run_select 900 7 < <(
-        _run 800 40 completed 'CI code run' ''
         _run 810 41 in_progress 'CI code run · PR #7 · fork title' ''
     )
     assert_equal "$status" 3

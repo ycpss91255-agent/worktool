@@ -50,6 +50,9 @@ name: CI
 #     labelled milestone-gate NOW), via lib/ci_prior_run.sh. No such run,
 #     one still running, or any non-green leg fails ci-passed: a skipped
 #     tier never reads as green (fail closed).
+#     A legacy code run needs a matching pull_requests entry. For fork
+#     runs with an empty pull_requests array, the fixed run-name prefix
+#     `CI code run · PR #<n> · ` identifies the PR (#1172).
 # The two paths use separate concurrency groups, so a body edit never
 # cancels a running code run; only pull_request runs cancel in progress, so
 # a push to main is never cancelled. Branch protection still keys on the
@@ -759,6 +762,8 @@ jobs:
             verify=true
           fi
           _runs() {
+            # Pass the title and PR numbers together. If pull_requests is
+            # empty for a fork run, the selector checks the run-name prefix.
             gh api --paginate "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${PR_HEAD}&event=pull_request&per_page=100" \
               --jq '.workflow_runs[] | [.id, .run_number, .status, .display_title, ([.pull_requests[].number | tostring] | join(" "))] | @tsv'
           }
