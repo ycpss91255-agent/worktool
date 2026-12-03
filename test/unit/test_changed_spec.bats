@@ -268,7 +268,7 @@ _remove_exact_row() {
     for path in lib/config.sh lib/enter.sh lib/unrelated.sh; do
         printf '# source\n' >"${TEMP_REPO}/${path}"
     done
-    for spec in config config_mutation box_tmux_env managed_block setup config_backup enter verify_realbox; do
+    for spec in config config_mutation box_herdr_env managed_block setup config_backup enter verify_realbox; do
         printf '@test "fixture" { true; }\n' >"${TEMP_REPO}/test/unit/${spec}_spec.bats"
     done
     _commit_baseline
@@ -289,7 +289,7 @@ _remove_exact_row() {
     run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' _ "${TEMP_REPO}"
     assert_success
     dispatched="$(_dispatched)"
-    for spec in box_tmux_env managed_block setup config_backup enter verify_realbox; do
+    for spec in box_herdr_env managed_block setup config_backup enter verify_realbox; do
         [[ "$(tr ' ' '\n' <<<"${dispatched}" | grep -cxF "test/unit/${spec}_spec.bats")" == 1 ]]
     done
     [[ "${dispatched}" != *test/unit/config_spec.bats* ]]

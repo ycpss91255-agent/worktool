@@ -225,17 +225,17 @@ _trim() {
     assert_equal "${_tmux}" ""
 
     # The init hook goes to distrobox-init (after the image) as the words
-    # after its `--`: only the login-shell snippets, byte for byte (E3 owns
-    # their replacement); the directory-creating hook is gone.
+    # after its `--`: remove old snippets and install their replacements.
     local _dd_i _want
     _dd_i="$(_index_of --)"
     assert [ "${_dd_i}" -gt "$((_ep_i + 1))" ]
     assert_equal "$((_dd_i + 2))" "${#ARGV[@]}"
-    _want=": ; echo $(base64 -w0 <"${REPO_ROOT}/box/tmux-env.sh")"
-    _want+=" | base64 -d >/etc/profile.d/worktool-tmux.sh && chmod 0644 /etc/profile.d/worktool-tmux.sh"
+    _want=": ; rm -f /etc/profile.d/worktool-tmux.sh /etc/fish/conf.d/worktool-tmux.fish"
+    _want+=" && echo $(base64 -w0 <"${REPO_ROOT}/box/herdr-env.sh")"
+    _want+=" | base64 -d >/etc/profile.d/worktool-herdr.sh && chmod 0644 /etc/profile.d/worktool-herdr.sh"
     _want+=" && mkdir -p /etc/fish/conf.d"
-    _want+=" && echo $(base64 -w0 <"${REPO_ROOT}/box/tmux-env.fish")"
-    _want+=" | base64 -d >/etc/fish/conf.d/worktool-tmux.fish && chmod 0644 /etc/fish/conf.d/worktool-tmux.fish"
+    _want+=" && echo $(base64 -w0 <"${REPO_ROOT}/box/herdr-env.fish")"
+    _want+=" | base64 -d >/etc/fish/conf.d/worktool-herdr.fish && chmod 0644 /etc/fish/conf.d/worktool-herdr.fish"
     assert_equal "$(_trim "${ARGV[$((_dd_i + 1))]}")" "${_want}"
 }
 

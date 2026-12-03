@@ -1,39 +1,11 @@
 #!/usr/bin/env bats
-# test/unit/box_tmux_env_spec.bats - the box's tmux ENVIRONMENT (issue #179)
-#
-# WHAT THIS PROVES
-#   Distrobox copies the caller's environment before launching a command
-#   in the box. A host herdr pane exports HERDR_SOCKET_PATH and other
-#   HERDR_* variables that would otherwise reach the box.
-#
-#   (1) distrobox-enter itself sources distrobox's user config
-#       ($XDG_CONFIG_HOME/distrobox/distrobox.conf) before it copies the
-#       environment. `just box setup` keeps a managed block there that
-#       clears the host herdr variables for the selected box.
-#
-#   (2) the box's login shells, as a second line for a run that did not
-#       read that config: box/tmux-env.sh (/etc/profile.d, sh / bash) and
-#       box/tmux-env.fish (/etc/fish/conf.d) drop a TMUX that does not name
-#       a socket under the box's own TMUX_TMPDIR, TMUX_PANE with it.
-#
-#   And there is no tmux wrapper any more: /usr/bin/tmux in the box is the
-#   packaged binary, not moved aside, not replaced.
-#
-# HOW
-#   (1) sources the managed line in POSIX sh with distrobox-enter's
-#   argument shapes and host HERDR_SOCKET_PATH / HERDR_PANE_ID set.
-#   (2) sources box/tmux-env.sh with every class of TMUX x TMUX_TMPDIR.
-#   The real distrobox-enter path is proven by
-#   test/system/real_enter_env_spec.bats (the pinned distrobox, dry-run).
-#
+# Covers the host-side distrobox.conf guard and the in-box login snippets.
 load "${BATS_TEST_DIRNAME}/../helper/common"
 
 setup() {
-    ENV_SH="${REPO_ROOT}/box/tmux-env.sh"
-    ENV_FISH="${REPO_ROOT}/box/tmux-env.fish"
+    ENV_SH="${REPO_ROOT}/box/herdr-env.sh"
+    ENV_FISH="${REPO_ROOT}/box/herdr-env.fish"
     MANIFEST="${REPO_ROOT}/box/dev.ini"
-    BOX_TMPDIR="/home/u/dev-box/.cache/tmux"
-    HOST_TMUX="/tmp/tmux-1000/default,4242,0"
     # shellcheck source-path=SCRIPTDIR/../../lib
     # shellcheck source=enter.sh
     source "${REPO_ROOT}/lib/enter.sh"
@@ -208,79 +180,52 @@ _install_blob() {
     printf '%s' "${BASH_REMATCH[2]}"
 }
 
-@test "box/dev.ini installs box/tmux-env.sh, byte for byte, at /etc/profile.d/worktool-tmux.sh (sh / bash login shells)" {
+@test "box/dev.ini installs box/herdr-env.sh, byte for byte, at /etc/profile.d/worktool-herdr.sh (sh / bash login shells)" {
     local _blob
-    _blob="$(_install_blob /etc/profile.d/worktool-tmux.sh 0644)" \
-        || fail "no init hook installs box/tmux-env.sh at /etc/profile.d/worktool-tmux.sh, mode 0644"
+    _blob="$(_install_blob /etc/profile.d/worktool-herdr.sh 0644)" \
+        || fail "no init hook installs box/herdr-env.sh at /etc/profile.d/worktool-herdr.sh, mode 0644"
     assert_equal "$(printf '%s' "${_blob}" | base64 -d | sha256sum)" "$(sha256sum <"${ENV_SH}")"
 }
 
-@test "box/dev.ini installs box/tmux-env.fish, byte for byte, at /etc/fish/conf.d/worktool-tmux.fish (fish)" {
+@test "box/dev.ini installs box/herdr-env.fish, byte for byte, at /etc/fish/conf.d/worktool-herdr.fish (fish)" {
     local _blob
-    _blob="$(_install_blob /etc/fish/conf.d/worktool-tmux.fish 0644)" \
-        || fail "no init hook installs box/tmux-env.fish at /etc/fish/conf.d/worktool-tmux.fish, mode 0644"
+    _blob="$(_install_blob /etc/fish/conf.d/worktool-herdr.fish 0644)" \
+        || fail "no init hook installs box/herdr-env.fish at /etc/fish/conf.d/worktool-herdr.fish, mode 0644"
     assert_equal "$(printf '%s' "${_blob}" | base64 -d | sha256sum)" "$(sha256sum <"${ENV_FISH}")"
 }
 
-# --- (2) the box's login shells: the keep / drop rule ------------------------
-
-# Sources box/tmux-env.sh in a POSIX sh with the given TMUX / TMUX_TMPDIR
-# (`-` = unset, empty = set but empty) and TMUX_PANE=%3, then reports what
-# is left, and that the shell carried on with its options untouched.
-_source_env_sh() {
-    local _tmux="$1" _tmpdir="$2"
-    local -a _env=(env -u TMUX -u TMUX_TMPDIR TMUX_PANE=%3)
-    [[ "${_tmux}" == "-" ]] || _env+=("TMUX=${_tmux}")
-    [[ "${_tmpdir}" == "-" ]] || _env+=("TMUX_TMPDIR=${_tmpdir}")
-    local _probe="${BATS_TEST_TMPDIR}/source-env-probe.sh"
-    cat >"${_probe}" <<'EOF'
+@test "herdr-env.sh keeps exported pane context only for the box socket" {
+    local box_home="${BATS_TEST_TMPDIR}/box [custom]"
+    local host_config="${BATS_TEST_TMPDIR}/host/.config/herdr"
+    local own_socket="${box_home}/.config/herdr/herdr.sock"
+    mkdir -p "${host_config}" "${box_home}/.config/herdr"
+    touch "${host_config}/herdr.sock" "${host_config}/config.toml"
+    ln -s "${host_config}/config.toml" "${box_home}/.config/herdr/config.toml"
+    local probe="${BATS_TEST_TMPDIR}/source-env-probe.sh"
+    cat >"${probe}" <<'EOF'
 before="$(set +o)"
 . "$1"
-printf 'TMUX=%s\n' "${TMUX-<unset>}"
-printf 'TMUX_PANE=%s\n' "${TMUX_PANE-<unset>}"
-printf 'TMUX_TMPDIR=%s\n' "${TMUX_TMPDIR-<unset>}"
-[ "$(set +o)" = "${before}" ] && echo "options=unchanged"
-echo "sourced=ok"
+[ "$(set +o)" = "${before}" ]
+printf '%s\n' "${HERDR_SOCKET_PATH-<unset>}" "${HERDR_PANE_ID-<unset>}" \
+    "${HERDR_SESSION-<unset>}" "${HERDR_FUTURE_VALUE-<unset>}" "${KEEP_ME}"
 EOF
-    "${_env[@]}" sh "${_probe}" "${ENV_SH}"
-}
 
-# TMUX classes x TMUX_TMPDIR classes (`-` = unset). TMUX is kept, and
-# TMUX_PANE with it, only when TMUX_TMPDIR is non-empty and TMUX names a
-# socket under it.
-@test "tmux-env.sh keeps TMUX / TMUX_PANE only for a socket under the box's TMUX_TMPDIR (TMUX x TMUX_TMPDIR table)" {
-    local _own="${BOX_TMPDIR}/tmux-1000/default,77,1"
-    local _row _want _tmux _tmpdir _got
-    local -a _table=(
-        "drop|${HOST_TMUX}|${BOX_TMPDIR}"
-        "keep|${_own}|${BOX_TMPDIR}"
-        "drop|${BOX_TMPDIR}-evil/tmux-1000/default,1,0|${BOX_TMPDIR}"
-        "drop|-|${BOX_TMPDIR}"
-        "drop|${HOST_TMUX}|"
-        "drop|${_own}|"
-        "drop|${HOST_TMUX}|-"
-        "drop|${_own}|-"
-    )
-    for _row in "${_table[@]}"; do
-        IFS='|' read -r _want _tmux _tmpdir <<<"${_row}"
-        _got="$(_source_env_sh "${_tmux}" "${_tmpdir}")"
-        if [[ "${_want}" == "keep" ]]; then
-            [[ "${_got}" == *"TMUX=${_tmux}"*"TMUX_PANE=%3"* ]] \
-                || fail "TMUX='${_tmux}' TMUX_TMPDIR='${_tmpdir}': expected kept, got: ${_got}"
-        else
-            [[ "${_got}" == *"TMUX=<unset>"*"TMUX_PANE=<unset>"* ]] \
-                || fail "TMUX='${_tmux}' TMUX_TMPDIR='${_tmpdir}': expected dropped, got: ${_got}"
+    local socket
+    local -a socket_env
+    for socket in '-' '' "${own_socket}" '/tmp/herdr.sock' \
+        "${host_config}/herdr.sock" "${own_socket}.other"; do
+        socket_env=(-u HERDR_SOCKET_PATH)
+        if [[ "${socket}" != '-' ]]; then
+            socket_env+=("HERDR_SOCKET_PATH=${socket}")
         fi
-        [[ "${_got}" == *"options=unchanged"*"sourced=ok"* ]] \
-            || fail "TMUX='${_tmux}' TMUX_TMPDIR='${_tmpdir}': the snippet changed or ended the shell: ${_got}"
+        run env "${socket_env[@]}" HOME="${box_home}" XDG_CONFIG_HOME="${host_config%/herdr}" \
+            HERDR_PANE_ID=%3 HERDR_SESSION=host HERDR_FUTURE_VALUE='two words' KEEP_ME=yes \
+            sh -eu "${probe}" "${ENV_SH}"
+        assert_success
+        if [[ "${socket}" == "${own_socket}" ]]; then
+            assert_output "$(printf '%s\n' "${own_socket}" %3 host 'two words' yes)"
+        else
+            assert_output "$(printf '%s\n' '<unset>' '<unset>' '<unset>' '<unset>' yes)"
+        fi
     done
-}
-
-@test "tmux-env.fish applies the same rule, TMUX_PANE included" {
-    # The test image has no fish; the fish behaviour is proven in the box by
-    # test/system/real_engine_spec.bats. Here: the rule's shape.
-    run grep -cF "set -l _prefix \"\$TMUX_TMPDIR/\"" "${ENV_FISH}"
-    assert_output "1"
-    run grep -cE 'set -eg TMUX(_PANE)?$' "${ENV_FISH}"
-    assert_output "2"
 }

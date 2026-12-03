@@ -32,8 +32,11 @@ _packages() {
 }
 
 @test "box/dev.ini adds no herdr download init_hook (the image supplies herdr)" {
-    run grep -E '^init_hooks=.*(herdr|curl|wget)' "${MANIFEST}"
-    assert_failure
+    run grep -E \
+        -e '^init_hooks(=.*)?[=[:space:]/;&|()](curl|wget)([[:space:];&|()]|$)' \
+        -e '^init_hooks=.*(github[.]com/herdrdev/|/releases/(download|latest))' \
+        "${MANIFEST}"
+    assert_equal "${status}" 1
 }
 
 @test "doc/manifest.md quotes box/dev.ini's additional_packages line verbatim" {

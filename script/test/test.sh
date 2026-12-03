@@ -177,7 +177,7 @@ _required_specs() {
                 unit/milestone_gate_yml_spec.bats \
                 unit/agent_config_spec.bats \
                 unit/adr_spec.bats \
-                unit/box_tmux_env_spec.bats \
+                unit/box_herdr_env_spec.bats \
                 unit/managed_block_spec.bats \
                 unit/adr/0004_spec.bats \
                 unit/adr/0005_spec.bats \
@@ -996,10 +996,13 @@ lib/manifest.sh|test/unit/manifest_spec.bats
 lib/manifest.sh|test/unit/verify_setup_spec.bats
 lib/manifest.sh|test/unit/verify_evidence_spec.bats
 box/dev.ini|test/unit/verify_evidence_spec.bats
+box/dev.ini|test/unit/box_herdr_env_spec.bats
+box/herdr-env.sh|test/unit/box_herdr_env_spec.bats
+box/herdr-env.fish|test/unit/box_herdr_env_spec.bats
 lib/home.sh|test/unit/assemble_spec.bats
 lib/home.sh|test/unit/setup_spec.bats
 lib/home.sh|test/unit/status_spec.bats
-lib/enter.sh|test/unit/box_tmux_env_spec.bats
+lib/enter.sh|test/unit/box_herdr_env_spec.bats
 lib/enter.sh|test/unit/managed_block_spec.bats
 lib/enter.sh|test/unit/setup_spec.bats
 lib/enter.sh|test/unit/config_backup_spec.bats
