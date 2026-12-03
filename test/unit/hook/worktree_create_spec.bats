@@ -2,7 +2,7 @@
 # test/unit/hook/worktree_create_spec.bats - .agents/hook/worktree_create.sh
 #
 # The WorktreeCreate hook places Claude Code's worktrees at
-# <repo>/../worktree/<name> (the same place the pr-loop workflow
+# <repo>/../.worktree/<name> (the same place the pr-loop workflow
 # uses) and prints ONLY that absolute path on stdout. Driven as a subprocess
 # with a throwaway git repo as CLAUDE_PROJECT_DIR.
 
@@ -45,7 +45,7 @@ _named() { _create "$(jq -n --arg n "$1" '{name:$n}')"; }
     assert_success
     _named "dup"
     assert_success
-    assert_output "${BATS_TEST_TMPDIR}/worktree/dup"
+    assert_output "${BATS_TEST_TMPDIR}/.worktree/dup"
 }
 
 @test "rejects a name with a path separator" {
@@ -72,7 +72,7 @@ _named() { _create "$(jq -n --arg n "$1" '{name:$n}')"; }
 }
 
 @test "does not hand back a plain directory that is not a worktree" {
-    mkdir -p "${BATS_TEST_TMPDIR}/worktree/plain"
+    mkdir -p "${BATS_TEST_TMPDIR}/.worktree/plain"
     _named "plain"
     assert_failure
     assert_output ""
@@ -87,5 +87,5 @@ _named() { _create "$(jq -n --arg n "$1" '{name:$n}')"; }
     _create "$(hook_json "ls")"
     assert_success
     assert_output ""
-    [ ! -e "${BATS_TEST_TMPDIR}/worktree" ]
+    [ ! -e "${BATS_TEST_TMPDIR}/.worktree" ]
 }

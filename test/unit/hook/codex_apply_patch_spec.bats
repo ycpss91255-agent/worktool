@@ -147,7 +147,7 @@ JSON
 @test "a Codex apply_patch without agent_id can edit the sibling worktree directory" {
     local _repo _work _patch _payload
     _repo="${BATS_TEST_TMPDIR}/adapter/src"
-    _work="${BATS_TEST_TMPDIR}/adapter/worktree/mainhook416"
+    _work="${BATS_TEST_TMPDIR}/adapter/.worktree/mainhook416"
     mkdir -p "${_repo}/.agents/hook/lib" "${_repo}/.claude" "${_work}"
     git -C "${_repo}" init -q
     cp "${HOOK_DIR}/codex_apply_patch.sh" \
