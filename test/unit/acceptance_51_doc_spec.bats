@@ -12,7 +12,8 @@ _prepare_realbox_doc_stubs() {
     local bin="${BATS_TEST_TMPDIR}/bin" tool
     mkdir -p "${FAKE_STATE_DIR}" "${HOME}" "${TMPDIR}" "${bin}"
     touch "${FAKE_STATE_DIR}/boxes" "${FAKE_STATE_DIR}/calls.log" "${FAKE_STATE_DIR}/list-calls"
-    for tool in distrobox git; do
+    export DBX_CONTAINER_MANAGER=docker
+    for tool in distrobox docker git; do
         install -m 0755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${bin}/${tool}"
     done
     export DOC_REAL_JUST

@@ -11,6 +11,8 @@ setup() {
     : >"${MATRIX_STATE}/boxes"
     export FAKE_STATE_DIR="${MATRIX_STATE}"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/distrobox"
+    install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/docker"
+    export DBX_CONTAINER_MANAGER=docker
     # The copied checkout is not a git work tree; the inner 5.1 asks for HEAD.
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_tool.sh" "${MATRIX_STATE}/bin/git"
     install -m 755 "${BATS_TEST_DIRNAME}/fixture/realbox_matrix_just.sh" "${MATRIX_STATE}/bin/just"
@@ -223,6 +225,7 @@ STUB
     cat >"${MATRIX_STATE}/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1" == info ]]; then printf '%s\n' name=seccomp; exit 0; fi
 read -r home <"${MATRIX_STATE}/home"
 socket="${home}/.config/herdr/herdr.sock"
 [[ "$1" == exec && "$2" == --user && "$3" == "$(id -u):$(id -g)" && "$4" == 0000 ]]
