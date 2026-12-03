@@ -1446,6 +1446,25 @@ CONFIG
     assert_equal "$(_host_herdr workspace list | jq -c '.result.workspaces')" "${workspaces_before}"
 }
 
+@test "real engine (#1137): installed sh, Bash and fish helpers query the remote fixture" {
+    _start_remote_herdr
+    run _box_remote_herdr machine add ci-sibling --remote-session ci --label ci-remote </dev/null
+    assert_success
+
+    local shell
+    local -a env_args=(-e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config"
+        -e "XDG_STATE_HOME=${BATS_TEST_TMPDIR}/client-state")
+    for shell in sh bash; do
+        run _docker exec "${env_args[@]}" dev "${shell}" -ec \
+            '. /etc/profile.d/worktool-herdr.sh; worktool_herdr_machine_status ci-remote'
+        assert_success
+        jq -e 'any(.[]; .label == "ci-remote" and .status == "reachable")' <<<"${output}"
+    done
+    run _docker exec "${env_args[@]}" dev fish -c 'worktool_herdr_machine_status ci-remote'
+    assert_success
+    jq -e 'any(.[]; .label == "ci-remote" and .status == "reachable")' <<<"${output}"
+}
+
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
 
 @test "real engine: a second assemble.sh run exits 0 and does not duplicate the dev box" {
