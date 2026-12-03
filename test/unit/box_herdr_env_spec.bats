@@ -250,3 +250,13 @@ PROBE
         assert_output 'machine helper: dropped'
     done
 }
+
+@test "#1187: the masked session assertion rejects an empty response and a visible host session" {
+    local check="${REPO_ROOT}/test/helper/herdr_hidden_sessions.jq"
+    run jq -ef "${check}" <<<'{"sessions":[{"name":"default","default":true,"running":false}]}'
+    assert_success
+    run jq -ef "${check}" <<<'{"sessions":[{"name":"default","default":true,"running":false},{"name":"host-only","running":false}]}'
+    assert_failure 1
+    run jq -ef "${check}" <<<'{"sessions":[]}'
+    assert_failure 1
+}
