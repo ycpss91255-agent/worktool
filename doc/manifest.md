@@ -234,6 +234,13 @@ user config 的 symlink(見下兩節)。選項:
 - 專案目錄不連結:盒內以絕對路徑就讀得到。
 - 每一項的狀態由 `just box status` 報告(見 [`enter.md`](enter.md))。
 
+#### herdr 設定共享（#1137）
+
+- worktool 將使用者已安裝在 host `~/.config/herdr/` 的 `config.toml`、`status.sh`、`lib_stat.sh`、`shell/`、`plugins/` 逐項連結到盒 HOME。來源不存在就略過。已安裝的 `herdr_setting` 由使用者管理。
+- 盒 HOME 的 `.config/herdr` 是實體目錄，供盒內 herdr 存放 socket、`sessions/`、machine 設定與 plugin 登錄資料。`link=` 指定 `.config`、`.config/herdr`、`herdr.sock`、`sessions/` 或其他非共享的 herdr 項目及其子路徑時，會警告並略過。若舊盒 HOME 已有指向 host 的父目錄或執行期路徑 symlink，需先移除那些連結，再執行 `just box assemble`。此隔離保護盒 HOME 下的路徑，Distrobox 掛載的 host 路徑仍可明確指定。使用 `--home ~` 時則沿用共用 HOME 的規則。
+- 若五個來源項目或共享目錄內的 symlink 無法解析、解析到 host HOME 以外或連到 herdr 執行期狀態，assemble 會對整項發出警告並跳過，`just box status` 會顯示 `unsafe herdr source`。把來源與連結目標放在 host HOME 內、修好連結後再執行 `just box assemble`。既有連結由使用者處理。
+- 盒內 sh／Bash 的登入設定讀取 `~/.config/herdr/shell/herdr-machine.bash`，fish 啟動時讀取同目錄的 `herdr-machine.fish`；檔案需可讀，且語法需與載入它的 shell 相容。既有盒子的啟動 hook 在重建後更新。
+
 ### 用法
 
 使用者介面是 `just box assemble [--dry-run] [--file <manifest>] [--home <路徑>]`(`box` 是盒子
