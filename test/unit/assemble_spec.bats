@@ -392,15 +392,15 @@ STUB
 }
 
 @test "#1187: Herdr mount arguments keep spaces, commas and quotes in both paths" {
-    export HOME="${TMP}/home, with \"quotes\" and 'apostrophes'"
-    local root="${HOME}/.config/herdr"
+    local special_home="${TMP}/home, with \"quotes\" and 'apostrophes'"
+    local root="${special_home}/.config/herdr"
     local csv_root="${TMP}/home, with \"\"quotes\"\" and 'apostrophes'/.config/herdr"
     mkdir -p "${root}"
     touch "${root}/config.toml" "${root}/herdr.sock"
     ln -s herdr.sock "${root}/status.sh"
     _herdr_mount_probe
 
-    run --separate-stderr env DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
+    run --separate-stderr env HOME="${special_home}" DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
     assert_success
     assert_output "$(printf '%s\n' \
         --mount "type=tmpfs,\"destination=${csv_root}\",tmpfs-mode=0755" \

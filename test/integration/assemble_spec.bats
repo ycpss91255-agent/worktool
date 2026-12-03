@@ -566,7 +566,7 @@ _OWN_OUT='home=/srv/new\nlink=~/.aws\nlink=~/.aws\nhome.source=user\n   \nfuture
 @test "#1187: the shipped manifest prepares a missing host mount point before create" {
     local root="${HOME}/.config/herdr"
     assert [ ! -e "${root}" ]
-    sed -i '/^exit /i test -d "${HOME}/.config/herdr" || exit 1' "${MOCKBIN}/distrobox"
+    sed -i "/^exit /i test -d \"\${HOME}/.config/herdr\" || exit 1" "${MOCKBIN}/distrobox"
     cd "${REPO_ROOT}"
     run "${ASSEMBLE}"
     assert_success
