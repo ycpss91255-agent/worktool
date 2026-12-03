@@ -251,7 +251,7 @@ _stub_calls() {
 }
 
 _assert_verify_missing_tool() {
-    local group="$1" item="$2" missing="$3" tool path real just
+    local group="$1" item="$2" missing="$3" tool path real just output=""
     just="$(command -v just)"
     path="${BATS_TEST_TMPDIR}/without-${group}-${missing}"
     mkdir -p "${path}"
