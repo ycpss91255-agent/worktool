@@ -1519,6 +1519,14 @@ _assert_herdr_ssh_reaches_listener() {
     assert [ "${after}" -gt "${before}" ]
 }
 
+@test "real engine (#1135): host sshd listens on a port from the ephemeral range" {
+    _start_host_sshd
+    local first last
+    read -r first last </proc/sys/net/ipv4/ip_local_port_range
+    assert [ "${HOST_SSHD_PORT}" -ge "${first}" ]
+    assert [ "${HOST_SSHD_PORT}" -le "${last}" ]
+}
+
 @test "real engine (#1135): Herdr rejects the runner SSH endpoint without changing its server" {
     _start_host_herdr
     _start_host_sshd
