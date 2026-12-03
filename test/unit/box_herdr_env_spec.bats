@@ -11,7 +11,7 @@ setup() {
     source "${REPO_ROOT}/lib/enter.sh"
 }
 
-# --- no tmux wrapper: the packaged binary stays where it is ------------------
+# --- regression checks for removed login hooks ------------------------------
 
 @test "there is no tmux wrapper: no box/tmux-guard.sh, no dpkg-divert, nothing installed at /usr/bin/tmux" {
     assert [ ! -e "${REPO_ROOT}/box/tmux-guard.sh" ]

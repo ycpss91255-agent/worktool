@@ -730,9 +730,9 @@ EOF
     assert_equal "$(_last_argc)" "0"
 
     : >"${STUB_CALLS}"
-    _just box enter --box "my box" -- tmux new -A -s main
+    _just box enter --box "my box" -- fish --no-config --command pwd --private
     assert_success
-    assert_equal "$(_stub_calls)" "enter.sh --box my\\ box -- tmux new -A -s main"
+    assert_equal "$(_stub_calls)" "enter.sh --box my\\ box -- fish --no-config --command pwd --private"
     assert_equal "$(_last_argc)" "8"
 }
 
