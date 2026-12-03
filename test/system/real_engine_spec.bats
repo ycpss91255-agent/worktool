@@ -24,9 +24,7 @@
 #   after it - no tmux. distrobox shares /tmp with the host, so the old
 #   `-- tmux new -A -s main` attached to a HOST tmux server whenever one
 #   was running, and the user got a host shell that looked like the box.
-#   Section (e3) starts a tmux server on the runner (the host side) first
-#   and proves the delivered command still lands in the box. #1128 dropped
-#   tmux from the box, so the in-box tmux server and matrix cases retired.
+#   Section (e3) runs the terminal chain with a live host herdr server.
 #
 #   M3 (issue #180): the FIRST enter runs through the delivered entry
 #   setup-written command through script/box/enter.sh (issue #434),
@@ -639,7 +637,7 @@ _ghostty_run() {
     timeout -k 5 "$1" xvfb-run -a ghostty </dev/null
 }
 
-@test "preflight: the runner has a real ghostty, Xvfb and a host tmux, and no fish of its own" {
+@test "preflight: the runner has a real ghostty and Xvfb, and no fish of its own" {
     run timeout -k 5 "${GHOSTTY_CLI_TIMEOUT}" ghostty +version
     assert_success
     assert_line --regexp '^Ghostty [0-9]+\.[0-9]+'
@@ -651,11 +649,6 @@ _ghostty_run() {
     # box's.
     run command -v fish
     assert_failure
-    # Issue #179: the host-side tmux server of section (e3) needs a tmux on
-    # the runner (the "host" here).
-    run tmux -V
-    assert_success
-    diagnostic_lines host-tmux "${lines[0]}"
 }
 
 @test "ghostty chain: the managed block pins gtk-single-instance = false (no D-Bus false positive)" {
@@ -847,72 +840,50 @@ _desktop_path() {
     _assert_chain_marker_in_box chain-desktop-path
 }
 
-# --- (e3) issue #179: a host tmux server must not capture the box ------------
-#
-# THE BUG
-#   The managed command used to be `'<distrobox>' enter dev -- tmux new -A
-#   -s main`. distrobox bind-mounts the host's /tmp into the box, so the
-#   box's tmux found the HOST server's socket (/tmp/tmux-<uid>/default)
-#   and `-A` attached to the host's `main` session: a fish prompt on the
-#   host, looking like the box. CI stayed green because the runner never
-#   had a tmux server of its own. These cases start one first.
-#
-# WHAT THEY RUN
-#   (1) The command `just box setup` DELIVERS, verbatim: the window gets
-#       whatever shell that command lands in, and ghostty types the payload
-#       (`input`, ghostty >= 1.2) into it. If the command ever attaches to
-#       the host server again, the payload runs on the runner, which has no
-#       fish, and no in-box marker appears.
-#   (2) `tmux` inside the box, with the host server up: the box's server
-#       must be a different process, in the box's mount namespace, on a
-#       socket under the box's TMUX_TMPDIR, listing only its own session.
-#   (3) Entered with TMUX in the caller (a host pane): see the matrix in
-#       section (e4).
+# --- (e3) issue #179: a host multiplexer must not capture the box -----------
 
-# The host (runner) side tmux server and its session. `main` is the session
-# the old managed command attached to (`new -A -s main`), so a regression
-# would find it.
-HOST_TMUX_SESSION=main
-
-# Start a detached tmux server on the runner, with no user config and the
-# default socket - the one under the shared /tmp. Prints nothing.
-_host_tmux_up() {
-    env -u TMUX -u TMUX_TMPDIR tmux -f /dev/null new-session -d -s "${HOST_TMUX_SESSION}"
+_host_herdr() {
+    timeout -k 5 "${QUERY_TIMEOUT}" env -u HERDR_ENV -u HERDR_SESSION \
+        HERDR_SOCKET_PATH="${XDG_CONFIG_HOME}/herdr/herdr.sock" herdr "$@"
 }
 
-# Stop the runner's tmux server. No server to stop is the expected
-# non-zero here (tmux exits 1); anything else is returned.
-_host_tmux_down() {
-    local _rc=0
-    env -u TMUX -u TMUX_TMPDIR tmux kill-server 2>/dev/null || _rc=$?
-    (( _rc <= 1 )) || return "${_rc}"
+_start_host_herdr() {
+    mkdir -p "${XDG_CONFIG_HOME}/herdr"
+    env -u HERDR_ENV -u HERDR_SESSION HERDR_SOCKET_PATH="${XDG_CONFIG_HOME}/herdr/herdr.sock" \
+        SHELL=/bin/bash herdr server </dev/null >"${BATS_TEST_TMPDIR}/host-herdr.log" 2>&1 3>&- &
+    HOST_HERDR_PID=$!
+    local attempt
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        if _host_herdr status server --json | jq -e '.running' >/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    cat "${BATS_TEST_TMPDIR}/host-herdr.log"
+    fail "the runner's herdr fixture did not start"
 }
 
-# The pid of the runner's tmux server.
-_host_tmux_pid() {
-    env -u TMUX -u TMUX_TMPDIR tmux display-message -p -t "${HOST_TMUX_SESSION}" '#{pid}'
+teardown() {
+    if [[ -n "${HOST_HERDR_PID:-}" ]]; then
+        if kill "${HOST_HERDR_PID}"; then
+            # A signal exit is expected for this test-owned process.
+            wait "${HOST_HERDR_PID}" || :
+        fi
+    fi
 }
 
-@test "#179 chain: with a host tmux server running, the delivered command lands in the box's fish, not on the host" {
+@test "#179 chain (#1133): the delivered Ghostty command enters the box with a host herdr server running" {
     local _setup="${REPO_ROOT}/script/box/setup.sh" _body _file
-    _host_tmux_down
-    _host_tmux_up
-    run env -u TMUX -u TMUX_TMPDIR tmux ls
-    assert_success
-    assert_line --regexp "^${HOST_TMUX_SESSION}: "
-    diagnostic_lines host-tmux "${lines[@]}"
+    _start_host_herdr
 
-    # The command exactly as the DELIVERED setup.sh writes it.
+    # The command exactly as the delivered setup.sh writes it.
     run "${_setup}" --terminal ghostty --box dev
     assert_success
     _file="$(enter_ghostty_target)"
     _body="$(enter_block_body "${_file}")"
     [[ "${_body}" == "command = "*" --box 'dev'" ]] \
         || fail "setup.sh wrote an unexpected managed body: '${_body}'"
-    diagnostic_lines setup-command "${_body}"
 
-    # Run it, verbatim, in a real window; type the payload into whatever
-    # shell it lands in.
     rm -f "$(_chain_marker)"
     _write_chain_script
     _write_ghostty_config "${_body#command = }"
@@ -920,25 +891,10 @@ _host_tmux_pid() {
     run _ghostty_run "${GHOSTTY_CHAIN_TIMEOUT}"
     [[ "${status}" -eq 0 ]] || _diag
     assert_success
-    _assert_chain_marker_in_box host-tmux-chain
+    _assert_chain_marker_in_box host-herdr-chain
 
-    # The host server is still there, untouched by the window.
-    run env -u TMUX -u TMUX_TMPDIR tmux ls
-    assert_success
-    assert_line --regexp "^${HOST_TMUX_SESSION}: 1 windows"
-    _host_tmux_down
+    _host_herdr status server --json | jq -e '.running'
 }
-
-# Stop the runner's tmux server the chain case started, pass or fail: a
-# failed assertion skips the case's own cleanup.
-teardown() {
-    env -u TMUX -u TMUX_TMPDIR tmux kill-server >/dev/null 2>&1 || :
-}
-
-# Retired by #1128 (ADR-0026): the box has no tmux, so the in-box `#179 tmux`
-# case and the (e4) matrix (every invocation reaching the box's own server)
-# have nothing to run. The "no tmux in the box" proof is the case in section
-# (c); the leftover-server hazard is covered by the #179 chain case above.
 
 # Issue #1129 (ADR-0026): assemble pins HERDR_SOCKET_PATH to the box's own
 # HOME (<box HOME>/.config/herdr/herdr.sock), whatever the caller exports,

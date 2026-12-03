@@ -143,10 +143,6 @@ ARG APT_MIRROR=
 # ghostty       - issue #172 layer 2: the real terminal under test
 # xvfb xauth    - the headless X server `xvfb-run` starts for it
 # dbus-x11      - `dbus-run-session`, for the single-instance fixture
-# tmux          - issue #179: a HOST-side tmux server. distrobox shares
-#                 /tmp with the box, so the chain cases start a tmux server
-#                 on the runner first and prove neither the terminal nor a
-#                 `tmux` typed in the box ends up on it
 # hadolint ignore=DL3008
 RUN --mount=type=bind,source=script/test/apt-mirror.sh,target=/tmp/apt-mirror.sh \
     bash /tmp/apt-mirror.sh "${APT_MIRROR}" && \
@@ -161,11 +157,11 @@ RUN --mount=type=bind,source=script/test/apt-mirror.sh,target=/tmp/apt-mirror.sh
         ghostty \
         git \
         iproute2 iptables kmod \
+        jq \
         ncurses-bin \
         parallel \
         pigz \
         procps \
-        tmux \
         util-linux \
         xauth xvfb \
         xz-utils \
@@ -222,7 +218,6 @@ RUN bash --version >/dev/null && \
     command -v rev >/dev/null && \
     command -v xvfb-run >/dev/null && \
     command -v dbus-run-session >/dev/null && \
-    tmux -V >/dev/null && \
     herdr --version >/dev/null && \
     docker buildx version >/dev/null && \
     docker compose version >/dev/null && \
