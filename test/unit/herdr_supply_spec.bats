@@ -179,7 +179,10 @@ _wrapper_env() {
 
 @test "wrapper gives Herdr's remote commands an executable SHELL path for OpenSSH" {
     _wrapper_env
-    printf '#!/bin/sh\nprintf "%%s\\n" "${SHELL}"\n' >"${REAL}"
+    cat >"${REAL}" <<'HERDR'
+#!/bin/sh
+printf '%s\n' "${SHELL}"
+HERDR
     local shell_path
     shell_path="$(command -v bash)"
 
