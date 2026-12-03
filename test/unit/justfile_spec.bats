@@ -171,6 +171,33 @@ _root_shape_valid() {
     assert_success
 }
 
+@test "developer commands are listed only under the dev namespace" {
+    local entry
+    _just --list
+    assert_success
+    assert_equal "$(_listed_names)" "box default dev test verify "
+
+    _just --list dev
+    assert_success
+    assert_equal "$(_listed_names)" "agent default job worktree "
+
+    _just dev agent
+    assert_success
+    assert_equal "$(_listed_names)" "codex default "
+    _just dev job
+    assert_success
+    assert_equal "$(_listed_names)" "default help start status wait "
+    _just dev worktree
+    assert_success
+    assert_equal "$(_listed_names)" "default prune-merged "
+
+    for entry in agent job worktree; do
+        _just "$entry"
+        assert_failure
+        assert_output --partial 'unknown'
+    done
+}
+
 @test "root shape rejects extra declarations and a changed default" {
     local mutation
     for mutation in alias setting assignment recipe default; do
