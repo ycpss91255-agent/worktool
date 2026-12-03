@@ -12,11 +12,9 @@
 #   enter_ghostty_target   -> existing config.ghostty, otherwise legacy config
 #   enter_distrobox_conf   -> <config dir>/distrobox/distrobox.conf
 #
-# There is no tmux decision and no ~/.tmux.conf path (issue #179): the
-# terminal enters the box and gets its login shell; tmux is something the
-# user starts inside the box, where it gets the box's own server
-# (TMUX_TMPDIR, box/dev.ini). worktool never reads or writes the host's
-# tmux config.
+# The terminal enters the box and gets its login shell. The user starts
+# herdr inside the box, where it uses the socket pinned by assemble
+# (HERDR_SOCKET_PATH, box/dev.ini).
 #
 # The box's host herdr environment (issue #179, codex round 4 on PR #232,
 # updated in #1131):
@@ -286,11 +284,9 @@ enter_after_first_word() {
 # The distrobox program recorded in ghostty managed-block body $1, or
 # nothing when the body names none. setup.sh writes one body:
 #   command = '<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box '<box>'
-# Legacy direct-distrobox bodies are also decoded.
-# The shapes an earlier worktool wrote (`... -- tmux new -A -s main`
-# after it, an unquoted path) are still decoded, so a block a user already
-# has keeps reporting. status.sh reads this back to say whether that path
-# still runs.
+# Legacy direct-distrobox bodies may include unquoted paths and trailing
+# commands. status.sh decodes those bodies to report whether the recorded
+# distrobox path still runs.
 enter_body_distrobox() {
     local _body="$1" _rest _prog
     case "${_body}" in

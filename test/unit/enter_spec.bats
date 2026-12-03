@@ -93,7 +93,7 @@ _managed_enter() {
     WORKTOOL_INIT_INTERVAL=1 run timeout -k 2 15 /bin/sh -c "${_cmd}"
 }
 
-@test "Ghostty managed command keeps reporting cold-init stages and elapsed time before entering without tmux" {
+@test "Ghostty managed command keeps reporting cold-init stages and elapsed time before entering the box" {
     _long_init_script
     _managed_enter
     assert_success
@@ -184,9 +184,9 @@ _managed_enter() {
 
 @test "an already started box hands over to distrobox enter at once, with no notice and no docker start" {
     export FAKE_STARTED_AT="2026-09-29T09:13:42.123456789Z"
-    _enter --distrobox "${DISTROBOX}" -- tmux new -A -s main
+    _enter --distrobox "${DISTROBOX}" -- fish --no-config --command pwd --private
     assert_success
-    assert_line "FAKE-DISTROBOX enter dev -- tmux new -A -s main"
+    assert_line "FAKE-DISTROBOX enter dev -- fish --no-config --command pwd --private"
     refute_output --partial "first launch"
     run grep -c . "${FAKE_DOCKER_CALLS}"
     assert_output "1"
@@ -233,7 +233,7 @@ _managed_enter() {
 
 @test "first launch: a long initialisation keeps printing progress lines (stage + elapsed + latest line), then enters" {
     _long_init_script
-    _enter --distrobox "${DISTROBOX}" -- tmux new -A -s main
+    _enter --distrobox "${DISTROBOX}" -- fish --no-config --command pwd --private
     assert_success
     local _out="${output}" _n
     assert_line --partial "first launch of box 'dev'"
@@ -250,7 +250,7 @@ _managed_enter() {
     refute_line --partial 'elapsed - + set'
     assert_line --regexp 'first launch: initialisation complete after [0-9]+s'
     run cat "${FAKE_DISTROBOX_CALLS}"
-    assert_output "enter dev -- tmux new -A -s main"
+    assert_output "enter dev -- fish --no-config --command pwd --private"
 }
 
 @test "first launch: the full init output is saved to the host log, under XDG_CACHE_HOME when set" {

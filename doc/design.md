@@ -303,11 +303,12 @@ as the task runner」),M1 建骨架時直接沿用了 `justfile` + `justfile.ci`
   (issue #160,fish 在 `box/dev.ini` 的 `additional_packages`;herdr 無 apt 套件,
   以固定版本與 sha256 預烘進映像,見 `doc/adr/0026-box-multiplexer-herdr.md`):終端 profile 執行
   `'<repo>/script/box/enter.sh' --distrobox '<distrobox>' --box 'dev'`；兩個
-  路徑都是已引用的絕對路徑（#175），wrapper 進入盒內 fish；不自動開多工器(issue #179:
-  distrobox 與 host 共用 /tmp,舊的 `-- tmux new -A -s main` 會附著到 host 的 tmux
-  server;tmux 已由 herdr 取代,ADR-0026)。盒內自己開的 herdr 由盒子 HOME 與釘死的
-  `HERDR_SOCKET_PATH` 得到盒子自己的 server,並在 host 側與盒內兩道清除 `HERDR_*`
-  (`doc/adr/0026-box-multiplexer-herdr.md`);只裝套件,設定留 M5。
+  路徑都是已引用的絕對路徑（#175），wrapper 直接進入盒內 fish。
+  distrobox 與 host 共用 `/tmp`，舊版命令曾因此連到 host 的多工器 server（#179）。
+  使用者在盒內手動啟動 herdr。依 [ADR-0026](adr/0026-box-multiplexer-herdr.md)，
+  `HERDR_SOCKET_PATH` 固定在盒子 HOME 下，host 進盒時清除繼承的 `HERDR_*`，
+  盒內登入 shell 也會清除指向其他 socket 的 pane 環境，避免連回 host 的 herdr server。
+  M3 只安裝工具，設定留到 M5。
   Checkpoint:開終端即在盒內、達效能目標。Exit:人類審核。
 - M4 host bootstrap:install.sh 在 host 裝 docker+distrobox+`just`(冪等、
   可重跑;`just` 在此之前為前置需求,見「決策」)。

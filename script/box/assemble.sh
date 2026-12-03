@@ -39,7 +39,7 @@
 # the state file (lib/config.sh) after a successful run. The same resolved
 # HOME supplies HERDR_SOCKET_PATH=<box HOME>/.config/herdr/herdr.sock to the
 # create environment; the manifest forwards it into the container with --env
-# (#1129, ADR-0026; it replaced TMUX_TMPDIR, #361).
+# (#1129, ADR-0026).
 # An EXISTING box whose
 # HOME differs is refused - exit 1, nothing changed, the remove-and-recreate
 # commands printed - because only a new box can take a new HOME; worktool

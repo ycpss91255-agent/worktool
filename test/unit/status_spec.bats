@@ -136,7 +136,7 @@ _write_config() {
 }
 
 # Issue #179 (codex round 4 on PR #232): the block in distrobox's own config
-# that keeps a host tmux pane's TMUX out of the box is reported too.
+# that keeps a host herdr pane's environment out of the box is reported too.
 @test "#179: the distrobox.conf block is reported present once setup.sh wrote it" {
     run "${SETUP_SH}" --terminal none
     assert_success
