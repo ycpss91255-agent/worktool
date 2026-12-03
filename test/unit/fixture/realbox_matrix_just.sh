@@ -12,7 +12,7 @@ if [[ "${phase}" == assemble ]]; then
     manifest="$(mktemp)"
     cat box/dev.ini >"${manifest}"
     box_home="${*: -1}"
-    mkdir -p "${box_home}/.cache/tmux"
+    mkdir -p "${box_home}/.config/herdr"
     printf '%s\n' "${box_home}" >"${MATRIX_STATE}/home"
     if [[ "${TMPDIR}" == */assemble-INT/* || "${TMPDIR}" == */assemble-TERM/* || "${TMPDIR}" == */assemble-HUP/* ]]; then
         trap 'exit 130' INT
