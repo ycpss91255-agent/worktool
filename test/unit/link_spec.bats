@@ -425,3 +425,15 @@ _expected_defaults() {
         [[ "${stderr}" == *"'${path}'"*"private to the box"* ]] || fail "${stderr}"
     done
 }
+
+@test "a herdr link chain that leaves host HOME and returns is skipped (#1137)" {
+    local config="${HOME}/.config/herdr" outside="${BATS_TEST_TMPDIR}/outside"
+    mkdir -p "${config}/plugins" "${outside}" "${HOME}/available"
+    touch "${HOME}/available/plugin.toml"
+    ln -s "${HOME}/available" "${outside}/bridge"
+    ln -s "${outside}/bridge" "${config}/plugins/probe"
+    run --separate-stderr link_apply "${BOX_HOME}"
+    assert_success
+    [[ ! -L "${BOX_HOME}/.config/herdr/plugins" ]] || fail "linked through a path outside HOME"
+    [[ "${stderr}" == *"[WARN]"*"${config}/plugins"*"skipped"* ]] || fail "${stderr}"
+}
