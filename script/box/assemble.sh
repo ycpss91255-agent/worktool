@@ -338,7 +338,7 @@ _assemble_exec() {
             if [[ "${_host_config%/}" != "${HOME%/}/.config" ]] &&
                 { ! IFS= read -r -d '' _herdr_target < <(readlink -z -- "${_host_config}/herdr") ||
                     [[ "${_herdr_target}" != "${HOME%/}/.config/herdr" ]]; }; then
-                log_error "unsupported host Herdr config root: ${_host_config}; the dev box masks ${HOME%/}/.config/herdr"
+                log_error "unsupported host Herdr config root: ${_host_config}; expected ${_host_config%/}/herdr to be an absolute symlink to ${HOME%/}/.config/herdr"
                 return 1
             fi
             _herdr_mounts="$(_herdr_mount_flags)" || return 1
