@@ -7,8 +7,9 @@
 # implemented to pass (GREEN).
 #
 # Contract under test:
-#   - The default list is ~/.gitconfig ~/.gnupg ~/.config/gh (no ~/.ssh,
-#     ADR-0026 decision 4, issue #1130); the state file ($XDG_CONFIG_HOME/worktool/config) extends it with
+#   - The default list includes ~/.gitconfig, ~/.gnupg, ~/.config/gh, and
+#     individual herdr settings. It excludes ~/.ssh (ADR-0026 decision 4).
+#     The state file ($XDG_CONFIG_HOME/worktool/config) extends it with
 #     `link=<path>` lines (HOME-relative, `~/` allowed). An entry outside
 #     HOME or holding a `..` component is warned about and skipped.
 #   - Each entry becomes <box home>/<path> -> $HOME/<path>, an ABSOLUTE
@@ -91,20 +92,26 @@ _host_fingerprint() {
 
 # --- the list ------------------------------------------------------------------
 
-@test "the default list is .gitconfig .gnupg .config/gh and never names .ssh (#1130)" {
+_expected_defaults() {
+    printf '%s\n' .gitconfig .gnupg .config/gh \
+        .config/herdr/config.toml .config/herdr/status.sh .config/herdr/lib_stat.sh \
+        .config/herdr/shell .config/herdr/plugins
+}
+
+@test "the default list includes herdr settings and never names .ssh (#1130, #1137)" {
     run link_defaults
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
+    assert_output "$(_expected_defaults)"
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
+    assert_output "$(_expected_defaults)"
 }
 
 @test "link=.ssh still opts in explicitly, after the defaults (#1130)" {
     _write_config 'link=.ssh'
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh\n.ssh')"
+    assert_output "$(_expected_defaults; printf '%s\n' .ssh)"
 }
 
 @test "without link=.ssh a host ~/.ssh is not linked into the box HOME (#1130)" {
@@ -155,14 +162,14 @@ _host_fingerprint() {
     _write_config 'box=dev' 'link=~/.aws' 'link=.config/nvim/' 'link=.gitconfig' "link=${HOME}/.netrc"
     run link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh\n.aws\n.config/nvim\n.netrc')"
+    assert_output "$(_expected_defaults; printf '%s\n' .aws .config/nvim .netrc)"
 }
 
 @test "an entry outside HOME or with a .. component is warned about and skipped" {
     _write_config 'link=/etc/passwd' 'link=../escape' 'link=.config/../../x' 'link=' 'link=~'
     run --separate-stderr link_entries
     assert_success
-    assert_equal "${output}" "$(printf '.gitconfig\n.gnupg\n.config/gh')"
+    assert_output "$(_expected_defaults)"
     [[ "${stderr:-}" == *"[WARN]"*"/etc/passwd"* ]] || fail "no warning for /etc/passwd: ${stderr}"
     [[ "${stderr:-}" == *"../escape"* ]] || fail "no warning for ../escape: ${stderr}"
     [[ "${stderr:-}" == *".config/../../x"* ]] || fail "no warning for .config/../../x: ${stderr}"
