@@ -54,7 +54,7 @@ _just_is_long() {
         _w="${_words[_i]}"
         [[ "${_w}" == job ]] && return 1
         if [[ "${_w}" == test ]]; then
-            [[ "${_words[_i + 1]:-}" =~ ^(help|h|--help|-h|diagram|ui|setup|evidence|gate|publish|realbox|accept-all)$ ]] && return 1
+            [[ "${_words[_i + 1]:-}" =~ ^(help|h|--help|-h|diagram|ui|setup|evidence|gate|publish)$ ]] && return 1
             return 0
         fi
         if [[ "${_w}" == box ]]; then
