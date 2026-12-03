@@ -224,6 +224,9 @@ _diag() {
     # (read back inside the box by the #199 case below).
     # .ssh is not a default link (issue #1130): opt in the way a user does.
     mkdir -p "${HOME}/.ssh" "${XDG_CONFIG_HOME}/worktool"
+    local _herdr="${XDG_CONFIG_HOME}/herdr"
+    mkdir -p "${_herdr}/plugins" "${_herdr}/shell"
+    touch "${_herdr}/config.toml"
     printf 'link=.ssh\n' >>"${XDG_CONFIG_HOME}/worktool/config"
     printf 'worktool-link-probe\n' >"${HOME}/.ssh/worktool-link-probe"
     printf '[user]\n\tname = worktool-link-probe\n' >"${HOME}/.gitconfig"
@@ -982,17 +985,16 @@ PLUGIN
     run _docker exec dev "${box_env[@]}" herdr server stop
     assert_success
 
-    # An entire-directory link would make the host socket and session visible
-    # at the same paths that the box's normal herdr invocations use.
+    # Even an entire-directory link now resolves to the settings-only view.
     local control="${BOX_HOME}/herdr-whole-directory-control"
     mkdir -p "${control}/.config"
     ln -s "${host_config}" "${control}/.config/herdr"
     run _docker exec dev test ! -e "${control}/.config/herdr/herdr.sock"
-    assert_failure 1
+    assert_success
     run _docker exec dev env -u HERDR_SOCKET_PATH HOME="${control}" \
         XDG_CONFIG_HOME="${control}/.config" herdr session list --json
     assert_success
-    assert_output --partial 'host-probe-session'
+    refute_output --partial 'host-probe-session'
 }
 
 # Each probe prints a routing decision and two independently queried lists.
@@ -1173,8 +1175,7 @@ PROBE
 @test "real engine (#1133): herdr CLI routes to the box for each entry shape and shared config state" {
     local _host_cfg="${XDG_CONFIG_HOME}/herdr"
     local _probe="${BATS_TEST_TMPDIR}/route.sh" _setup="${REPO_ROOT}/script/box/setup.sh"
-    local _pane _box_pid _response
-    local -a _records
+    local _pane _box_pid
     run "${_setup}" --terminal ghostty --box dev
     assert_success
     _start_box_herdr "${_probe}"
@@ -1196,7 +1197,7 @@ PROBE
         HERDR_ENV=1 HERDR_PANE_ID="${_pane}" HERDR_SESSION=host-only
 
     # Exercise a real pane, then bypass the managed distrobox.conf with an
-    # empty host XDG config root to prove that the route check detects leakage.
+    # empty host XDG config root to check that the mask still blocks access.
     run _probe_from_host_pane "${_pane}" "${_probe}" "${XDG_CONFIG_HOME}"
     assert_success
     assert_line --index 0 "pane-socket=${_host_cfg}/herdr.sock"
@@ -1204,47 +1205,28 @@ PROBE
 
     local _unguarded="${BATS_TEST_TMPDIR}/unguarded-config"
     mkdir "${_unguarded}"
-    run _probe_from_host_pane "${_pane}" "${_probe}" "${_unguarded}"
+    local _check="${BATS_TEST_TMPDIR}/unguarded-route.sh"
+    cat >"${_check}" <<'PROBE'
+set -eu
+test "${HERDR_ENV-}" = 1
+test -n "${HERDR_SOCKET_PATH-}"
+test ! -e "$HERDR_SOCKET_PATH"
+herdr status server --json
+PROBE
+    run _probe_from_host_pane "${_pane}" "${_check}" "${_unguarded}"
     assert_success
     assert_line --index 0 "pane-socket=${_host_cfg}/herdr.sock"
-    assert_output --partial 'HERDR_ENV=1'
-    _response="$(_herdr_probe_records "${lines[@]:2}")"
-    mapfile -t _records <<<"${_response}"
-    local _nested_status="${_records[0]}"
-    diagnostic_lines unguarded-herdr "${_nested_status}"
-    jq -e --arg socket "${_host_cfg}/herdr.sock" \
-        ".running and .socket == \$socket" <<<"${_nested_status}"
-    run _herdr_routes_to_box "${_nested_status}"
-    assert_failure
-    diagnostic_lines unguarded-route "exit=${status} ${output}"
+    jq -e '.running == false' <<<"${lines[1]}"
 
-    # Negative control: share the whole directory in a throwaway config root.
-    # The real box config directory and its server keep their own state.
+    # Point another config root at the host directory to check both the
+    # explicit socket path and session discovery without the box pin.
     local _linked="${BATS_TEST_TMPDIR}/linked-config"
     mkdir "${_linked}"
     ln -s "${_host_cfg}" "${_linked}/herdr"
-    # Even with the pin, session list enumerates the host's session directory.
     run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
-        env "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
+        env -u HERDR_SOCKET_PATH "XDG_CONFIG_HOME=${_linked}" herdr session list --json </dev/null
     assert_success
-    _response="$(_herdr_probe_records "${lines[@]:1}")"
-    mapfile -t _records <<<"${_response}"
-    _herdr_routes_to_box "${_records[0]}"
-    jq -e '.sessions | any(.name == "host-only")' <<<"${_records[1]}"
-
-    # With the pin absent, status and pane list also reach the fixture host.
-    run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- env -u HERDR_SOCKET_PATH \
-        "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
-    assert_success
-    _response="$(_herdr_probe_records "${lines[@]:1}")"
-    mapfile -t _records <<<"${_response}"
-    local _bad_status="${_records[0]}" _bad_sessions="${_records[1]}" _bad_panes="${_records[2]}"
-    run _herdr_routes_to_box "${_bad_status}"
-    assert_failure
-    diagnostic_lines whole-config-route "exit=${status} ${output}" "${_bad_status}"
-    jq -e --arg socket "${_linked}/herdr/herdr.sock" ".running and .socket == \$socket" <<<"${_bad_status}"
-    jq -e '.sessions | any(.name == "host-only")' <<<"${_bad_sessions}"
-    jq -e '.result.panes | any(.label == "host-only")' <<<"${_bad_panes}"
+    jq -e '.sessions | all(.name != "host-only" and (.running | not))' <<<"${output}"
     _host_herdr status server --json | jq -e '.running'
 }
 

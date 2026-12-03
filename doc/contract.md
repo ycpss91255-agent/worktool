@@ -27,7 +27,7 @@
 
 ## 3. worktool 不做的事
 
-- **不管 user config。** `~/.ssh`、金鑰、token 等 worktool 不寫、不進 repo。依 ADR 0002 決策 3，#199 以 symlink 從 host HOME 帶入預設的 `.gitconfig`、`.gnupg`、`.config/gh`（預設不含 `.ssh`，ADR-0026 決策 4、#1130；可在狀態檔明確選用 `link=.ssh`）、ADR-0026 決策 7 的五個 herdr 設定項目，以及狀態檔 `link=` 指定的有效項目。worktool 不複製或修改 host 原始檔，也保留盒內既有使用者資料。來源不存在、盒內已有同名項目或父目錄不安全時會略過。獨立盒 HOME 的 herdr 執行期目錄須保持獨立，assemble 會拒絕已存在的不安全路徑。見 [herdr 設定共享](manifest.md#herdr-設定共享)。
+- **不管 user config。** `~/.ssh`、金鑰、token 等 worktool 不寫、不進 repo。依 ADR 0002 決策 3，#199 以 symlink 從 host HOME 帶入預設的 `.gitconfig`、`.gnupg`、`.config/gh`（預設不含 `.ssh`，ADR-0026 決策 4、#1130；可在狀態檔明確選用 `link=.ssh`）、ADR-0026 決策 7 的五個 herdr 設定項目，以及狀態檔 `link=` 指定的有效項目。worktool 不複製或修改 host 原始檔，也保留盒內既有使用者資料。來源不存在、盒內已有同名項目或父目錄不安全時會略過。獨立盒 HOME 的 herdr 執行期目錄須保持獨立，assemble 會拒絕已存在的不安全路徑。依 #1187，隨附清單新建的獨立 HOME dev box 在 host HOME 原路徑與 `/run/host` 都只看得到經檢查的 Herdr 共享設定。見 [herdr 設定共享](manifest.md#herdr-設定共享)。
   - 驗證：`test/integration/assemble_spec.bats`（建立連結與既有項目保留）；`test/unit/link_spec.bats`（既有檔案與外來連結不覆蓋、herdr 設定共享與連結限制）。
 - **不在 host 用 apt 裝 CLI／TUI 工具。** CLI／TUI 工具一律裝在盒內，盒子清單只有 `box/dev.ini` 一份。
   - 驗證：待驗（尚無檢查「沒有任何腳本在 host 呼叫 apt」的測試）。盒內安裝的部分由 `test/system/real_assemble_spec.bats` 檢查：真實 distrobox 送到容器管理器的建立容器的請求帶有清單裡的套件。

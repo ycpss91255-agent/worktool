@@ -33,6 +33,7 @@
 #
 # Public API:
 #   link_defaults                  -> the default entries, one per line
+#   link_herdr_mount_sources       -> safe, existing shared herdr entries
 #   link_normalize <entry>         -> the HOME-relative path, or return 1
 #   link_entries                   -> defaults + `link=` entries, deduped
 #   link_legacy <box_home>         -> old default links (.ssh) still in the box HOME
@@ -51,8 +52,12 @@ source "${_LINK_LIB_DIR}/config.sh"
 
 # The default user config, one HOME-relative path per line.
 link_defaults() {
-    printf '%s\n' .gitconfig .gnupg .config/gh \
-        .config/herdr/{config.toml,status.sh,lib_stat.sh,shell,plugins}
+    printf '%s\n' .gitconfig .gnupg .config/gh
+    _link_herdr_defaults
+}
+
+_link_herdr_defaults() {
+    printf '%s\n' .config/herdr/{config.toml,status.sh,lib_stat.sh,shell,plugins}
 }
 
 # Print each former default entry that is no longer an entry but still sits
@@ -220,6 +225,19 @@ _link_herdr_source_unsafe() (
         "${_src}" "${HOME%/}" "${_host_home}" "${_host_config}" "${_host_state}" \; -o -print -quit)" || return 0
     [[ -n "${_invalid}" ]]
 )
+
+# The engine only receives real files and directories from the same allowlist
+# and under the same symlink rules as the box HOME links.
+link_herdr_mount_sources() {
+    local _rel _source
+    while IFS= read -r _rel; do
+        _source="${HOME%/}/${_rel}"
+        [[ -f "${_source}" || -d "${_source}" ]] || continue
+        if ! _link_herdr_source_unsafe "${_source}"; then
+            printf '%s\n' "${_rel}"
+        fi
+    done < <(_link_herdr_defaults)
+}
 
 # The state of entry $1 (HOME-relative) in box HOME $2:
 #   linked          <box home>/<rel> is our link and the source exists

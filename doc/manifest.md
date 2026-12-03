@@ -426,8 +426,9 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 ## herdr 設定共享
 
 - worktool 將使用者已安裝在 host `~/.config/herdr/` 的 `config.toml`、`status.sh`、`lib_stat.sh`、`shell/`、`plugins/` 逐項連結到盒 HOME。來源不存在就略過。已安裝的 `herdr_setting` 由使用者管理。
-- 盒 HOME 的 `.config/herdr` 是實體目錄，存放 socket、`sessions/` 與 plugin 登錄資料。盒內可用 `herdr plugin link` 登錄共享目錄裡的插件。herdr 0.9.5 的 machine catalog 位於盒 HOME 的 `.local/state/herdr/client/endpoints.json`。`link=` 指定共享清單以外的 `.config/herdr` 項目、`.local/state/herdr` 項目或這兩個目錄的上層時，會警告並略過。assemble 遇到舊盒 HOME 的這些路徑已有不安全的連結會拒絕執行，並指出需處理的路徑。此隔離保護盒 HOME 下的路徑，Distrobox 掛載的 host 路徑仍可明確指定。使用 `--home ~` 時沿用共用 HOME 的規則。
-- 若五個來源項目或共享目錄內的 symlink 無法解析、連結鏈經過 host HOME 以外或連到 herdr 執行期狀態，assemble 會對整項發出警告並跳過，`just box status` 會顯示 `unsafe herdr source`。把來源與各段連結目標放在 host HOME 內、修好連結後再執行 `just box assemble`。既有連結由使用者處理。
+- 盒 HOME 的 `.config/herdr` 是實體目錄，存放 socket、`sessions/` 與 plugin 登錄資料。盒內可用 `herdr plugin link` 登錄共享目錄裡的插件。herdr 0.9.5 的 machine catalog 位於盒 HOME 的 `.local/state/herdr/client/endpoints.json`。`link=` 指定共享清單以外的 `.config/herdr` 項目、`.local/state/herdr` 項目或這兩個目錄的上層時，會警告並略過。assemble 遇到舊盒 HOME 的這些路徑已有不安全的連結會拒絕執行，並指出需處理的路徑。使用 `--home ~` 時沿用共用 HOME 的規則。
+- #1187 在使用隨附清單建立獨立 HOME 的 dev box 時，遮蔽 host `~/.config/herdr` 的原路徑與 `/run/host` 下的路徑。建立時存在且通過來源檢查的五個設定項目以唯讀掛載提供，盒 HOME 裡的逐項連結仍指向原路徑。首次建立時，如果 host 尚無該目錄，assemble 會以呼叫者身分建立空目錄作為掛載點。既有盒子需重建才會取得掛載。新增頂層設定項目或更換來源 symlink 的目標後需重建。原地修改檔案及共享目錄內的變更可直接讀取。若用重新命名取代已掛載的單一檔案，須重啟盒子。
+- 若五個來源項目或共享目錄內的 symlink 無法解析、連結鏈經過 host HOME 以外或連到 herdr 執行期狀態，assemble 會對整項發出警告並跳過，`just box status` 會顯示 `unsafe herdr source`。把來源與各段連結目標放在 host HOME 內、修好連結後重建盒子，以重新選取可掛載的項目。既有連結由使用者處理。
 - 盒內 sh／Bash 的登入設定讀取 `~/.config/herdr/shell/herdr-machine.bash`，fish 啟動時讀取同目錄的 `herdr-machine.fish`；檔案需可讀，且語法需與載入它的 shell 相容。既有盒子的啟動 hook 在重建後更新。
 
 ## 盒內 ssh 預設:拒絕解析到 host 的目標(issue #1130,ADR-0026 決策 3、4、5)
