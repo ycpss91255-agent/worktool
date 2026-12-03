@@ -227,8 +227,8 @@ EOF
 
 _integration_block() {
     cat <<'EOF'
-ok 38 the ghostty command just box setup writes enters the box directly without starting tmux
-ok 39 setup then status: status reports the stored decisions, sources and the ghostty block present, no tmux line
+ok 38 the managed ghostty command enters the box login shell without a multiplexer
+ok 39 setup then status: status reports the stored decisions and the ghostty and distrobox blocks without a multiplexer decision
 ok 1 preflight: a real ghostty is on PATH and reports its version
 ok 2 setup.sh writes a ghostty config that +validate-config accepts
 ok 5 +show-config follows setup.sh --box work (the box name reaches ghostty)
@@ -1007,7 +1007,7 @@ EOF
     _stub_just_blocks 0 0
     PATH="${BIN}:${PATH}" run "${COPY_GATE}" 2.3
     assert_failure 1
-    assert_output --partial 'missing case: the ghostty command just box setup writes enters the box directly without starting tmux'
+    assert_output --partial 'missing case: the managed ghostty command enters the box login shell without a multiplexer'
 }
 
 @test "timed TAP: duplicate cases with different timings remain duplicates" {
@@ -1023,11 +1023,11 @@ EOF
 @test "timed TAP: a wrong case name stays unexpected" {
     _stub_ci_tools
     _write_timed_tier_blocks
-    sed -i '1s/starting tmux/starting something-else/' "${INT_BLOCK}"
+    sed -i '1s/ # in/ (typo) # in/' "${INT_BLOCK}"
     _stub_just_blocks 0 0
     PATH="${BIN}:${PATH}" run "${COPY_GATE}" 2.3
     assert_failure 1
-    assert_output --partial 'unexpected case: the ghostty command just box setup writes enters the box directly without starting something-else'
+    assert_output --partial 'unexpected case: the managed ghostty command enters the box login shell without a multiplexer (typo)'
 }
 
 @test "timed TAP: skipped or failed cases and nonzero tiers never pass" {
@@ -1494,7 +1494,7 @@ _run_ci_item() {
     _stub_just_must_not_run
     _run_ci_item 2.3
     assert_success
-    assert_line 'ok 38 the ghostty command just box setup writes enters the box directly without starting tmux # in 4234 ms'
+    assert_line 'ok 38 the managed ghostty command enters the box login shell without a multiplexer # in 4234 ms'
     refute_output --partial 'missing case:'
     refute_output --partial 'unexpected case:'
 }
@@ -1503,8 +1503,8 @@ _run_ci_item() {
     _write_tier_blocks
     local _spec="${BATS_TEST_TMPDIR}/producer.bats" _report="${BATS_TEST_TMPDIR}/producer-report"
     cat >"${_spec}" <<'EOF'
-@test "the ghostty command just box setup writes enters the box directly without starting tmux" { :; }
-@test "setup then status: status reports the stored decisions, sources and the ghostty block present, no tmux line" { :; }
+@test "the managed ghostty command enters the box login shell without a multiplexer" { :; }
+@test "setup then status: status reports the stored decisions and the ghostty and distrobox blocks without a multiplexer decision" { :; }
 EOF
     mkdir -p "${_report}"
     run bats --formatter tap --report-formatter junit --output "${_report}" "${_spec}"

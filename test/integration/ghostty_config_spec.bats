@@ -24,9 +24,8 @@
 #       through that same shell; with nothing to resolve the run is
 #       refused rather than written.
 #     - the other setup decisions travel the same way: `--box work` names
-#       that box. Since issue #179 nothing follows `enter <box>`: no tmux
-#       is started for the terminal, so a case refutes any tmux in the
-#       effective command.
+#       that box. The exact effective command ends at the box argument,
+#       with no multiplexer or shell command appended.
 #     - the assertion is not vacuous: after `--auto-enter no` removes the
 #       block, ghostty reports no such command, and a config with a bogus
 #       key is REFUSED by +validate-config. Both are the control cases that
@@ -121,22 +120,13 @@ _log_lines() {
     assert_success
 }
 
-@test "+show-config resolves the delivered block to the promised enter command" {
+@test "+show-config resolves the managed command to direct box entry without a multiplexer" {
     run "${SETUP}"
     assert_success
     run _ghostty +show-config
     assert_success
     assert_line "command = ${EXPECTED_COMMAND}"
     _log_lines effective "command = ${EXPECTED_COMMAND}"
-}
-
-@test "#179: the effective command starts no tmux, on the host or in the box" {
-    run "${SETUP}"
-    assert_success
-    run _ghostty +show-config
-    assert_success
-    assert_line "command = ${EXPECTED_COMMAND}"
-    refute_line --regexp '^command = .*tmux'
 }
 
 @test "+show-config follows setup.sh --box work (the box name reaches ghostty)" {

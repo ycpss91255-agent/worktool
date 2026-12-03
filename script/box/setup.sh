@@ -24,13 +24,8 @@
 #                             PATH (or, secondary, a ghostty config dir exists)
 #   box         <name>        default dev
 #
-# There is no tmux decision (issue #179). The terminal enters the box and
-# gets the box's login shell; it starts no tmux. The old `-- tmux new -A -s
-# main` attached to a HOST tmux server whenever one was running (distrobox
-# shares /tmp with the host, and with it tmux's default socket), so the
-# user got a host shell that looked like the box. A `tmux` the user starts
-# in the box gets the box's own server (TMUX_TMPDIR, box/dev.ini), and
-# worktool never reads or writes the host's ~/.tmux.conf.
+# The terminal enters the box and starts its login shell directly.
+# The host's ~/.config/herdr is user-owned.
 #
 # When `terminal` comes from the default, the BASIS of that default is
 # logged too (`[INFO] terminal detected: <value> (<reason>)`): issue #175
@@ -154,9 +149,10 @@ back any time with `just box status`.
                             exists; else none). `none` writes no profile at
                             all; the decisions are still stored. ghostty
                             runs: <distrobox> enter <box> - the box's login
-                            shell, no tmux. <distrobox> is the absolute
-                            path this run resolves, so a terminal started
-                            from the desktop can run it.
+                            shell without starting a multiplexer.
+                            <distrobox> is the absolute path this run
+                            resolves, so a terminal started from the
+                            desktop can run it.
   --box <name>              Box to enter (default: dev).
   --distrobox <path>        Absolute path of the distrobox executable to write
                             into the managed command (default: the one on
@@ -182,8 +178,7 @@ when config.ghostty is selected; no executable means no version check.
                                      HERDR_* variables from `distrobox enter
                                      <box>`, so a host herdr pane's socket
                                      never reaches the box
-No tmux is started and no host tmux config is touched: a tmux started in
-the box gets the box's own server (TMUX_TMPDIR, set by box/dev.ini).
+Setup leaves the host's ~/.config/herdr untouched.
 
 The state file is validated before anything is written: a corrupt value in
 it (whatever its `.source`) is refused with `[ERROR] <file>: invalid value
@@ -513,7 +508,7 @@ _apply_enable() {
 }
 
 # terminal ghostty: the ghostty block enters the box and runs nothing after
-# it - the box's login shell answers (issue #179: no tmux).
+# it - the box's login shell answers directly.
 _apply_ghostty() {
     local _body _other
     _body="command = $(enter_sh_squote "${SCRIPT_DIR}/enter.sh") --distrobox $(enter_sh_squote "${DISTROBOX}") --box $(enter_sh_squote "${BOX}")"
