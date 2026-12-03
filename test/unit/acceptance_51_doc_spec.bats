@@ -198,3 +198,8 @@ _assert_realbox_doc_streams() {
     run _assert_realbox_doc_streams "${doc}"
     assert_failure
 }
+
+@test "realbox acceptance documents reuse of the herdr isolation block" {
+    run sed -n '/^- \[ \] 5\. 實機/p' "${REPO_ROOT}/doc/acceptance.md"
+    assert_output --partial 'herdr 隔離區塊'
+}

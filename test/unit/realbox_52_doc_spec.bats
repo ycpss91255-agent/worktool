@@ -104,3 +104,8 @@ _compare_52_doc() {
     run _compare_52_doc "${doc}" "${DOC_52_OUTPUT}" "${DOC_52_STDERR/phase=first-start/}"
     assert_failure
 }
+
+@test "realbox acceptance links to the VM remote herdr evidence procedure" {
+    run sed -n '/^  - \[ \] 5\.2 開終端/,/^  - \[ \] 5\.3 /p' "${REPO_ROOT}/doc/acceptance.md"
+    assert_output --partial 'm3-human-review.md#vm-遠端實機證據'
+}

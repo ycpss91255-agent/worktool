@@ -44,3 +44,8 @@ _check_setup_contract() {
         assert_failure
     done
 }
+
+@test "setup acceptance documents the herdr isolation block retained by 3.3" {
+    run sed -n '/^  - \[ \] 3\.3 /p' "${DOC}"
+    assert_output --partial 'HERDR_*'
+}
