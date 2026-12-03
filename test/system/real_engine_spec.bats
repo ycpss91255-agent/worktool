@@ -1091,6 +1091,9 @@ PROBE
     diagnostic_lines host-herdr "pid=${HOST_HERDR_PID}"
     _pane="$(_label_herdr_pane host-only "${HOME}" _host_herdr)"
     _probe_host_paths "${_host_cfg}"
+    run _probe_host_paths "${BATS_TEST_TMPDIR}/missing-host-config"
+    assert_failure 1
+    assert_output --partial "absent: ${BATS_TEST_TMPDIR}/missing-host-config/herdr.sock"
 
     _probe_herdr_entry_shapes "${_probe}" HERDR_SOCKET_PATH="${_host_cfg}/herdr.sock" \
         HERDR_ENV=1 HERDR_PANE_ID="${_pane}"
