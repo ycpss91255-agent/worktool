@@ -617,14 +617,14 @@ ${_got}
 # Both managed files at one point in the sequence, reported on ONE stdout
 # line so the item's printed block shows WHERE the check ran.
 _expect_user_content() {
-    local _item="$1" _when="$2" _bad=0 _g _t
+    local _item="$1" _when="$2" _bad=0 _g _herdr
     _check_user_content "${_item}" "${_when}" ghostty \
         "${ITEM_H}/.config/ghostty/config" "${GHOSTTY_USER_LINES[@]}" || _bad=1
     _g="${USER_CONTENT_STATE}"
     _check_user_content "${_item}" "${_when}" herdr-config \
         "${ITEM_H}/.config/herdr/config.toml" "${HERDR_USER_LINES[@]}" || _bad=1
-    _t="${USER_CONTENT_STATE}"
-    printf 'user-content %s: ghostty=%s herdr-config=%s\n' "${_when}" "${_g}" "${_t}"
+    _herdr="${USER_CONTENT_STATE}"
+    printf 'user-content %s: ghostty=%s herdr-config=%s\n' "${_when}" "${_g}" "${_herdr}"
     return "${_bad}"
 }
 
