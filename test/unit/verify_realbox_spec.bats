@@ -28,6 +28,7 @@
 #   runs can reach the machine's real ghostty or worktool config.
 
 load "${BATS_TEST_DIRNAME}/../helper/common"
+load "${BATS_TEST_DIRNAME}/../helper/realbox_herdr_failure"
 load "${BATS_TEST_DIRNAME}/../helper/interrupt_load"
 
 teardown() {
@@ -2856,6 +2857,34 @@ EOF
             run grep -Fx "${_line}" <<<"${_real}"
             assert_success
         done <<<"${_fixture}"
+    done
+}
+
+@test "5.1: every unsafe or unsuccessful herdr stop fails cleanup" {
+    local repo failure
+    repo="$(_repo_copy)"
+    _herdr_failure_fixture "${repo}/script/verify/realbox.sh" "${STUBS}"
+    for failure in exec timeout identity symlink regular; do
+        printf "# herdr stop failure: %s\n" "${failure}" >&3
+        HERDR_STOP_FAILURE="${failure}" run "${repo}/script/verify/realbox.sh" --allow-real-box 5.1
+        assert_failure 1
+        assert_output --partial "cannot confirm the owned herdr server stopped"
+    done
+}
+
+@test "5.2.3: every unsafe or unsuccessful herdr stop fails cleanup" {
+    local repo failure
+    repo="$(_repo_copy)"
+    REALBOX="${repo}/script/verify/realbox.sh"
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    _herdr_failure_fixture "${REALBOX}" "${STUBS}"
+    for failure in exec timeout symlink regular identity; do
+        printf "# herdr stop failure: %s\n" "${failure}" >&3
+        HERDR_STOP_FAILURE="${failure}" run _restore_input 4242
+        assert_failure 1
+        assert_output --partial "cannot confirm the owned herdr server stopped"
+        rm -- "$(_backup_dir)/box-home/.config/herdr/herdr.sock"
     done
 }
 

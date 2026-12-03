@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load "${BATS_TEST_DIRNAME}/../helper/common"
+load "${BATS_TEST_DIRNAME}/../helper/realbox_herdr_failure"
 load "${BATS_TEST_DIRNAME}/../helper/interrupt_load"
 bats_require_minimum_version 1.5.0
 
@@ -199,6 +200,20 @@ STUB
     for line in "${lines[@]}"; do
         [[ "${line}" == *'<--record-dir><'*'/records>'* ]]
         [[ "${line}" != *'<--comment-tag>'* ]]
+    done
+}
+
+@test "5.4: every unsafe or unsuccessful herdr stop fails the cell" {
+    _matrix_response_clock
+    _herdr_failure_fixture "${REALBOX}" "${MATRIX_STATE}/bin"
+    local failure
+    for failure in exec timeout identity symlink regular; do
+        printf "# herdr stop failure: %s\n" "${failure}" >&3
+        HERDR_STOP_FAILURE="${failure}" run "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_output --partial "cannot confirm the owned herdr server stopped"
+        assert_line --partial "interrupt assemble INT: FAIL ("
+        assert_line "interrupt-matrix: FAIL"
     done
 }
 
