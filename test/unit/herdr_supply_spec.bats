@@ -198,6 +198,9 @@ _wrapper_env() {
     run env SHELL=bash "${WRAPPER}" workspace list
     assert_success
     assert_output bash
+    run env SHELL=bash "${WRAPPER}" agent prompt w1:p1 --machine
+    assert_success
+    assert_output bash
 }
 
 @test "wrapper refuses 'herdr update' (also after global options) without running the binary" {
