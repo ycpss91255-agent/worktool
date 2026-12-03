@@ -102,14 +102,29 @@ BASH
 
 @test "#1136: the historical tmux-conf backup restores the original user file" {
     local config="${HOME}/.tmux.conf" original="${BATS_TEST_TMPDIR}/original"
-    printf 'set -g mouse on\n\n' >"${original}"
-    cp -- "${original}" "${config}"
-    chmod 640 "${config}"
-    cfgbk_preflight
+    local directories_sha
     cfgbk_dir_create
-    cfgbk_backup_body
-    run grep -Fx 'tmux-conf=regular' "${CFGBK_B}/manifest"
-    assert_success
+
+    # Frozen v2 fixture. Only sandbox paths and the directory checksum
+    # that covers those paths vary between runs.
+    printf 'set -g mouse on\n\n' >"${original}"
+    cp -- "${original}" "${CFGBK_B}/tmux-conf.config"
+    chmod 640 "${CFGBK_B}/tmux-conf.config"
+    printf '%s\0%s\0' "${HOME}" '2001-01-01 00:00:00 +0000' >"${CFGBK_B}/directories"
+    : >"${CFGBK_B}/absent-directories"
+    directories_sha="$(guard_sha256 "${CFGBK_B}/directories")"
+    cat >"${CFGBK_B}/manifest" <<EOF
+backup.version=2
+ghostty.path=${XDG_CONFIG_HOME}/ghostty/config
+ghostty=absent-file
+worktool.path=${XDG_CONFIG_HOME}/worktool/config
+worktool=absent-dir
+tmux-conf.path=${config}
+tmux-conf=regular
+tmux-conf.sha=df4174a5ba11f954f198e5004bf4d3b2367689d9c77eccc81672bd5cd1187c82
+directories.sha=${directories_sha}
+absent-directories.sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+EOF
 
     printf 'changed\n' >"${config}"
     chmod 600 "${config}"
