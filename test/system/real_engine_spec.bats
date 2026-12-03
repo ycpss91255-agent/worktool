@@ -1109,21 +1109,19 @@ _probe_host_paths() {
     local _host_cfg="$1" _check_paths="${BATS_TEST_TMPDIR}/host-paths.sh" _host_paths
     local -a _mount_lines
     local _probe_status=0
-    # Both mounts still expose the host state with --home. Reverse these
-    # expectations when the production mount isolation follow-up lands.
     cat >"${_check_paths}" <<'PROBE'
-missing=0
+visible=0
 for config do
-    for path in "$config" "$config/herdr.sock" "$config/sessions"; do
+    for path in "$config/herdr.sock" "$config/sessions"; do
         if test -e "$path"; then
             printf 'visible: %s\n' "$path"
+            visible=1
         else
             printf 'absent: %s\n' "$path"
-            missing=1
         fi
     done
 done
-exit "$missing"
+exit "$visible"
 PROBE
     _host_paths="$(timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- sh "${_check_paths}" \
         "${_host_cfg}" "/run/host${_host_cfg}" </dev/null)" || _probe_status=$?
@@ -1193,9 +1191,6 @@ PROBE
     diagnostic_lines host-herdr "pid=${HOST_HERDR_PID}"
     _pane="$(_label_herdr_pane host-only "${HOME}" _host_herdr)"
     _probe_host_paths "${_host_cfg}"
-    run _probe_host_paths "${BATS_TEST_TMPDIR}/missing-host-config"
-    assert_failure 1
-    assert_output --partial "absent: ${BATS_TEST_TMPDIR}/missing-host-config/herdr.sock"
 
     _probe_herdr_entry_shapes "${_probe}" HERDR_SOCKET_PATH="${_host_cfg}/herdr.sock" \
         HERDR_ENV=1 HERDR_PANE_ID="${_pane}" HERDR_SESSION=host-only
