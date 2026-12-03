@@ -885,7 +885,8 @@ _validate_spec_paths() {
         [[ "${_absolute}" == "${_root}"* ]] \
             || _usage_error "spec path '${_path}' is outside test/${_tier}/"
         if [[ "${_absolute}" == "${INTEGRATION_GHOSTTY_SPEC}" \
-            || "${_absolute}" == "${SYSTEM_REAL_SPEC}" ]]; then
+            || "${_absolute}" == "${SYSTEM_REAL_SPEC}" \
+            || "${_absolute}" == "${REPO_ROOT}/test/system/rootless/"* ]]; then
             _usage_error "spec path '${_path}' requires its dedicated runner"
         fi
     done

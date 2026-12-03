@@ -532,6 +532,15 @@ _prepare_git_mount_repo() {
 CASES
 }
 
+@test "test.sh rejects a rootless spec in the system tier" {
+    mkdir -p "${RUNNER_REPO}/test/system/rootless"
+    : >"${RUNNER_REPO}/test/system/rootless/box_home_spec.bats"
+    run "${TEST_SH}" --system test/system/rootless/box_home_spec.bats
+    assert_failure 2
+    assert_output "test.sh: spec path 'test/system/rootless/box_home_spec.bats' requires its dedicated runner (see --help)"
+    assert [ ! -e "${FAKE_DOCKER_CALLS}" ]
+}
+
 @test "test.sh rejects a spec path from another tier" {
     run "${TEST_SH}" --unit test/integration/smoke_spec.bats
     assert_failure 2
