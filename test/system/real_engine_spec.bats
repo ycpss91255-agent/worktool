@@ -1166,7 +1166,7 @@ PROBE
     _start_box_herdr "${probe}"
 
     run env XDG_CONFIG_HOME="${host_xdg}" timeout -k 5 "${ENTER_TIMEOUT}" \
-        distrobox enter dev -- env XDG_CONFIG_HOME="${host_xdg}" sh "${probe}" </dev/null
+        distrobox enter dev -- sh "${probe}" </dev/null
     assert_success
     refute_output --partial 'host-xdg-probe'
     _assert_box_herdr "${lines[@]}"
