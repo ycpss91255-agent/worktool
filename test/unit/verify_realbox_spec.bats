@@ -4274,7 +4274,7 @@ log_warn() {
 STUB
 }
 
-@test "#663: a crowded process scan ends the shell search within ten seconds" {
+@test "#663: a crowded process scan ends the shell search within twenty seconds" {
     _crowded_window_tools
     run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
     local started ended
