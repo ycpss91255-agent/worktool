@@ -536,3 +536,14 @@ _OWN_OUT='home=/srv/new\nlink=~/.aws\nlink=~/.aws\nhome.source=user\n   \nfuture
         rm -- "${box_home}/${path}"
     done
 }
+
+@test "#1187: the shipped manifest refuses an alternate host XDG config before creating the box" {
+    export XDG_CONFIG_HOME="${BATS_TEST_TMPDIR}/alternate-config"
+    mkdir -p "${XDG_CONFIG_HOME}/herdr/sessions"
+    cd "${REPO_ROOT}"
+    run "${ASSEMBLE}"
+    assert_failure 1
+    assert_output --partial "unsupported host Herdr config root: ${XDG_CONFIG_HOME}"
+    assert [ ! -e "${RECORD}" ]
+    assert [ ! -e "${HOME}/.config/herdr" ]
+}
