@@ -2873,7 +2873,7 @@ EOF
 }
 
 @test "5.2.3: every unsafe or unsuccessful herdr stop fails cleanup" {
-    local repo failure
+    local repo failure REALBOX
     repo="$(_repo_copy)"
     REALBOX="${repo}/script/verify/realbox.sh"
     _realbox_quiet 5.2.1
