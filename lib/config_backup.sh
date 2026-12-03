@@ -52,8 +52,8 @@
 # This is a library: it defines functions and must be sourced, not executed.
 
 # Default names for standalone library callers, including the library specs.
-# These retain the historical tmux-conf backup/restore case; current setup
-# has no host tmux decision and never reads or writes ~/.tmux.conf.
+# Keep the tmux-conf manifest key so those callers can restore historical
+# backups of the user's ~/.tmux.conf. Setup leaves that file untouched.
 # Acceptance 5.2 sources script/verify/config_backup_paths.sh, which owns
 # its names and path mappings and overrides these defaults: ghostty,
 # ghostty-modern, worktool, distrobox-conf, init-log. The first four cover

@@ -118,7 +118,7 @@ BASH
     cmp -- "${original}" "${config}"
     assert_equal "$(stat -c %a "${config}")" 640
 
-    run grep -F '歷史備份中的 `tmux-conf`' "${REPO_ROOT}/doc/acceptance.md"
+    run grep -F "歷史備份中的 \`tmux-conf\`" "${REPO_ROOT}/doc/acceptance.md"
     assert_success
 }
 
