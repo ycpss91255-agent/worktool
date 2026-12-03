@@ -51,13 +51,22 @@ _implementer_payload() {
     done
 }
 
-@test "Claude permits standalone acceptance and pr-loop permits individual short checks" {
+@test "Claude blocks 'just test accept-all' without a time bound" {
     unset WORKTOOL_AGENT_ROLE
+    _check 'just test accept-all'
+    assert_failure 2
+    assert_output --partial 'long-running foreground command with no time bound'
+}
+
+@test "Claude blocks 'just test realbox' without a time bound" {
+    unset WORKTOOL_AGENT_ROLE
+    _check 'just test realbox'
+    assert_failure 2
+    assert_output --partial 'long-running foreground command with no time bound'
+}
+
+@test "pr-loop permits individual short acceptance checks" {
     local cmd
-    for cmd in 'just test accept-all' 'just test realbox'; do
-        _check "$cmd"
-        assert_success
-    done
     local WORKTOOL_AGENT_ROLE=pr-loop
     export WORKTOOL_AGENT_ROLE
     for cmd in 'just test diagram' 'just test ui' 'just test setup' \
