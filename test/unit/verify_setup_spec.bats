@@ -518,7 +518,7 @@ EOF
     assert_line "[INFO] wrote: <H>/.config/ghostty/config (managed block: ${MANAGED_EXPECTED})"
     assert_line "${MANAGED_EXPECTED}"
     assert_line "ghostty: <H>/.config/ghostty/config (managed block: present)"
-    assert_line "user-content after-write: ghostty=LOST tmux.conf=intact"
+    assert_line "user-content after-write: ghostty=LOST herdr-config=intact"
     assert_output --partial "lost the user's own content"
     refute_output --partial "3.2 PASS"
 }
@@ -588,7 +588,7 @@ EOF
 }
 
 @test "3.3: a config that never held a managed block cannot pass, however convincing the removal report is" {
-    # The removal run exits 0, reports the block it removed and the tmux.conf
+    # The removal run exits 0, reports the block it removed and the herdr config
     # it had nothing to remove from, and leaves blocks=0 - because the first
     # setup never wrote a block. "It is gone" is vacuously true of something
     # that was never there, so the precondition is measured first.
@@ -621,7 +621,7 @@ case "$*" in
         printf 'font-size = 12\n' >"${_cfg}/ghostty/config"
         _log "wrote: ${_cfg}/worktool/config"
         _log "removed: ${_cfg}/ghostty/config (managed block: ${_cmd})"
-        _log "nothing to remove: ${HOME}/.tmux.conf (no managed block)"
+        _log "nothing to remove: ${HOME}/.config/herdr/config.toml (no managed block)"
         ;;
     *)
         {
@@ -654,8 +654,8 @@ enter_block_strip() { :; }
 EOF
     run "${_repo}/script/verify/setup.sh" 3.3
     assert_failure
-    assert_line "user-content after-write: ghostty=intact tmux.conf=intact"
-    assert_line "user-content after-removal: ghostty=LOST tmux.conf=intact"
+    assert_line "user-content after-write: ghostty=intact herdr-config=intact"
+    assert_line "user-content after-removal: ghostty=LOST herdr-config=intact"
     assert_line "blocks-before=1"
     assert_line "blocks=0"
     refute_output --partial "3.3 PASS"
@@ -816,9 +816,9 @@ EOF
     run "${_repo}/script/verify/setup.sh" 3.5
     assert_failure
     # The refusal half is untouched, and the block really was written.
-    assert_line "user-content after-refusal: ghostty=intact tmux.conf=intact"
+    assert_line "user-content after-refusal: ghostty=intact herdr-config=intact"
     assert_line "${MANAGED_EXPECTED}"
-    assert_line "user-content after-write: ghostty=LOST tmux.conf=intact"
+    assert_line "user-content after-write: ghostty=LOST herdr-config=intact"
     assert_output --partial "lost the user's own content"
     refute_output --partial "3.5 PASS"
 }
@@ -879,7 +879,7 @@ enter_block_compose() {
 EOF
     run "${_repo}/script/verify/setup.sh" 3.6
     assert_failure
-    assert_line "user-content after-write: ghostty=LOST tmux.conf=intact"
+    assert_line "user-content after-write: ghostty=LOST herdr-config=intact"
     # The states themselves were still told apart, so nothing but the user
     # content assertion is failing this run.
     assert_line "distinct-states=4/4"
@@ -900,8 +900,8 @@ EOF
     run "${_repo}/script/verify/setup.sh" 3.6
     assert_failure
     # The write is cleared first, so the removal is what the failure blames.
-    assert_line "user-content after-write: ghostty=intact tmux.conf=intact"
-    assert_line "user-content after-removal: ghostty=LOST tmux.conf=intact"
+    assert_line "user-content after-write: ghostty=intact herdr-config=intact"
+    assert_line "user-content after-removal: ghostty=LOST herdr-config=intact"
     assert_line "distinct-states=4/4"
     refute_output --partial "3.6 PASS"
 }
@@ -937,7 +937,7 @@ EOF
     # The degraded product really runs, really reports removing each block
     # by name, and really leaves zero blocks behind: both counts go 1 to 0
     # and `status` calls both files `absent`. It has also just deleted the
-    # user's ghostty config AND their ~/.tmux.conf. Only the content seeded
+    # user's ghostty config AND their ~/.config/herdr/config.toml. Only the content seeded
     # before the staging run can see it.
     local _repo
     _repo="$(_repo_copy)"
@@ -951,8 +951,8 @@ EOF
     assert_line "ghostty: <H>/.config/ghostty/config (managed block: absent)"
     # The staging write is cleared first, so the failure is charged to the
     # removal and to nothing else.
-    assert_line "user-content after-write: ghostty=intact tmux.conf=intact"
-    assert_line "user-content after-removal: ghostty=LOST tmux.conf=intact"
+    assert_line "user-content after-write: ghostty=intact herdr-config=intact"
+    assert_line "user-content after-removal: ghostty=LOST herdr-config=intact"
     assert_output --partial "lost the user's own content"
     refute_output --partial "3.8 PASS"
 }
@@ -1034,11 +1034,11 @@ EOF
     assert_output ""
 }
 
-@test "3.1: main direct-entry dry-run passes without a tmux decision" {
+@test "3.1: main direct-entry dry-run passes without a herdr decision" {
     run "${VERIFY}" 3.1
     assert_success
     assert_line "[INFO] dry-run: would write <H>/.config/ghostty/config (managed block: ${MANAGED_EXPECTED})"
-    refute_output --partial "[INFO] tmux:"
+    refute_output --partial "[INFO] herdr:"
 }
 
 @test "3.2: direct-entry state and distrobox isolation are reported" {
@@ -1046,7 +1046,7 @@ EOF
     assert_success
     assert_line "distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)"
     assert_line "home: not recorded (run: just box assemble)"
-    refute_output --partial "tmux: inside"
+    refute_output --partial "herdr: inside"
 }
 
 @test "3.3: disabling auto-entry preserves distrobox isolation" {
@@ -1054,7 +1054,7 @@ EOF
     assert_success
     assert_line "blocks-before=1"
     assert_line "blocks=0"
-    refute_output --partial "tmux: inside"
+    refute_output --partial "herdr: inside"
 }
 
 @test "3.4: corrupted current decision is refused for both sources" {
@@ -1069,12 +1069,12 @@ EOF
     assert_line "${MANAGED_EXPECTED}"
 }
 
-@test "3.7: distrobox isolation block is checked and host tmux config stays untouched" {
+@test "3.7: distrobox isolation block is checked and host herdr config stays untouched" {
     run "${VERIFY}" 3.7
     assert_success
     assert_line "distrobox-blocks=1"
-    assert_line "user-content after-write: ghostty=intact tmux.conf=intact"
-    refute_output --partial "[INFO] tmux:"
+    assert_line "user-content after-write: ghostty=intact herdr-config=intact"
+    refute_output --partial "[INFO] herdr:"
 }
 
 @test "3.8: terminal none removes the profile and preserves isolation" {
@@ -1381,10 +1381,10 @@ _degrade_setup_line() {
     done
 }
 
-@test "#713 3.3: removal rejects tmux decisions and removal messages" {
+@test "#713 3.3: removal rejects herdr decisions and removal messages" {
     local message
-    for message in '[INFO] tmux: host (default)' '[INFO] removed: /throwaway/.tmux.conf (managed block: old)'; do
-        _stub_just_setup_writing tmux-message "${message}"
+    for message in '[INFO] herdr: host (default)' '[INFO] removed: /throwaway/.config/herdr/config.toml (managed block: old)'; do
+        _stub_just_setup_writing herdr-message "${message}"
         run "${VERIFY}" 3.3
         assert_failure 1
         assert_output --partial 'expected no line containing'
@@ -1395,21 +1395,21 @@ _degrade_setup_line() {
     _stub_just_setup_writing trailing-blank
     run "${VERIFY}" 3.7
     assert_failure 1
-    assert_line 'user-content after-write: ghostty=intact tmux.conf=LOST'
+    assert_line 'user-content after-write: ghostty=intact herdr-config=LOST'
 }
 
 @test "#713 content: a missing final newline is detected" {
     _stub_just_setup_writing missing-newline
     run "${VERIFY}" 3.7
     assert_failure 1
-    assert_line 'user-content after-write: ghostty=intact tmux.conf=LOST'
+    assert_line 'user-content after-write: ghostty=intact herdr-config=LOST'
 }
 
-@test "#713 3.11: host tmux content is checked after managed file changes" {
+@test "#713 3.11: host herdr content is checked after managed file changes" {
     _stub_just_setup_writing trailing-blank
     run "${VERIFY}" 3.11
     assert_failure 1
-    assert_output --partial "tmux.conf lost the user's own content"
+    assert_output --partial "herdr-config lost the user's own content"
 }
 
 @test "#713 3.4: a changed HOME never reports unchanged=yes" {
@@ -1487,8 +1487,8 @@ _degrade_setup_line() {
             3.9) _call=1; _phase=after-write ;;
             3.10) _call=1; _phase=after-failure ;;
         esac
-        for _file in ghostty tmux; do
-            [[ "${_item}" != 3.10 || "${_file}" == tmux ]] || continue
+        for _file in ghostty herdr; do
+            [[ "${_item}" != 3.10 || "${_file}" == herdr ]] || continue
             _repo="$(_repo_copy)"
             _insert_before 'set -euo pipefail' "${_repo}/script/box/setup.sh" <<'INJECT'
 _corrupt_on_exit() {
@@ -1497,7 +1497,7 @@ _corrupt_on_exit() {
     count=$((count + 1))
     printf '%s\n' "${count}" >"${counter}"
     if [[ "${count}" -eq "${VERIFY_MUTATE_CALL}" ]]; then
-        target="${HOME}/.tmux.conf"
+        target="${HOME}/.config/herdr/config.toml"
         if [[ "${VERIFY_MUTATE_FILE}" == ghostty ]]; then target="${HOME}/.config/ghostty/config"; fi
         printf 'corrupted\n' >>"${target}"
     fi
