@@ -1,0 +1,516 @@
+{
+  "sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+  "labels": [
+    "milestone-gate"
+  ],
+  "routing": {
+    "source_sha": "5c9d57f7eef32e425c9c00e278349df9adfd36fb7323bd601ff4d4fd5ae1f79d",
+    "expectedJobs": [
+      "Build test image (ubuntu-latest)",
+      "Build test image (ubuntu-24.04-arm)",
+      "test-system-real (ubuntu-24.04-arm)",
+      "test-system-real (ubuntu-latest)",
+      "lint-system-acceptance (ubuntu-24.04-arm)",
+      "test-unit 2/4 (ubuntu-latest)",
+      "test-unit 1/4 (ubuntu-24.04-arm)",
+      "test-unit 4/4 (ubuntu-24.04-arm)",
+      "lint-system-acceptance (ubuntu-latest)",
+      "test-matrix (ubuntu-latest)",
+      "test-unit 1/4 (ubuntu-latest)",
+      "test-integration (ubuntu-latest)",
+      "test-unit 3/4 (ubuntu-24.04-arm)",
+      "test-matrix (ubuntu-24.04-arm)",
+      "test-unit 4/4 (ubuntu-latest)",
+      "test-unit 2/4 (ubuntu-24.04-arm)",
+      "test-integration (ubuntu-24.04-arm)",
+      "test-unit 3/4 (ubuntu-latest)",
+      "test-unit-verdict",
+      "verify-all (ubuntu-24.04-arm)",
+      "verify-all (ubuntu-latest)"
+    ],
+    "runs": [
+      {
+        "id": 47193991286,
+        "run_number": 2106,
+        "display_title": "CI code run · PR #1210 · M3 驗收：herdr 版重建（取代 #1087）",
+        "status": "completed",
+        "event": "pull_request",
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "path": ".github/workflows/ci.yml",
+        "repository": "ycpss91255/worktool",
+        "pull_requests": [],
+        "route_line": "event pull_request/labeled: code path=true"
+      },
+      {
+        "id": 47206349929,
+        "run_number": 2107,
+        "display_title": "CI meta run · PR #1210 · M3 驗收：herdr 版重建（取代 #1087）",
+        "status": "completed",
+        "event": "pull_request",
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "path": ".github/workflows/ci.yml",
+        "repository": "ycpss91255/worktool",
+        "pull_requests": [],
+        "route_line": "event pull_request/edited: code path=false"
+      }
+    ],
+    "jobs": [
+      {
+        "name": "route",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567171848"
+      },
+      {
+        "name": "commit-refs",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567172367"
+      },
+      {
+        "name": "review-log",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567172461"
+      },
+      {
+        "name": "commit-attribution",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567172685"
+      },
+      {
+        "name": "commit-email",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567172740"
+      },
+      {
+        "name": "Build test image (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567225156"
+      },
+      {
+        "name": "Build test image (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567225258"
+      },
+      {
+        "name": "test-system-real (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567225302"
+      },
+      {
+        "name": "test-system-real (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567225370"
+      },
+      {
+        "name": "image-seed (${{ matrix.runner }})",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567227258"
+      },
+      {
+        "name": "prior-run",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567228218"
+      },
+      {
+        "name": "lint-system-acceptance (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794302"
+      },
+      {
+        "name": "test-unit 2/4 (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794377"
+      },
+      {
+        "name": "test-unit 1/4 (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794388"
+      },
+      {
+        "name": "test-unit 4/4 (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794407"
+      },
+      {
+        "name": "lint-system-acceptance (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794429"
+      },
+      {
+        "name": "test-matrix (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794437"
+      },
+      {
+        "name": "test-unit 1/4 (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794482"
+      },
+      {
+        "name": "test-integration (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794484"
+      },
+      {
+        "name": "test-unit 3/4 (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794498"
+      },
+      {
+        "name": "test-matrix (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794517"
+      },
+      {
+        "name": "test-unit 4/4 (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794567"
+      },
+      {
+        "name": "test-unit 2/4 (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794569"
+      },
+      {
+        "name": "test-integration (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794584"
+      },
+      {
+        "name": "test-unit 3/4 (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144567794618"
+      },
+      {
+        "name": "test-unit-verdict",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144571997635"
+      },
+      {
+        "name": "shard-weights",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144572000879"
+      },
+      {
+        "name": "verify-all (ubuntu-24.04-arm)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144572110197"
+      },
+      {
+        "name": "verify-all (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144572110435"
+      },
+      {
+        "name": "ci-passed",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_id": 47193991286,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47193991286/job/144573589366",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout the default branch (trusted approval rule)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Milestone approval gate",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "name": "Re-check the live pull request body",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify every leg succeeded",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Post Checkout the default branch (trusted approval rule)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ],
+        "approval_line": "需要維護者留言:允許合併"
+      },
+      {
+        "name": "commit-attribution",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611470938"
+      },
+      {
+        "name": "route",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611471377"
+      },
+      {
+        "name": "commit-refs",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611471437"
+      },
+      {
+        "name": "review-log",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611471445"
+      },
+      {
+        "name": "commit-email",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611471784"
+      },
+      {
+        "name": "prior-run",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611560603"
+      },
+      {
+        "name": "image-seed (${{ matrix.runner }})",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611563382"
+      },
+      {
+        "name": "Build test image (${{ matrix.runner }})",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611563873"
+      },
+      {
+        "name": "test-system-real (${{ matrix.runner }})",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611563893"
+      },
+      {
+        "name": "${{ matrix.gate }} (${{ matrix.runner }})",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611564671"
+      },
+      {
+        "name": "test-unit ${{ matrix.shard }}/${{ matrix.shards }} (${{ matrix.runner }})",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611564767"
+      },
+      {
+        "name": "test-unit-verdict",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611566840"
+      },
+      {
+        "name": "shard-weights",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611567591"
+      },
+      {
+        "name": "verify-all (${{ matrix.runner }})",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611569208"
+      },
+      {
+        "name": "ci-passed",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_id": 47206349929,
+        "head_sha": "a745972b152ab70b33d1118a6d0b19a1722b547e",
+        "html_url": "https://github.com/ycpss91255/worktool/actions/runs/47206349929/job/144611686605",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Checkout the default branch (trusted approval rule)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Milestone approval gate",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "name": "Re-check the live pull request body",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify every leg succeeded",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Post Checkout the default branch (trusted approval rule)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Checkout",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ],
+        "approval_line": "需要維護者留言:允許合併"
+      }
+    ]
+  }
+}

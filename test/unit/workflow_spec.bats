@@ -6052,3 +6052,19 @@ test unit test/unit/pending.bats'
         assert_success
     done
 }
+
+@test "milestone-handover prepares fork PR evidence while the owner approval is pending (#1211)" {
+    local replies
+    replies="$(_handover_replies | jq --slurpfile fixture "${REPO_ROOT}/test/unit/fixture/handover-approval-1210.json" '
+        $fixture[0] as $f |
+        walk(if type=="string" then gsub("(?<!a)a{40}(?!a)";$f.sha) |
+            gsub("https://github.com/o/r/pull/7#";"https://github.com/ycpss91255/worktool/pull/1210#") else . end) |
+        [$f.routing.jobs[] | {name,status:(.status|ascii_upcase),conclusion:(.conclusion|ascii_upcase),
+            runId:.run_id,url:.html_url,runCreatedAt:(if .run_id == $f.routing.runs[0].id
+                then "2026-12-03T16:00:00Z" else "2026-12-03T21:00:00Z" end)}] as $checks |
+        reduce ["sync:","head:","evidence:"][] as $stage (.;
+            .[$stage] += {checks:$checks, routing:$f.routing, labels:$f.labels})')"
+    _handover_run '{"repo":"ycpss91255/worktool","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":1210}' "${replies}"
+    run jq -c '.result | {status, approvalPending}' <<<"${output}"
+    assert_output '{"status":"prepared","approvalPending":true}'
+}
