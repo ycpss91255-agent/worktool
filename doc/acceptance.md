@@ -1274,8 +1274,8 @@ prereq-ok
 
 ## M5 shell 核心(fish + herdr)
 
-- 自動：盒內 fish 為互動 shell，herdr 可在盒內啟動工作階段，工具設定從盒子 HOME 載入。
-- 人類：在實機操作 fish 和 herdr，確認兩者的按鍵綁定正常。
+- 自動:盒內 fish 為互動 shell,herdr 可在盒內啟動工作階段,工具設定從盒子 HOME 載入。
+- 人類:在實機操作 fish 和 herdr,確認兩者的按鍵綁定正常。
 
 ## M6-M10 盒內工具(每工具一項)
 
