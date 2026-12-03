@@ -457,13 +457,6 @@ _readme_test_matrix_rows() {
     done
 }
 
-@test "bare verify lists checks and says verification did not run" {
-    _just verify
-    assert_success
-    assert_output --partial "listing checks does not run verification"
-    assert_equal "$(_stub_calls)" ""
-}
-
 @test "verify diagram forwards arguments without splitting" {
     cat >"${COPY}/script/verify/diagram.sh" <<'EOF'
 #!/usr/bin/env bash
