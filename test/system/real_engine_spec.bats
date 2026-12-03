@@ -1316,6 +1316,23 @@ HELPER
     assert_output 'fish machine helper'
 }
 
+@test "real engine (#1135): machine add without a TTY reaches the sibling herdr server" {
+    _start_remote_herdr
+
+    run _box_remote_herdr machine add ci-sibling --remote-session ci --label ci-remote </dev/null
+    assert_success
+    diagnostic_lines remote-herdr "machine add completed without a TTY"
+
+    run _box_remote_herdr machine status --json
+    assert_success
+    jq -e 'any(.[]; .label == "ci-remote" and .status == "reachable")' <<<"${output}"
+
+    run _box_remote_herdr --machine ci-remote workspace list
+    assert_success
+    jq -e --arg name "${REMOTE_HERDR_NAME}" \
+        'any(.result.workspaces[]; .label == $name)' <<<"${output}"
+}
+
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
 
 @test "real engine: a second assemble.sh run exits 0 and does not duplicate the dev box" {
