@@ -285,6 +285,9 @@ _owned_box_home() {
 
 _rootless_home_owned() {
     local _dir="$1" _path="$1.box-home" _identity
+    # The identity marker lives in the user's 0700 backup or scratch directory.
+    # The path checks and stat are separate, so cleanup verifies the identity
+    # again after Docker binds the sibling HOME.
     [[ -d "${_path}" && ! -L "${_path}" && -O "${_path}" && ! -L "${_dir}/rootless-home" ]] || return 1
     _identity="$(stat -c '%d:%i' -- "${_path}")" || return 1
     [[ "${_identity}" == "$(<"${_dir}/rootless-home")" ]]
