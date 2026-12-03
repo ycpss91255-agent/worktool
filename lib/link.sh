@@ -99,7 +99,7 @@ link_entries() {
         fi
         case "${_rel}" in
             .config/herdr/config.toml|.config/herdr/status.sh|.config/herdr/lib_stat.sh|.config/herdr/shell|.config/herdr/plugins) ;;
-            .config|.config/herdr|.config/herdr/*)
+            .config|.config/herdr|.config/herdr/*|.local|.local/state|.local/state/herdr|.local/state/herdr/*)
                 config_log warn "link: '${_rel}' in " " would expose herdr state that is private to the box - skipped"
                 continue ;;
         esac
