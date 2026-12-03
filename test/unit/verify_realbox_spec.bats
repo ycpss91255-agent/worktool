@@ -2919,6 +2919,10 @@ EOF
     [ -f "${_home}/leftover" ]
     [ ! -s "${STATE}/boxes" ]
 
+    # A container removed externally can leave the private socket behind.
+    mkdir -p "${_home}/.config/herdr"
+    node -e 'require("net").createServer().listen(process.argv[1], () => process.exit(0))' \
+        "${_home}/.config/herdr/herdr.sock"
     run _restore_input 4242
     assert_success
     refute_output --partial 'dev-untouched=1'
