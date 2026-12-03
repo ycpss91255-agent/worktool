@@ -36,7 +36,7 @@
 #   link_normalize <entry>         -> the HOME-relative path, or return 1
 #   link_entries                   -> defaults + `link=` entries, deduped
 #   link_legacy <box_home>         -> old default links (.ssh) still in the box HOME
-#   link_state <rel> <box_home>    -> linked | missing-source | blocked | absent
+#   link_state <rel> <box_home>    -> linked | missing-source | unsafe-source | blocked | absent
 #   link_apply <box_home>          -> make the links; 1 when one could not be made
 #
 # This is a library: it defines functions and must be sourced, not executed.
@@ -128,9 +128,34 @@ _link_parent_unsafe() {
     return 1
 }
 
+# The box can follow a host symlink only when the target is visible under
+# the mounted host HOME. Check directory contents too, including symlinked
+# subdirectories. Stop at the first unusable path, before descending into it.
+_link_herdr_source_unsafe() {
+    local _src="$1" _host_home _host_config _invalid
+    [[ -e "${_src}" || -L "${_src}" ]] || return 1
+    _host_home="$(readlink -e -- "${HOME}")" || return 0
+    _host_config="$(readlink -e -- "${HOME}/.config/herdr")" || return 0
+    _invalid="$(find -L "${_src}" -exec sh -c '
+        if [ "$1" != "$4" ] && [ ! -L "$1" ] && [ ! -S "$1" ]; then
+            exit 0
+        fi
+        [ ! -S "$1" ] || exit 1
+        resolved="$(readlink -e -- "$1")" || exit 1
+        case "$resolved" in "$2"/*) ;; *) exit 1 ;; esac
+        case "$3" in "$resolved"|"$resolved"/*) exit 1 ;; esac
+        case "$resolved" in
+            "$3"/config.toml|"$3"/status.sh|"$3"/lib_stat.sh|"$3"/shell|"$3"/shell/*|"$3"/plugins|"$3"/plugins/*) ;;
+            "$3"/*) exit 1 ;;
+        esac
+    ' sh '{}' "${_host_home}" "${_host_config}" "${_src}" \; -o -print -quit)" || return 0
+    [[ -n "${_invalid}" ]]
+}
+
 # The state of entry $1 (HOME-relative) in box HOME $2:
 #   linked          <box home>/<rel> is our link and the source exists
 #   missing-source  the host source does not exist
+#   unsafe-source   a shared herdr entry has an unusable symlink chain
 #   blocked         something else already sits at <box home>/<rel>, or the
 #                   box HOME or a parent of <rel> in it is a symlink or not
 #                   a directory
@@ -139,6 +164,8 @@ link_state() {
     local _src="${HOME}/$1" _dst="$2/$1"
     if _link_parent_unsafe "$1" "$2" >/dev/null; then
         printf 'blocked\n'
+    elif [[ "$1" == .config/herdr/* ]] && _link_herdr_source_unsafe "${_src}"; then
+        printf 'unsafe-source\n'
     elif [[ -L "${_dst}" && "$(readlink -- "${_dst}")" == "${_src}" ]]; then
         [[ -e "${_src}" ]] && { printf 'linked\n'; return 0; }
         printf 'missing-source\n'
@@ -160,6 +187,8 @@ _link_one() {
             log_info "link: ${_dst} -> ${_src} (already linked)" ;;
         missing-source)
             log_info "link: ${_src} not found on the host - skipped" ;;
+        unsafe-source)
+            log_warn "link: ${_src} has a broken link, a target outside host HOME, or a target exposing herdr state; fix the host settings and reassemble - skipped" ;;
         blocked)
             if _parent="$(_link_parent_unsafe "${_rel}" "$2")"; then
                 log_warn "link: ${_parent} (parent of ${_dst}) is a symlink or not a directory - not followed (skipped)"
