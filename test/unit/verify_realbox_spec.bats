@@ -4283,7 +4283,7 @@ STUB
     assert_output --partial 'new shell timed out'
     assert [ -f "${STATE}/search-finished" ]
     read -r ended <"${STATE}/search-finished"
-    assert_equal "$((ended - started))" 9
+    assert_equal "$((ended - started))" 19
 }
 
 @test "#663: a queued owned window appearing after timeout is closed by the final sweep" {
@@ -4300,7 +4300,7 @@ if [[ "$*" == '-e -o pid=,ppid=,comm=' && -f "${FAKE_STATE_DIR}/window-directory
     fi
     read -r queued <"${FAKE_STATE_DIR}/queued-at"
     export FAKE_NO_WINDOW=1
-    if (( $(<"${FAKE_STATE_DIR}/clock") - queued >= 11 )); then
+    if (( $(<"${FAKE_STATE_DIR}/clock") - queued >= 21 )); then
         export FAKE_NO_WINDOW=0
         printf 'late-window-visible\n' >"${FAKE_STATE_DIR}/late-visible"
     fi
@@ -4640,7 +4640,7 @@ STUB
         printf '0\n' >"${STATE}/clock"
         FAKE_NO_WINDOW=1 run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
         assert_failure 3
-        assert_equal "$(cat "${STATE}/clock")" 13
+        assert_equal "$(cat "${STATE}/clock")" 23
         refute_output --partial 'cannot inventory owned window'
         refute_output --partial 'keeping ownership evidence'
         [ ! -d "$(cat "${STATE}/window-directory")" ]
@@ -4817,8 +4817,8 @@ _712_deadline_tools() {
 set -euo pipefail
 if [[ "$*" == /proc/4240/cwd ]]; then
     read -r now <"${FAKE_STATE_DIR}/clock"
-    if (( now > 0 && now < 9 )); then
-        printf '9\n' >"${FAKE_STATE_DIR}/clock"
+    if (( now > 0 && now < 19 )); then
+        printf '19\n' >"${FAKE_STATE_DIR}/clock"
         exit "${FAKE_DEADLINE_RC}"
     fi
 fi
