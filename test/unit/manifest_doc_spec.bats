@@ -30,3 +30,19 @@ _matrix_result_section() {
     run _matrix_result_section "${doc}"
     assert_failure
 }
+
+@test "doc/enter.md documents HERDR_SOCKET_PATH and omits TMUX_TMPDIR" {
+    local doc="${REPO_ROOT}/doc/enter.md"
+    run grep -Fw 'HERDR_SOCKET_PATH' "${doc}"
+    assert_success
+    run grep -Fnw 'TMUX_TMPDIR' "${doc}"
+    assert_failure 1
+}
+
+@test "doc/manifest.md documents HERDR_SOCKET_PATH and omits TMUX_TMPDIR" {
+    local doc="${REPO_ROOT}/doc/manifest.md"
+    run grep -Fw 'HERDR_SOCKET_PATH' "${doc}"
+    assert_success
+    run grep -Fnw 'TMUX_TMPDIR' "${doc}"
+    assert_failure 1
+}
