@@ -17,6 +17,7 @@ doc/enter.md:歷史相容性：舊版 `tmux=`／`tmux.source=` 保留為非受�
 doc/manifest.md:init_hooks=rm -f /etc/profile.d/worktool-tmux.sh /etc/fish/conf.d/worktool-tmux.fish
 doc/manifest.md:先清除舊版遺留的 tmux snippets，再把 [`box/herdr-env.sh`](../box/herdr-env.sh) 裝到
 doc/structure.md:    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出映像釘選版本、盒內 `command -v tmux` 找不到舊版多工器（#1128 移除套件的回歸檢查）、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
+doc/structure.md:│   │       ├── legacy_tmux_references.txt  舊版多工器字樣掃描的逐行允許清單
 lib/config_backup.sh:            # itself would create; a name with none (~/.tmux.conf, which
 lib/config_backup.sh:        tmux-conf) printf '%s/.tmux.conf\n' "${CFGBK_H}" ;;
 lib/config_backup.sh:        tmux-conf) printf '\n' ;;
