@@ -390,7 +390,7 @@ SHIM
 
     cd "${REPO_ROOT}"
     export TMPDIR="${BATS_TEST_TMPDIR}"
-    local _root="${HOME}/.config/herdr" _config _dest _i
+    local _root="${HOME}/.config/herdr" _config _dest _i _assemble_config
     # The first run creates the missing mount point. The second reuses it
     # with a trailing slash in the host's explicit default config root.
     for _config in '' "${HOME}/.config/"; do
@@ -402,7 +402,9 @@ SHIM
         assert_success
         assert_line 'cleanup-rc=0'
         assert [ ! -e "${HOME}/.config/worktool/config" ]
-        assert [[ "$(<"${CM_LOG}/assemble-config-root")" == "${TMPDIR}"/wt-m3-51.*/config ]]
+        _assemble_config="$(<"${CM_LOG}/assemble-config-root")"
+        [[ "${_assemble_config}" == "${TMPDIR}"/wt-m3-51.*/config ]] \
+            || fail "assemble received a config root outside the realbox scratch directory: ${_assemble_config}"
         assert_equal "$(<"${CM_LOG}/assemble-herdr-target")" "${_root}"
 
         _load_argv "$(_argv_file_of create)"
