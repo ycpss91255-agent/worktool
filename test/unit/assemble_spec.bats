@@ -330,11 +330,13 @@ EOF
     cat >"${MOCKBIN}/distrobox" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-# Read the native manifest's engine flags as distrobox-assemble does.
-source <(sed -n '/^additional_flags=/p' "$4")
-printf 'flags=%s\nHERDR_SOCKET_PATH=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
-    "${additional_flags}" "${HERDR_SOCKET_PATH-}" "${TMUX_TMPDIR-<unset>}" \
-    "${DBX_CONTAINER_CUSTOM_HOME}"
+# Distrobox accumulates repeated engine flags.
+while IFS= read -r line; do
+    source <(printf '%s\n' "${line}")
+    printf 'flags=%s\n' "${additional_flags}"
+done < <(sed -n '/^additional_flags=/p' "$4")
+printf 'HERDR_SOCKET_PATH=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
+    "${HERDR_SOCKET_PATH-}" "${TMUX_TMPDIR-<unset>}" "${DBX_CONTAINER_CUSTOM_HOME}"
 EOF
     chmod +x "${MOCKBIN}/docker" "${MOCKBIN}/distrobox"
     run env DBX_CONTAINER_MANAGER=docker HERDR_SOCKET_PATH=/host/herdr.sock \
