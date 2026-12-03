@@ -1027,21 +1027,28 @@ _probe_herdr_entry_shapes() {
 _probe_host_paths() {
     local _host_cfg="$1" _check_paths="${BATS_TEST_TMPDIR}/host-paths.sh" _host_paths
     local -a _mount_lines
+    local _probe_status=0
+    # Both mounts still expose the host state with --home. Reverse these
+    # expectations when the production mount isolation follow-up lands.
     cat >"${_check_paths}" <<'PROBE'
+missing=0
 for config do
     for path in "$config" "$config/herdr.sock" "$config/sessions"; do
         if test -e "$path"; then
             printf 'visible: %s\n' "$path"
         else
             printf 'absent: %s\n' "$path"
+            missing=1
         fi
     done
 done
+exit "$missing"
 PROBE
     _host_paths="$(timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- sh "${_check_paths}" \
-        "${_host_cfg}" "/run/host${_host_cfg}" </dev/null)"
+        "${_host_cfg}" "/run/host${_host_cfg}" </dev/null)" || _probe_status=$?
     mapfile -t _mount_lines <<<"${_host_paths}"
     diagnostic_lines host-paths "${_mount_lines[@]}"
+    assert_equal "${_probe_status}" 0
 }
 
 _probe_from_host_pane() {
