@@ -330,11 +330,13 @@ EOF
     cat >"${MOCKBIN}/distrobox" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-# Read the native manifest's engine flags as distrobox-assemble does.
-source <(sed -n '/^additional_flags=/p' "$4")
-printf 'flags=%s\nHERDR_SOCKET_PATH=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
-    "${additional_flags}" "${HERDR_SOCKET_PATH-}" "${TMUX_TMPDIR-<unset>}" \
-    "${DBX_CONTAINER_CUSTOM_HOME}"
+# Distrobox accumulates repeated engine flags.
+while IFS= read -r line; do
+    source <(printf '%s\n' "${line}")
+    printf 'flags=%s\n' "${additional_flags}"
+done < <(sed -n '/^additional_flags=/p' "$4")
+printf 'HERDR_SOCKET_PATH=%s\nTMUX_TMPDIR=%s\nHOME=%s\n' \
+    "${HERDR_SOCKET_PATH-}" "${TMUX_TMPDIR-<unset>}" "${DBX_CONTAINER_CUSTOM_HOME}"
 EOF
     chmod +x "${MOCKBIN}/docker" "${MOCKBIN}/distrobox"
     run env DBX_CONTAINER_MANAGER=docker HERDR_SOCKET_PATH=/host/herdr.sock \
@@ -370,4 +372,65 @@ EOF
     run grep -E '^set -[a-z]+( pipefail)?$' "${ASSEMBLE}"
     assert_success
     assert_output 'set -euo pipefail'
+}
+
+# Observe the arguments after the final shell evaluation used by distrobox.
+_herdr_mount_probe() {
+    cat >"${MOCKBIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == ps ]]
+STUB
+    cat >"${MOCKBIN}/distrobox" <<'STUB'
+#!/bin/sh
+set -eu
+eval "set -- ${WORKTOOL_HERDR_MOUNTS-}"
+for arg do
+    printf '%s\n' "$arg"
+done
+STUB
+    chmod +x "${MOCKBIN}/docker" "${MOCKBIN}/distrobox"
+}
+
+@test "#1187: Herdr mount arguments keep spaces, commas and quotes in both paths" {
+    local special_home="${TMP}/home, with \"quotes\" and 'apostrophes'"
+    local root="${special_home}/.config/herdr"
+    local csv_root="${TMP}/home, with \"\"quotes\"\" and 'apostrophes'/.config/herdr"
+    mkdir -p "${root}"
+    touch "${root}/config.toml" "${root}/herdr.sock"
+    ln -s herdr.sock "${root}/status.sh"
+    _herdr_mount_probe
+
+    run --separate-stderr env HOME="${special_home}" DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
+    assert_success
+    assert_output "$(printf '%s\n' \
+        --mount "type=tmpfs,\"destination=${csv_root}\",tmpfs-mode=0755" \
+        --mount "type=bind,\"source=${csv_root}/config.toml\",\"destination=${csv_root}/config.toml\"" \
+        --mount "type=tmpfs,\"destination=/run/host${csv_root}\",tmpfs-mode=0755" \
+        --mount "type=bind,\"source=${csv_root}/config.toml\",\"destination=/run/host${csv_root}/config.toml\"")"
+}
+
+@test "#1187: failure to resolve a selected mount source prevents box creation" {
+    local root="${HOME}/.config/herdr"
+    mkdir -p "${root}"
+    touch "${root}/config.toml"
+    _herdr_mount_probe
+    export REAL_READLINK READLINK_SEEN
+    REAL_READLINK="$(command -v readlink)"
+    READLINK_SEEN="${TMP}/readlink-seen"
+    cat >"${MOCKBIN}/readlink" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+if [[ "$*" == "-e -- ${HOME}/.config/herdr/config.toml" ]]; then
+    [[ ! -e "${READLINK_SEEN}" ]] || exit 1
+    touch "${READLINK_SEEN}"
+fi
+exec "${REAL_READLINK}" "$@"
+STUB
+    chmod +x "${MOCKBIN}/readlink"
+    printf '#!/bin/sh\ntouch "%s"\n' "${MARKER}" >"${MOCKBIN}/distrobox"
+
+    run env DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
+    assert_failure 1
+    assert_output --partial "could not resolve the herdr mount source: ${root}/config.toml"
+    assert [ ! -e "${MARKER}" ]
 }
