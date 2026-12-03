@@ -13,18 +13,10 @@
 #   second assemble is idempotent (exit 0, still exactly one `dev`), and
 #   `distrobox rm -f dev` removes the box.
 #
-#   M3 (issue #160) adds tmux and fish to the manifest: #5 requires "open a
-#   terminal, get the box's fish", and tmux is the tool the user starts in
-#   the box (their configuration - dotfiles, theme, plugins - stays M5).
-#   (Superseded by #1128: tmux left the box.) Two cases asserted `tmux -V` and `distrobox enter
-#   dev -- fish --version` succeed and print a version, and echo those
-#   versions into the TAP stream as evidence.
-#
-#   M3 (issues #179, #360): the terminal runs the enter.sh wrapper and nothing
-#   after it - no tmux. distrobox shares /tmp with the host, so the old
-#   `-- tmux new -A -s main` attached to a HOST tmux server whenever one
-#   was running, and the user got a host shell that looked like the box.
-#   Section (e3) runs the terminal chain with a live host herdr server.
+#   M3 checks that Ghostty runs the enter.sh wrapper and reaches the box's
+#   fish. The box ships pinned herdr and omits tmux (#1126, #1128).
+#   Section (e3) runs the terminal chain with a live runner-side herdr
+#   server and checks the default CLI route from several entry shapes (#1133).
 #
 #   M3 (issue #180): the FIRST enter runs through the delivered entry
 #   setup-written command through script/box/enter.sh (issue #434),
@@ -85,7 +77,7 @@
 #
 # TIMEOUTS
 #   Pulling ubuntu:26.04 and apt-installing distrobox's own dependencies plus
-#   ripgrep/fzf/tmux/fish inside the box take minutes. Every long step is wrapped in
+#   ripgrep/fzf/fish inside the box take minutes. Every long step is wrapped in
 #   `timeout` with a generous but bounded budget, and every short engine
 #   query (info / ps / inspect / logs, diagnostics included) goes through
 #   `_docker`, which bounds it too - a wedged daemon cannot hold a case or
@@ -310,9 +302,7 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     assert_line --regexp '^[0-9]+\.[0-9]+'
 }
 
-# M3 (issue #160): fish is the shell #5 wants behind the terminal, and tmux
-# is what the user starts inside the box (issue #179: the terminal itself
-# starts no tmux). Their versions go into the TAP stream as evidence.
+# Keep the removed package out of the dev box.
 @test "real engine (#1128): distrobox enter dev -- command -v tmux finds nothing (the box has no tmux package)" {
     cd "${REPO_ROOT}"
     run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- sh -c 'command -v tmux' </dev/null
@@ -521,8 +511,8 @@ _hang_script() { printf '%s/ghostty-hang.fish\n' "${HOME}"; }
 # Write the fish payload the chain runs INSIDE the box: it records the fish
 # version (only fish sets FISH_VERSION, and this runner has no fish at
 # all), the engine's container file it sees, the mount namespace it runs
-# in, whether it runs under tmux (issue #179: the terminal must start
-# none), and the box's own node name.
+# in, and the box's own node name. The negative tmux marker preserves the
+# historical #179 regression check that Ghostty starts the box shell directly.
 #
 # THE CONTAINER IDENTITY (issue #179 asks for /run/.containerenv; codex
 # round 1 on PR #232 asks for an assertion that holds on Docker AND

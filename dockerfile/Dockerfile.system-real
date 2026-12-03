@@ -143,6 +143,7 @@ ARG APT_MIRROR=
 # ghostty       - issue #172 layer 2: the real terminal under test
 # xvfb xauth    - the headless X server `xvfb-run` starts for it
 # dbus-x11      - `dbus-run-session`, for the single-instance fixture
+# jq            - validates herdr CLI JSON in the routing matrix
 # hadolint ignore=DL3008
 RUN --mount=type=bind,source=script/test/apt-mirror.sh,target=/tmp/apt-mirror.sh \
     bash /tmp/apt-mirror.sh "${APT_MIRROR}" && \
