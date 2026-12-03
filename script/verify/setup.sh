@@ -790,7 +790,7 @@ _item_3_1() {
     # The managed files exist and hold the user's own content before the dry
     # run: "nothing was written" is a claim about a file that was already
     # there, and the file count alone cannot see a dry run that rewrote one.
-    _seed_user_content 3.1 || return 1
+    _seed_user_content 3.1 || return $?
 
     _before="$(_count_files "${ITEM_H}")" || return 1
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
@@ -838,7 +838,7 @@ _item_3_2() {
     NORM_D="${_d}"
     # The write lands in files the user already owns, so the check can tell
     # "put a block in it" apart from "replaced it with a block".
-    _seed_user_content 3.2 || return 1
+    _seed_user_content 3.2 || return $?
 
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
     _run_norm "${_env[@]}" just box setup || return 1
@@ -977,7 +977,7 @@ _item_3_3() {
     _d="$(_resolve_exec distrobox 'setup writes its absolute path into the managed command')" || return $?
     NORM_G="${_g}"
     NORM_D="${_d}"
-    _seed_user_content 3.3 || return 1
+    _seed_user_content 3.3 || return $?
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
     "${_env[@]}" just box setup >/dev/null 2>&1 || {
         _fail "3.3: the first (default) just box setup failed, so there is no managed block to remove"
@@ -1140,7 +1140,7 @@ _prepare_restricted_setup_path() {
     # `command = '<D>' ...` is there whether the block was put INTO the
     # config or put THERE INSTEAD OF it, so the block assertion below cannot
     # tell the two apart on its own.
-    _seed_user_content 3.5 || return 1
+    _seed_user_content 3.5 || return $?
     # Only setup's dependencies are linked; including system directories
     # would also expose a distrobox installed by the package manager.
     for _t in just ghostty sh bash dirname awk grep mkdir mktemp mv rm cat chmod flock; do
@@ -1250,7 +1250,7 @@ _item_3_6() {
     # item owes the same debt 3.1-3.3 and 3.5 pay. Every `distrobox:` text
     # below is produced just as happily by a setup that overwrote the whole
     # config and a removal that emptied it.
-    _seed_user_content 3.6 || return 1
+    _seed_user_content 3.6 || return $?
 
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
 
@@ -1405,7 +1405,7 @@ _item_3_7() {
     _item_begin || return 1
     NORM_D="$(_resolve_exec distrobox 'setup writes its absolute path into the managed command')" || return $?
     NORM_G="$(_resolve_exec ghostty 'setup resolves the terminal executable')" || return $?
-    _seed_user_content 3.7 || return 1
+    _seed_user_content 3.7 || return $?
     local _conf="${ITEM_H}/.config/distrobox/distrobox.conf" _blocks _bad=0
     mkdir -p "${ITEM_H}/.config/distrobox" || return 1
     printf '# acceptance user config\ncontainer_manager=docker\n' >"${_conf}" || return 1
@@ -1433,7 +1433,7 @@ _item_3_7() {
 _item_3_8() {
     _require_tools env just sed grep mktemp || return $?
     _item_begin || return 1
-    _seed_user_content 3.8 || return 1
+    _seed_user_content 3.8 || return $?
     NORM_D="$(_resolve_exec distrobox 'staging writes the absolute path')" || return $?
     local _ghostty="${ITEM_H}/.config/ghostty/config" _before _blocks _bad=0
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
@@ -1471,7 +1471,7 @@ _item_3_8() {
 _item_3_9() {
     _require_tools env just sed grep mktemp || return $?
     _item_begin || return 1
-    _seed_user_content 3.9 || return 1
+    _seed_user_content 3.9 || return $?
     local _legacy="${ITEM_H}/.config/ghostty/config" _target="${ITEM_H}/.config/ghostty/config.ghostty"
     local _before _old _new _bad=0
     NORM_D="$(_resolve_exec distrobox 'the managed command records its absolute path')" || return $?
@@ -1517,7 +1517,7 @@ _item_3_9() {
 _setup_path_begin() {
     _require_tools env just sed grep mktemp cmp find stat || return $?
     _item_begin || return 1
-    _seed_user_content "$1" || return 1
+    _seed_user_content "$1" || return $?
     NORM_D="$(_resolve_exec distrobox 'the managed command records its absolute path')" || return $?
 }
 
