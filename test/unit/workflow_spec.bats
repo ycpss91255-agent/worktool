@@ -4160,6 +4160,19 @@ test unit test/unit/pending.bats'
     assert_success
 }
 
+@test "pr-loop prepare blocks a base with only the legacy job entry" {
+    _pl_resume_setup legacy
+    local root="${BATS_TEST_TMPDIR}"
+    git -C "${root}/src" worktree remove "${root}/worktree/n"
+    git -C "${root}/src" branch -D b
+    run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    run jq -e '.result.blockingLeft == ["base 分支缺少 job 模組，先同步 main"] and
+        ([.calls[].role | test("^(implement|gates|gate-fix):")] | any | not)' <<<"$output"
+    assert_success
+    assert [ ! -e "${root}/worktree/n" ]
+}
+
 @test "pr-loop prepare recovers after syncing a base missing job without manual cleanup (#552)" {
     _pl_resume_setup
     local root="${BATS_TEST_TMPDIR}" json
