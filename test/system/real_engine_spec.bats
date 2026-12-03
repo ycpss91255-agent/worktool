@@ -1425,6 +1425,27 @@ CONFIG
     diagnostic_lines remote-herdr "hostname=${remote_host}; pid=${remote_pid}; box pid=${box_pid}; runner pid=${HOST_HERDR_PID}"
 }
 
+@test "real engine (#1135): Herdr rejects the runner SSH endpoint without changing its server" {
+    _start_host_herdr
+    _start_host_sshd
+    _seed_host_machine
+
+    local status_before workspaces_before
+    status_before="$(_host_herdr status server --json)"
+    workspaces_before="$(_host_herdr workspace list | jq -c '.result.workspaces')"
+
+    run _box_remote_herdr --remote localhost </dev/null
+    assert_failure
+    assert_output --partial '00-worktool-host-guard.conf'
+    run _box_remote_herdr --machine ci-host workspace list
+    assert_failure
+    assert_output --partial '00-worktool-host-guard.conf'
+
+    kill -0 "${HOST_HERDR_PID}"
+    assert_equal "$(_host_herdr status server --json)" "${status_before}"
+    assert_equal "$(_host_herdr workspace list | jq -c '.result.workspaces')" "${workspaces_before}"
+}
+
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
 
 @test "real engine: a second assemble.sh run exits 0 and does not duplicate the dev box" {
