@@ -435,3 +435,15 @@ STUB
     assert_output --partial "could not resolve the herdr mount source: ${root}/config.toml"
     assert [ ! -e "${MARKER}" ]
 }
+
+@test "#1208: a scratch Herdr alias keeps the host socket masks" {
+    local _root="${HOME}/.config/herdr" _scratch="${TMP}/scratch"
+    mkdir -p "${_scratch}"
+    ln -s "${_root}" "${_scratch}/herdr"
+    _herdr_mount_probe
+
+    run env XDG_CONFIG_HOME="${_scratch}" DBX_CONTAINER_MANAGER=docker "${ASSEMBLE}"
+    assert_success
+    assert_line "type=tmpfs,\"destination=${_root}\",tmpfs-mode=0755"
+    assert_line "type=tmpfs,\"destination=/run/host${_root}\",tmpfs-mode=0755"
+}
