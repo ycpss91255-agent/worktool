@@ -324,8 +324,13 @@ _write_block() {
     assert_line --index 7 "link: ${HOME}/dev-box/.gitconfig -> ${HOME}/.gitconfig (missing source)"
     assert_line --index 8 "link: ${HOME}/dev-box/.gnupg -> ${HOME}/.gnupg (missing source)"
     assert_line --index 9 "link: ${HOME}/dev-box/.config/gh -> ${HOME}/.config/gh (missing source)"
-    assert_line --index 10 "home: ${HOME}/dev-box (default)"
-    assert_equal "${#lines[@]}" 11
+    local entry index=10
+    for entry in config.toml status.sh lib_stat.sh shell plugins; do
+        assert_line --index "${index}" "link: ${HOME}/dev-box/.config/herdr/${entry} -> ${HOME}/.config/herdr/${entry} (missing source)"
+        index=$((index + 1))
+    done
+    assert_line --index 15 "home: ${HOME}/dev-box (default)"
+    assert_equal "${#lines[@]}" 16
     refute_output --partial "/.ssh"
 }
 
