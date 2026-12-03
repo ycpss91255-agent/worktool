@@ -194,6 +194,55 @@ _install_blob() {
     assert_equal "$(printf '%s' "${_blob}" | base64 -d | sha256sum)" "$(sha256sum <"${ENV_FISH}")"
 }
 
+# Run the shipped hook under sh with its container paths isolated to the test.
+_run_herdr_install_hook() {
+    local _hook
+    _hook="$(sed -n '/herdr-install\.sh/s/^init_hooks=//p' "${MANIFEST}")"
+    [[ -n "${_hook}" ]] || return 1
+    _hook="${_hook//\/usr\/local\/share\/worktool\/herdr/installer}"
+    _hook="${_hook//\/usr\/local\/libexec\/worktool/state}"
+    sh -eu -c "${_hook}"
+}
+
+@test "Herdr initialization warns on stderr when no installer is provided" {
+    cd "${BATS_TEST_TMPDIR}"
+    run --separate-stderr _run_herdr_install_hook
+    assert_success
+    assert_output ""
+    assert_equal "${stderr}" "Warning: the herdr installer was not provided; skipping installation."
+}
+
+@test "Herdr initialization retries a failed install and skips installation after success" {
+    cd "${BATS_TEST_TMPDIR}"
+    mkdir -p installer state bin
+    cat >bin/dpkg <<'STUB'
+#!/bin/sh
+printf 'amd64\n'
+STUB
+    chmod +x bin/dpkg
+    PATH="${PWD}/bin:${PATH}"
+    cat >installer/herdr-install.sh <<'STUB'
+#!/bin/bash
+set -euo pipefail
+printf '%s\n' "$*" >>attempts
+[[ -e allow-install ]]
+STUB
+
+    run _run_herdr_install_hook
+    assert_failure 1
+    assert [ ! -e state/herdr-init-done ]
+
+    touch allow-install
+    run _run_herdr_install_hook
+    assert_success
+    assert [ -f state/herdr-init-done ]
+
+    run _run_herdr_install_hook
+    assert_success
+    run cat attempts
+    assert_output $'--arch amd64\n--arch amd64'
+}
+
 @test "herdr-env.sh keeps exported pane context only for the box socket" {
     local box_home="${BATS_TEST_TMPDIR}/box [custom]"
     local host_config="${BATS_TEST_TMPDIR}/host/.config/herdr"
