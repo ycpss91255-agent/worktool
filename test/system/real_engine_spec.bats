@@ -857,6 +857,9 @@ _start_host_herdr() {
 # namespace before signaling a PID from the shared process namespace.
 teardown() {
     local cleanup_rc=0
+    if [[ -n "${HOST_SSH_GUARD_PROBE:-}" ]]; then
+        _docker exec dev mv -T "${HOST_SSH_GUARD_PROBE}.original" "${HOST_SSH_GUARD_PROBE}" || cleanup_rc=$?
+    fi
     if [[ -n "${HOST_SSHD_PID:-}" ]]; then
         if kill -0 "${HOST_SSHD_PID}" 2>/dev/null; then
             kill "${HOST_SSHD_PID}" || cleanup_rc=$?
@@ -1503,7 +1506,17 @@ _herdr_host_ssh() {
         -e "XDG_STATE_HOME=${BATS_TEST_TMPDIR}/client-state" \
         -e "PATH=${BATS_TEST_TMPDIR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
         -e "WORKTOOL_SSH_PORT_LOG=${BATS_TEST_TMPDIR}/herdr-ssh-ports" \
+        -e "WORKTOOL_SSH_REFUSAL_LOG=${BATS_TEST_TMPDIR}/host-ssh-refusals" \
         -e "WORKTOOL_SSH_CONTROL=${WORKTOOL_SSH_CONTROL:-0}" dev herdr "$@"
+}
+
+_install_host_ssh_guard_probe() {
+    local guard=/usr/local/libexec/worktool/ssh-host-guard
+    local probe="${BATS_TEST_TMPDIR}/guard-probe"
+    install -m 0555 "${BATS_TEST_DIRNAME}/fixture/herdr-ssh-guard-probe.sh" "${probe}"
+    _docker exec dev mv -T "${guard}" "${guard}.original"
+    HOST_SSH_GUARD_PROBE="${guard}"
+    _docker exec dev install -m 0555 "${probe}" "${guard}"
 }
 
 _assert_herdr_ssh_targets_listener() {
@@ -1540,6 +1553,7 @@ _assert_herdr_ssh_reaches_listener() {
     _start_host_herdr
     _start_host_sshd
     _seed_host_machine
+    _install_host_ssh_guard_probe
 
     local status_before workspaces_before
     status_before="$(_host_herdr status server --json)"
