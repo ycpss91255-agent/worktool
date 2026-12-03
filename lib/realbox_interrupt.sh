@@ -130,7 +130,7 @@ _54_event() {
 _54_assert() {
     local capture="$1" dir="$2" rc="$3" expected="$4" check gone=0 negative_rc=0
     [[ "${rc}" -eq "${expected}" ]] || return 1
-    for check in 'cleanup-rc=0' 'box-state after-cleanup: home=0 tmux=0' \
+    for check in 'cleanup-rc=0' 'box-state after-cleanup: home=0 herdr=0' \
         'host-state after-cleanup: new=0'; do
         grep -qFx "${check}" "${capture}" || return 1
     done
@@ -311,7 +311,7 @@ _54_finish_cell() {
         _54_report "interrupt ${phase} ${signal}: INCONCLUSIVE (rc=3; cleanup-rc=0; host too busy, re-run when idle)"
         return 3
     fi
-    _54_report "interrupt ${phase} ${signal}: rc=${child_rc} cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS"
+    _54_report "interrupt ${phase} ${signal}: rc=${child_rc} cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS"
 }
 
 _54_cell() {

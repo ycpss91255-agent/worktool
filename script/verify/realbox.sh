@@ -158,7 +158,7 @@ Items:
 
   5.4     Automatic interrupt matrix: assemble/bench x INT/TERM/HUP.
           Observes box creation or a bench diagnostic; checks signal status,
-          cleanup, private HOME/tmux, host state and that no cell left a
+          cleanup, private HOME/herdr, host state and that no cell left a
           record file (no GitHub access is used or needed). Writes one record
           file of every cell it ran.
           No keyboard input; refuses existing boxes; preserves failed evidence.
@@ -346,8 +346,8 @@ _drop_owned_box() {
 _box_state_report() {
     local _when="$1" _home="$2" _h=0 _t=0
     [[ ! -e "${_home}" && ! -L "${_home}" ]] || _h=1
-    [[ ! -e "${_home}/.cache/tmux" && ! -L "${_home}/.cache/tmux" ]] || _t=1
-    printf 'box-state %s: home=%s tmux=%s\n' "${_when}" "${_h}" "${_t}"
+    [[ ! -e "${_home}/.config/herdr" && ! -L "${_home}/.config/herdr" ]] || _t=1
+    printf 'box-state %s: home=%s herdr=%s\n' "${_when}" "${_h}" "${_t}"
     [[ "${_when}" != after-cleanup || "${_h}" -eq 0 ]]
 }
 
