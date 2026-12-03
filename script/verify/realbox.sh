@@ -346,18 +346,23 @@ _drop_owned_box() {
 # Address the confirmed container ID and the run-private default socket.
 # Wait for the socket to disappear before removal can hide a failed stop.
 _stop_owned_herdr() {
-    local dir="$1" home="$1/box-home" manager id user deadline
+    local dir="$1" home="$1/box-home" manager id current_id uid gid deadline rc=0
     local socket="${home}/.config/herdr/herdr.sock"
     [[ -e "${socket}" || -L "${socket}" ]] || return 0
+    current_id="$(guard_box_id "${BOX}" "${TIMEOUT_SHORT}")" || rc=$?
+    [[ "${rc}" -ne 1 ]] || return 0
+    [[ "${rc}" -eq 0 ]] || return 1
+    read -r id <"${dir}/created-box" || return 1
+    [[ "${id}" == "${current_id}" ]] || return 1
     if [[ ! -S "${socket}" || -L "${socket}" || -L "${home}" ||
         -L "${home}/.config" || -L "${home}/.config/herdr" ]]; then
         guard_fail "refusing to stop herdr through an unexpected socket path: ${socket}"
         return 1
     fi
     manager="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}")" || return 1
-    read -r id <"${dir}/created-box" || return 1
-    user="$(id -u):$(id -g)" || return 1
-    guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${user}" "${id}" \
+    uid="$(id -u)" || return 1
+    gid="$(id -g)" || return 1
+    guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
         env -u HERDR_SESSION -u HERDR_ENV "HERDR_SOCKET_PATH=${socket}" herdr server stop \
         </dev/null >&2 || return 1
     deadline=$((SECONDS + TIMEOUT_SHORT))
@@ -369,10 +374,10 @@ _stop_owned_herdr() {
 
 # Report and remove only the isolated HOME assigned to this run's box.
 _box_state_report() {
-    local _when="$1" _home="$2" _h=0 _t=0
+    local _when="$1" _home="$2" _h=0 _herdr=0
     [[ ! -e "${_home}" && ! -L "${_home}" ]] || _h=1
-    [[ ! -e "${_home}/.config/herdr" && ! -L "${_home}/.config/herdr" ]] || _t=1
-    printf 'box-state %s: home=%s herdr=%s\n' "${_when}" "${_h}" "${_t}"
+    [[ ! -e "${_home}/.config/herdr" && ! -L "${_home}/.config/herdr" ]] || _herdr=1
+    printf 'box-state %s: home=%s herdr=%s\n' "${_when}" "${_h}" "${_herdr}"
     [[ "${_when}" != after-cleanup || "${_h}" -eq 0 ]]
 }
 
@@ -892,9 +897,10 @@ _52_confirm_window() {
     _52_auto_window apply || return $?
     cat <<'EOF'
 herdr-host-isolation=待驗
-從已在執行的 host herdr session 開啟受管 Ghostty 視窗。在盒內執行
-`herdr session list --json`，確認只列出盒內 session，再以
-`herdr status server` 確認 socket 位於盒內 HOME。
+在已執行的 host herdr pane 記錄 `herdr session list --json`，再執行
+`just box enter`。如有需要，在盒內另啟預設 herdr server。比對盒內的
+`herdr session list --json`，確認只列出盒內 session，並以
+`herdr status server` 確認 socket 由盒內 HOME 提供。
 herdr-remote=待驗
 若盒內已有可用的遠端設定，在同一個盒內執行
 `herdr --machine <label> agent list`，確認能看到遠端的 agent。
