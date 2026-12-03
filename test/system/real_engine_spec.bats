@@ -196,7 +196,7 @@ _diag() {
     pin="$(sed -n 's/^HERDR_VERSION=//p' "${REPO_ROOT}/box/herdr.pins")"
     run herdr --version
     assert_success
-    assert_output --partial "${pin}"
+    assert_output "herdr ${pin}"
 }
 
 @test "preflight (#1133): the runner no longer ships tmux" {
@@ -864,11 +864,24 @@ _start_host_herdr() {
 }
 
 teardown() {
-    if [[ -n "${HOST_HERDR_PID:-}" ]]; then
-        if kill "${HOST_HERDR_PID}"; then
-            # A signal exit is expected for this test-owned process.
-            wait "${HOST_HERDR_PID}" || :
+    if [[ -s "${BOX_HERDR_PID_FILE:-}" ]]; then
+        local _pid _pid_namespace _dev_namespace
+        read -r _pid <"${BOX_HERDR_PID_FILE}"
+        if [[ -d "/proc/${_pid}" ]]; then
+            _pid_namespace="$(readlink "/proc/${_pid}/ns/mnt")"
+            _dev_namespace="$(_dev_mntns)"
+            assert_equal "${_pid_namespace}" "${_dev_namespace}"
+            kill "${_pid}"
         fi
+    fi
+    if [[ -n "${HOST_HERDR_PID:-}" ]]; then
+        if kill -0 "${HOST_HERDR_PID}" 2>/dev/null; then
+            kill "${HOST_HERDR_PID}"
+        fi
+        local _wait_rc=0
+        wait "${HOST_HERDR_PID}" || _wait_rc=$?
+        [[ "${_wait_rc}" -eq 0 || "${_wait_rc}" -eq 143 ]] \
+            || fail "the runner's herdr fixture exited with status ${_wait_rc}"
     fi
 }
 
@@ -912,23 +925,221 @@ teardown() {
     assert_output ""
 }
 
-# Probe: a host herdr leaves its socket and sessions under the HOST HOME's
-# config dir. Even with host-shared entries in the box's config dir (#1137),
-# the box's herdr talks to its own socket and lists none of the host sessions.
-@test "real engine (#1129): host herdr state does not reach the box's herdr (status / session list see only the box)" {
-    cd "${REPO_ROOT}"
-    local _host_cfg="${HOME}/.config/herdr"
-    mkdir -p "${_host_cfg}/sessions/host-probe-session"
-    : >"${_host_cfg}/herdr.sock"
-    printf '# shared from the host\n' >"${_host_cfg}/config.toml"
-    mkdir -p "${BOX_HOME}/.config/herdr"
-    cp "${_host_cfg}/config.toml" "${BOX_HOME}/.config/herdr/config.toml"
-    run env -u HERDR_SOCKET_PATH -u HERDR_SESSION timeout "${ENTER_TIMEOUT}" \
-        distrobox enter dev -- sh -c 'herdr status 2>&1; herdr session list 2>&1; printenv HERDR_SOCKET_PATH' </dev/null
-    diagnostic_lines herdr-isolation "${lines[@]}"
-    refute_output --partial "host-probe-session"
-    refute_output --partial "${_host_cfg}"
-    assert_line "${BOX_HOME}/.config/herdr/herdr.sock"
+# Each probe prints a routing decision and two independently queried lists.
+# Herdr 0.9.5 resolves status and server stop through the same active API
+# socket. Observe that socket with status; never submit a stop request.
+_write_herdr_probe() {
+    cat >"${1}" <<'PROBE'
+set -eu
+printf 'pane-env=%s\n' "${HERDR_ENV-unset}"
+herdr status server --json
+herdr session list --json
+herdr pane list
+PROBE
+}
+
+_herdr_routes_to_box() {
+    jq -e --arg socket "${BOX_HOME}/.config/herdr/herdr.sock" \
+        ".running and .socket == \$socket" <<<"$1"
+}
+
+_assert_box_herdr() {
+    local _context="$1" _server="$2" _sessions="$3" _panes="$4"
+    assert_equal "${_context}" 'pane-env=unset'
+    _herdr_routes_to_box "${_server}"
+    jq -e --arg socket "${BOX_HOME}/.config/herdr/herdr.sock" \
+        ".sessions | length == 1 and .[0].running and .[0].socket_path == \$socket" <<<"${_sessions}"
+    jq -e '.result.panes | any(.label == "box-only") and all(.label != "host-only")' <<<"${_panes}"
+}
+
+_label_herdr_pane() {
+    local _label="$1" _cwd="$2" _new_pane
+    shift 2
+    _new_pane="$("$@" workspace create --cwd "${_cwd}" | jq -er '.result.root_pane.pane_id')" || return
+    "$@" pane rename "${_new_pane}" "${_label}" >/dev/null || return
+    printf '%s\n' "${_new_pane}"
+}
+
+_start_box_herdr() {
+    local _probe="${1}"
+    BOX_HERDR_PID_FILE="${BATS_TEST_TMPDIR}/box-herdr.pid"
+    _docker exec -d -e "HOME=${BOX_HOME}" -e "XDG_CONFIG_HOME=${BOX_HOME}/.config" dev sh -ec \
+        "printf '%s\n' \"\$\$\" >\"\$1\"; exec herdr server" sh "${BOX_HERDR_PID_FILE}"
+    local _deadline=$((SECONDS + 15))
+    while :; do
+        if [[ -S "${BOX_HOME}/.config/herdr/herdr.sock" ]] &&
+            timeout -k 1 2 distrobox enter dev -- herdr status server --json |
+                jq -e '.running' >/dev/null; then
+            break
+        fi
+        [[ "${SECONDS}" -lt "${_deadline}" ]] || fail "the box herdr fixture did not start"
+        sleep 0.1
+    done
+    [[ -s "${BOX_HERDR_PID_FILE}" ]] || fail "the box herdr fixture did not write its PID"
+    local _pid _pid_namespace _dev_namespace
+    read -r _pid <"${BOX_HERDR_PID_FILE}"
+    _pid_namespace="$(readlink "/proc/${_pid}/ns/mnt")"
+    _dev_namespace="$(_dev_mntns)"
+    assert_equal "${_pid_namespace}" "${_dev_namespace}"
+    diagnostic_lines box-herdr "pid=${_pid} mntns=${_pid_namespace}"
+    _label_herdr_pane box-only "${BOX_HOME}" \
+        timeout -k 5 "${QUERY_TIMEOUT}" distrobox enter dev -- herdr
+    _write_herdr_probe "${_probe}"
+}
+
+_probe_entry_shape() {
+    local _shape="${1}" _probe="${2}" _probe_output
+    shift 2
+    local -a _enter _probe_lines
+    case "${_shape}" in
+        positional) _enter=(distrobox enter dev) ;;
+        named) _enter=(distrobox enter --name dev) ;;
+        wrapper) _enter=("${ENTER}" --box dev) ;;
+    esac
+    _probe_output="$(env "$@" timeout -k 5 "${ENTER_TIMEOUT}" "${_enter[@]}" -- sh "${_probe}" </dev/null)" \
+        || fail "${_shape} entry failed: ${_probe_output}"
+    mapfile -t _probe_lines <<<"${_probe_output}"
+    diagnostic_lines "${_shape}" "${_probe_lines[@]}"
+    _assert_box_herdr "${_probe_lines[@]}"
+}
+
+_probe_herdr_entry_shapes() {
+    local _probe="$1" _host_cfg="${XDG_CONFIG_HOME}/herdr" _box_cfg="${BOX_HOME}/.config/herdr"
+    shift
+    local _shared _shape _shared_contents
+    for _shared in off on; do
+        if [[ "${_shared}" == off ]]; then
+            rm -f "${_box_cfg}/config.toml" "${_box_cfg}/plugins"
+        else
+            ln -s "${_host_cfg}/config.toml" "${_box_cfg}/config.toml"
+            ln -s "${_host_cfg}/plugins" "${_box_cfg}/plugins"
+            _shared_contents="$(timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
+                cat "${_box_cfg}/config.toml" "${_box_cfg}/plugins/fixture" </dev/null)"
+            assert_equal "${_shared_contents}" $'# herdr fixture config\nshared-plugin'
+        fi
+        diagnostic_lines shared-config "${_shared}"
+        for _shape in positional named wrapper; do
+            _probe_entry_shape "${_shape}" "${_probe}" "$@"
+        done
+    done
+}
+
+_probe_host_paths() {
+    local _host_cfg="$1" _check_paths="${BATS_TEST_TMPDIR}/host-paths.sh" _host_paths
+    local -a _mount_lines
+    cat >"${_check_paths}" <<'PROBE'
+for config do
+    for path in "$config" "$config/herdr.sock" "$config/sessions"; do
+        if test -e "$path"; then
+            printf 'visible: %s\n' "$path"
+        else
+            printf 'absent: %s\n' "$path"
+        fi
+    done
+done
+PROBE
+    _host_paths="$(timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- sh "${_check_paths}" \
+        "${_host_cfg}" "/run/host${_host_cfg}" </dev/null)"
+    mapfile -t _mount_lines <<<"${_host_paths}"
+    diagnostic_lines host-paths "${_mount_lines[@]}"
+}
+
+_probe_from_host_pane() {
+    local _pane="${1}" _probe="${2}" _config_home="${3}"
+    local _output="${BATS_TEST_TMPDIR}/pane.out" _pane_done="${BATS_TEST_TMPDIR}/pane.done"
+    local _runner="${BATS_TEST_TMPDIR}/from-pane.sh" _command _attempt
+    rm -f "${_pane_done}"
+    cat >"${_runner}" <<'PROBE'
+set -eu
+test "${HERDR_ENV-}" = 1
+printf 'pane-socket=%s\n' "$HERDR_SOCKET_PATH"
+export XDG_CONFIG_HOME="$3"
+exec "$1" --box dev -- sh "$2" </dev/null
+PROBE
+    # printf %q quotes the fixture paths for the runner pane's Bash.
+    printf -v _command 'bash %q %q %q %q >%q 2>&1; echo $? >%q' \
+        "${_runner}" "${ENTER}" "${_probe}" "${_config_home}" "${_output}" "${_pane_done}"
+    _host_herdr pane run "${_pane}" "${_command}" >/dev/null
+    for ((_attempt = 0; _attempt < 300; _attempt++)); do
+        if [[ -s "${_pane_done}" ]]; then
+            cat "${_output}"
+            return "$(cat "${_pane_done}")"
+        fi
+        sleep 0.1
+    done
+    [[ ! -f "${_output}" ]] || cat "${_output}"
+    fail "the probe in the runner's herdr pane did not finish"
+}
+
+@test "real engine (#1133): herdr CLI routes to the box for each entry shape and shared config state" {
+    local _host_cfg="${XDG_CONFIG_HOME}/herdr"
+    local _probe="${BATS_TEST_TMPDIR}/route.sh" _setup="${REPO_ROOT}/script/box/setup.sh"
+    local _pane _box_pid
+    run "${_setup}" --terminal ghostty --box dev
+    assert_success
+    _start_box_herdr "${_probe}"
+    read -r _box_pid <"${BOX_HERDR_PID_FILE}"
+
+    mkdir -p "${_host_cfg}/plugins" "${_host_cfg}/sessions/host-only"
+    printf '# herdr fixture config\n' >"${_host_cfg}/config.toml"
+    printf 'shared-plugin\n' >"${_host_cfg}/plugins/fixture"
+    _host_herdr status server --json | jq -e '.running == false'
+    _probe_herdr_entry_shapes "${_probe}" -u HERDR_SOCKET_PATH -u HERDR_SESSION -u HERDR_ENV
+
+    _start_host_herdr
+    assert [ "${HOST_HERDR_PID}" != "${_box_pid}" ]
+    diagnostic_lines host-herdr "pid=${HOST_HERDR_PID}"
+    _pane="$(_label_herdr_pane host-only "${HOME}" _host_herdr)"
+    _probe_host_paths "${_host_cfg}"
+
+    _probe_herdr_entry_shapes "${_probe}" HERDR_SOCKET_PATH="${_host_cfg}/herdr.sock" \
+        HERDR_ENV=1 HERDR_PANE_ID="${_pane}"
+
+    # Exercise a real pane, then bypass the managed distrobox.conf with an
+    # empty host XDG config root to prove that the route check detects leakage.
+    run _probe_from_host_pane "${_pane}" "${_probe}" "${XDG_CONFIG_HOME}"
+    assert_success
+    assert_line --index 0 "pane-socket=${_host_cfg}/herdr.sock"
+    _assert_box_herdr "${lines[@]:1}"
+
+    local _unguarded="${BATS_TEST_TMPDIR}/unguarded-config"
+    mkdir "${_unguarded}"
+    run _probe_from_host_pane "${_pane}" "${_probe}" "${_unguarded}"
+    assert_success
+    assert_line --index 0 "pane-socket=${_host_cfg}/herdr.sock"
+    assert_line --index 1 "pane-env=1"
+    local _nested_status="${lines[2]}"
+    diagnostic_lines unguarded-herdr "${_nested_status}"
+    jq -e --arg socket "${_host_cfg}/herdr.sock" \
+        ".running and .socket == \$socket" <<<"${_nested_status}"
+    run _herdr_routes_to_box "${_nested_status}"
+    assert_failure
+    diagnostic_lines unguarded-route "exit=${status} ${output}"
+
+    # Negative control: share the whole directory in a throwaway config root.
+    # The real box config directory and its server keep their own state.
+    local _linked="${BATS_TEST_TMPDIR}/linked-config"
+    mkdir "${_linked}"
+    ln -s "${_host_cfg}" "${_linked}/herdr"
+    # Even with the pin, session list enumerates the host's session directory.
+    run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
+        env "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
+    assert_success
+    _herdr_routes_to_box "${lines[1]}"
+    jq -e '.sessions | any(.name == "host-only")' <<<"${lines[2]}"
+
+    # With the pin absent, status and pane list also reach the fixture host.
+    run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- env -u HERDR_SOCKET_PATH \
+        "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
+    assert_success
+    local _bad_status="${lines[1]}" _bad_sessions="${lines[2]}" _bad_panes="${lines[3]}"
+    run _herdr_routes_to_box "${_bad_status}"
+    assert_failure
+    diagnostic_lines whole-config-route "exit=${status} ${output}" "${_bad_status}"
+    jq -e --arg socket "${_linked}/herdr/herdr.sock" ".running and .socket == \$socket" <<<"${_bad_status}"
+    jq -e '.sessions | any(.name == "host-only")' <<<"${_bad_sessions}"
+    jq -e '.result.panes | any(.label == "host-only")' <<<"${_bad_panes}"
+    _host_herdr status server --json | jq -e '.running'
 }
 
 @test "real engine (#1132): fish startup keeps only the box socket and its pane context" {
