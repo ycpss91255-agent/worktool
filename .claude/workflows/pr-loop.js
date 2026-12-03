@@ -94,7 +94,7 @@ const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
 const IMPLEMENT_OUT = `${SCRATCH}/implement.md`
 
 // Probe the branch before choosing fresh implementation or resume.
-const prepared = await agent(`Run this script blocking in the foreground; return stdout verbatim in state, including the second line when present. Only recreate the named worktree if absent; never alter an existing worktree, implement, push or rewrite history. Check just dev job help in the target worktree before choosing any next stage:
+const preparePrompt = `Run this script blocking in the foreground; return stdout verbatim in state, including the second line when present. Only recreate the named worktree if absent; never alter an existing worktree, implement, push or rewrite history. Check just dev job help in the target worktree before choosing any next stage:
 \`cd ${sq(REPO_DIR)} && {
 worktree=${sq(DEFAULT_WT)}
 report_state() {
@@ -164,7 +164,8 @@ else
   cd ${sq(DEFAULT_WT)} || exit 1
   printf new
 fi
-}\``, { label: `${RUN_ID} prepare:${A.branch}`, phase: 'Locate', schema: { type: 'object', properties: { state: { type: 'string' } }, required: ['state'] }, agentType: 'general-purpose' })
+}\``
+const prepared = await agent(preparePrompt, { label: `${RUN_ID} prepare:${A.branch}`, phase: 'Locate', schema: { type: 'object', properties: { state: { type: 'string' } }, required: ['state'] }, agentType: 'general-purpose' })
 const [preparedState, legacyWT, ...extraLines] = (typeof prepared?.state === 'string' ? prepared.state : '').split('\n')
 const validLegacyWT = legacyWT === undefined ||
   (['resume', 'implement'].includes(preparedState) && legacyWT.startsWith(`${LEGACY_ROOT}/`) && normPath(legacyWT) === legacyWT)
