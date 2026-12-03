@@ -362,6 +362,9 @@ _stop_owned_herdr() {
     manager="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}")" || return 1
     uid="$(id -u)" || return 1
     gid="$(id -g)" || return 1
+    # The explicit socket controls the local API and client targets in herdr
+    # 0.9.5 once the named session override is removed. Drop HERDR_ENV too
+    # so this invocation does not inherit the context of an existing pane.
     guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
         env -u HERDR_SESSION -u HERDR_ENV "HERDR_SOCKET_PATH=${socket}" herdr server stop \
         </dev/null >&2 || return 1
