@@ -514,7 +514,7 @@ _hang_script() { printf '%s/ghostty-hang.fish\n' "${HOME}"; }
 # Write the fish payload the chain runs INSIDE the box: it records the fish
 # version (only fish sets FISH_VERSION, and this runner has no fish at
 # all), the engine's container file it sees, the mount namespace it runs
-# in, and the box's own node name. The negative tmux marker preserves the
+# in, and the box's own node name. The negative herdr marker preserves the
 # historical #179 regression check that Ghostty starts the box shell directly.
 #
 # THE CONTAINER IDENTITY (issue #179 asks for /run/.containerenv; codex
@@ -530,9 +530,12 @@ _hang_script() { printf '%s/ghostty-hang.fish\n' "${HOME}"; }
 # the box shares it, a process on the runner does not.
 _write_chain_script() {
     cat >"$(_chain_script)" <<EOF
-set -l under_tmux no
-if set -q TMUX
-    set under_tmux yes
+set -l under_herdr no
+for herdr_name in (set --names --export | string match 'HERDR_*')
+    if test "\$herdr_name" != HERDR_SOCKET_PATH; or test "\$HERDR_SOCKET_PATH" != "\$HOME/.config/herdr/herdr.sock"
+        set under_herdr yes
+        break
+    end
 end
 set -l ctrenv none
 for f in /run/.containerenv /.dockerenv
@@ -541,16 +544,16 @@ for f in /run/.containerenv /.dockerenv
         break
     end
 end
-printf '${CHAIN_MARKER_FORMAT}' "\$FISH_VERSION" \$ctrenv (readlink /proc/self/ns/mnt) "\$under_tmux" (uname -n) \
+printf '${CHAIN_MARKER_FORMAT}' "\$FISH_VERSION" \$ctrenv (readlink /proc/self/ns/mnt) "\$under_herdr" (uname -n) \
     >$(_chain_marker)
 EOF
 }
 
 # The line the chain marker must hold: fish answered, seeing a container
-# file, in some mount namespace, with no tmux in between, on some node
+# file, in some mount namespace, with no herdr in between, on some node
 # name (the file, the namespace and the name are compared against the
 # engine and the dev container below).
-CHAIN_OK='^inbox-ok fish=[0-9]+\.[0-9]+[^ ]* ctrenv=(/run/\.containerenv|/\.dockerenv) mntns=mnt:\[[0-9]+\] tmux=no host=.+$'
+CHAIN_OK='^inbox-ok fish=[0-9]+\.[0-9]+[^ ]* ctrenv=(/run/\.containerenv|/\.dockerenv) mntns=mnt:\[[0-9]+\] herdr=no host=.+$'
 
 # The container file the engine in use writes into every container:
 # podman /run/.containerenv, docker /.dockerenv.
@@ -656,11 +659,11 @@ _ghostty_run() {
     assert_line 'command = distrobox enter dev -- true'
 }
 
-@test "ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no tmux)" {
+@test "ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no herdr)" {
     rm -f "$(_chain_marker)"
     _write_chain_script
     # The full chain #5 promises, in one command, but ending: ghostty ->
-    # distrobox enter dev -> fish -> the marker. Issue #179: no tmux in
+    # distrobox enter dev -> fish -> the marker. Issue #179: no herdr in
     # between; the script ends, `distrobox enter` returns and ghostty
     # closes the window.
     _write_ghostty_config "distrobox enter dev -- fish $(_chain_script)"

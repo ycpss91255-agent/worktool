@@ -153,12 +153,13 @@ Items:
           check the user's own content survived and verify a new fish automatically).
   5.2.3   5.2 step 3 only (restore). The recovery entry: safe to run alone
           after an interrupt, and a no-op when there is no backup.
+          Run 5.2.1 and 5.2.2, then do the manual herdr checks before 5.2.3.
   5.3     Negative: with a `dev` box present, prove 5.1 and 5.2 step 2 refuse
           instead of deleting it. Creates and removes its own decoy box.
 
   5.4     Automatic interrupt matrix: assemble/bench x INT/TERM/HUP.
           Observes box creation or a bench diagnostic; checks signal status,
-          cleanup, private HOME/tmux, host state and that no cell left a
+          cleanup, private HOME/herdr, host state and that no cell left a
           record file (no GitHub access is used or needed). Writes one record
           file of every cell it ran.
           No keyboard input; refuses existing boxes; preserves failed evidence.
@@ -342,12 +343,44 @@ _drop_owned_box() {
     [[ "${_e}" -eq 1 ]]
 }
 
+# Address the confirmed container ID and the run-private default socket.
+# Wait for the socket to disappear before removal can hide a failed stop.
+_stop_owned_herdr() {
+    local dir="$1" home="$1/box-home" manager id current_id uid gid deadline rc=0
+    local socket="${home}/.config/herdr/herdr.sock"
+    [[ -e "${socket}" || -L "${socket}" ]] || return 0
+    current_id="$(guard_box_id "${BOX}" "${TIMEOUT_SHORT}")" || rc=$?
+    [[ "${rc}" -ne 1 ]] || return 0
+    [[ "${rc}" -eq 0 ]] || return 1
+    read -r id <"${dir}/created-box" || return 1
+    [[ "${id}" == "${current_id}" ]] || return 1
+    if [[ ! -S "${socket}" || -L "${socket}" || -L "${home}" ||
+        -L "${home}/.config" || -L "${home}/.config/herdr" ]]; then
+        guard_fail "refusing to stop herdr through an unexpected socket path: ${socket}"
+        return 1
+    fi
+    manager="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}")" || return 1
+    uid="$(id -u)" || return 1
+    gid="$(id -g)" || return 1
+    # The explicit socket controls the local API and client targets in herdr
+    # 0.9.5 once the named session override is removed. Drop HERDR_ENV too
+    # so this invocation does not inherit the context of an existing pane.
+    guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
+        env -u HERDR_SESSION -u HERDR_ENV "HERDR_SOCKET_PATH=${socket}" herdr server stop \
+        </dev/null >&2 || return 1
+    deadline=$((SECONDS + TIMEOUT_SHORT))
+    while [[ -e "${socket}" || -L "${socket}" ]]; do
+        ((SECONDS < deadline)) || return 1
+        sleep 0.1 || return 1
+    done
+}
+
 # Report and remove only the isolated HOME assigned to this run's box.
 _box_state_report() {
-    local _when="$1" _home="$2" _h=0 _t=0
+    local _when="$1" _home="$2" _h=0 _herdr=0
     [[ ! -e "${_home}" && ! -L "${_home}" ]] || _h=1
-    [[ ! -e "${_home}/.cache/tmux" && ! -L "${_home}/.cache/tmux" ]] || _t=1
-    printf 'box-state %s: home=%s tmux=%s\n' "${_when}" "${_h}" "${_t}"
+    [[ ! -e "${_home}/.config/herdr" && ! -L "${_home}/.config/herdr" ]] || _herdr=1
+    printf 'box-state %s: home=%s herdr=%s\n' "${_when}" "${_h}" "${_herdr}"
     [[ "${_when}" != after-cleanup || "${_h}" -eq 0 ]]
 }
 
@@ -532,9 +565,11 @@ _51_cleanup() {
         _finish_box_confirmation "${_51_W}" || _crc=1
     fi
     if [[ "${_crc}" -eq 0 && -e "${_51_W}/created-box" ]]; then
-        XDG_DATA_HOME="${_51_W}/data" _drop_owned_box || _crc=1
+        XDG_CONFIG_HOME="${_51_W}/config" _stop_owned_herdr "${_51_W}" \
+            || { guard_fail "cannot confirm the owned herdr server stopped"; _crc=1; }
+        XDG_DATA_HOME="${_51_W}/data" _drop_owned_box \
+            || { guard_fail "box '${BOX}' survived cleanup -- remove it by hand"; _crc=1; }
     fi
-    [[ "${_crc}" -eq 0 ]] || guard_fail "box '${BOX}' survived cleanup -- remove it by hand"
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _box_state_cleanup "${_51_W}/box-home" || _crc=1
         _host_state_cleanup "${_51_W}" || _crc=1
@@ -711,7 +746,7 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp git sha256sum mv
+        cat rm find cmp git sha256sum mv id sleep
 }
 
 # The commit this checkout measures, resolved before anything is created:
@@ -862,7 +897,19 @@ _52_apply_only() {
 
 # --- objective new-window check ---------------------------------------------
 _52_confirm_window() {
-    _52_auto_window apply
+    _52_auto_window apply || return $?
+    cat <<'EOF'
+herdr-host-isolation=待驗
+在已執行的 host herdr pane 記錄 `herdr session list --json`，再執行
+`just box enter`。如有需要，在盒內另啟預設 herdr server。比對盒內的
+`herdr session list --json`，確認只列出盒內 session，並以
+`herdr status server` 確認 socket 由盒內 HOME 提供。
+herdr-remote=待驗
+若盒內已有可用的遠端設定，在同一個盒內執行
+`herdr --machine <label> agent list`，確認能看到遠端的 agent。
+缺少 host server 或可用遠端時，對應項目維持待驗。
+要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
+EOF
 }
 
 # Request reload through the GTK action before requesting the new window.
@@ -1311,6 +1358,8 @@ _52_remove_owned_box() {
         log_info "this run has no confirmed box ownership; leaving every box alone"
         return 0
     fi
+    _stop_owned_herdr "${CFGBK_B}" \
+        || { guard_fail "cannot confirm the owned herdr server stopped"; return 1; }
     if XDG_DATA_HOME="${CFGBK_B}/data" _drop_owned_box; then
         printf 'dev-gone=1\n'
         _box_state_cleanup "${CFGBK_B}/box-home" || return 1

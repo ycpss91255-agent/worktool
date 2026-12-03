@@ -439,7 +439,7 @@ prereq-ok
 
 ## M3 終端自動進盒 + 效能
 
-- 測試機驗收工具:實機項目 5.1 / 5.3 / 5.4 在用完即丟的測試機上執行,測試機不得安裝 gh、不得登入 GitHub,也不需要 jq(#1102);實機項目只把結果寫成紀錄檔,由開發機發佈。需要的工具有 `timeout` / `mktemp` / `sort` / `wc` / `cut` / `sha256sum` / `stat` 等 coreutils 指令、`awk` / `grep` / `sed`,以及 `find`(findutils;3.1 / 3.4 / 3.5 / 3.10-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`diff`(diffutils;3.4 用)、`cmp`(diffutils;3.10-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`flock`(util-linux;3.5 用)、`setsid`(util-linux;5.4 用)、`ps`(procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`kill`(PATH 上的外部執行檔,不是 shell 內建,procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`gapplication`(glib;5.2 / 5.2.2 / 5.2.3 / 5.3 用)(各工具括號內的項目由 `test/unit/acceptance_tools_spec.bats` 從腳本的前置檢查推導比對；5.4 每格以子行程執行完整的 5.1，所以也列入 5.1 需要的工具，缺任何一項都在啟動第一格前回退出碼 3);3 需要 host 的 PATH 上有 `distrobox` 與 `ghostty`(setup 解析這兩個絕對路徑寫進決策 log 與受管 command,少一個就沒得驗);5(實機)另需真的建得起盒、開得起 ghostty 視窗。1-2、4、6 不需 distrobox / ghostty。5.2.3 的視窗專用工具僅在備份有 `processes-before` 時需要；缺少時先還原磁碟檔案、保留備份並回 3。少任何一項時,對應的 `just verify ...` 會印 `[UNAVAILABLE] <腳本>: <工具> not found on PATH` 並回非 0(退出碼 3),絕不會靜默跳過而讀成通過。
+- 測試機驗收工具:實機項目 5.1 / 5.3 / 5.4 在用完即丟的測試機上執行,測試機不得安裝 gh、不得登入 GitHub,也不需要 jq(#1102);實機項目只把結果寫成紀錄檔,由開發機發佈。需要的工具有 `timeout` / `mktemp` / `sort` / `wc` / `cut` / `sha256sum` / `stat` 等 coreutils 指令、`awk` / `grep` / `sed`,以及 `find`(findutils;3.1 / 3.4 / 3.5 / 3.10-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`diff`(diffutils;3.4 用)、`cmp`(diffutils;3.1-3.3 / 3.5-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`flock`(util-linux;3.5 用)、`setsid`(util-linux;5.4 用)、`ps`(procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`kill`(PATH 上的外部執行檔,不是 shell 內建,procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`gapplication`(glib;5.2 / 5.2.2 / 5.2.3 / 5.3 用)(各工具括號內的項目由 `test/unit/acceptance_tools_spec.bats` 從腳本的前置檢查推導比對；5.4 每格以子行程執行完整的 5.1，所以也列入 5.1 需要的工具，缺任何一項都在啟動第一格前回退出碼 3);3 需要 host 的 PATH 上有 `distrobox` 與 `ghostty`(setup 解析這兩個絕對路徑寫進決策 log 與受管 command,少一個就沒得驗);5(實機)另需真的建得起盒、開得起 ghostty 視窗。1-2、4、6 不需 distrobox / ghostty。5.2.3 的視窗專用工具僅在備份有 `processes-before` 時需要；缺少時先還原磁碟檔案、保留備份並回 3。少任何一項時,對應的 `just verify ...` 會印 `[UNAVAILABLE] <腳本>: <工具> not found on PATH` 並回非 0(退出碼 3),絕不會靜默跳過而讀成通過。
 - 開發機驗收工具:發佈與外部證據(#1102),需要`gh`(已登入,2.1-2.3 / 6.1-6.3 用)、`jq`(6.1 / 6.3 用)；2.1、2.3 僅在 CI 證據模式需要 gh。`just verify publish <紀錄>` 在開發機把測試機寫出的實機紀錄發到 #22:需要已登入的 `gh`(以 `gh api --jq` 取回留言,不需 host 的 `jq`,#1122)、`sha256sum`、`cmp`、`mktemp`、`timeout` 與基本 coreutils 指令；缺 `gh` 時印 `[UNAVAILABLE] publish.sh: gh not found on PATH` 並回 3。開發機沒有 distrobox／ghostty 的需求。
 
 - 設定備份與還原的完整性檢查假設備份在檢查與還原期間不被並行修改；
@@ -529,7 +529,7 @@ prereq-ok
     `distrobox enter dev -- fish <script>` 驗證盒內執行;另以 setup 實際寫出的
     wrapper command 加上 `-- fish <script>` 驗證桌面 PATH 下的完整進盒路徑。
     兩者皆斷言**盒內**留下的標記檔顯示 fish 版本、
-    `tmux=no`、**所用引擎的容器檔存在**(issue #179 寫的 `/run/.containerenv` 是
+    `herdr=no`、**所用引擎的容器檔存在**(issue #179 寫的 `/run/.containerenv` 是
     podman 的;docker 對應的是 `/.dockerenv`,distrobox 自己也以兩者之一判定在容器
     內——斷言因此 Docker / Podman 通用:要求的是所用引擎的那一個)、寫檔的 fish 所在
     的 **mount namespace 等於引擎回報的 dev 容器 pid 的**(不是 runner 自己的——
@@ -557,10 +557,7 @@ prereq-ok
     嚴格晚於該時間戳」量出來。取樣不是返回瞬間的原子快照,但方向上只會讓案例假紅、
     不會假綠。期間沒有任何指令跑完。因此測試設定一律明寫
     `gtk-single-instance = false` 並以盒內標記檔為證。
-- 人類:實機開新終端主觀順暢、開窗到提示字元無明顯延遲;host 上已有 tmux server
-  時開新終端仍在盒內(`test -e /run/.containerenv -o -e /.dockerenv` 成立——docker
-  建的盒子只有後者——且 `echo $FISH_VERSION` 有值),
-  盒內沒有 tmux(`command -v tmux` 找不到)。
+- 人類:實機開新終端主觀順暢、開窗到提示字元無明顯延遲。host 已有 herdr server 時，依 5.2 手動比對盒內外 session；盒內有可用遠端時，確認可列出遠端 agent。條件不足時維持待驗。
 
 ### 非實機驗收入口
 
@@ -660,9 +657,9 @@ prereq-ok
       # chain-cold: changing progress updates=42; setup command entered fish in dev
       ok 5 ghostty chain cold start (#434): setup-written command reports continuous first-init progress and enters fish
       ok 12 ghostty chain: the managed block pins gtk-single-instance = false (no D-Bus false positive)
-      # chain: inbox-ok fish=4.2.1 ctrenv=/run/.containerenv mntns=mnt:[1234] tmux=no host=ca83e9d035cd
+      # chain: inbox-ok fish=4.2.1 ctrenv=/run/.containerenv mntns=mnt:[1234] herdr=no host=ca83e9d035cd
       # chain-in-box: marker mntns=mnt:[1234] == dev container; host=ca83e9d035cd == docker inspect dev hostname
-      ok 13 ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no tmux)
+      ok 13 ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no herdr)
       # hang-ready: hang-ready fish=4.2.1 host=ca83e9d035cd
       # hang: in-box command started, then timed out after 45s (budget 45s, status 124)
       ok 14 ghostty chain: a command that has STARTED inside the box and never ends FAILS within its budget instead of hanging
@@ -677,13 +674,13 @@ prereq-ok
       # single-instance: PRIMARY_WRAPPER_ALIVE=yes
       # single-instance: COMMAND_FINISHED=no
       ok 15 ghostty chain: with gtk-single-instance on, a forwarded launch exits 0 while the command it asked for has not begun yet (the false positive the guard prevents)
-      # chain-desktop-path: inbox-ok fish=4.2.1 ctrenv=/run/.containerenv mntns=mnt:[1234] tmux=no host=ca83e9d035cd
+      # chain-desktop-path: inbox-ok fish=4.2.1 ctrenv=/run/.containerenv mntns=mnt:[1234] herdr=no host=ca83e9d035cd
       # chain-desktop-path-in-box: marker mntns=mnt:[1234] == dev container; host=ca83e9d035cd == docker inspect dev hostname
       ok 16 ghostty chain (#175): the absolute distrobox path just box setup writes enters the box from a desktop session's PATH
       rc=0
       ```
       (`host=` 是那一輪盒子的容器 id、`fish=`、`FORWARDED_DELAY_MS=` 與 `SECOND_ELAPSED=` 是實測值,每次都不一樣,不要照字面比 —— 尤其 `SECOND_ELAPSED` 是「第二次啟動花了幾秒」,測試接受的是 0-15,上面印 `1` 只是某一輪的實測(round 11:一輪量到 `0`,照字面比會無故變紅);判準是這些 `ok` 行都在、沒有 `not ok`、`FORWARDED_STARTED` / `FORWARDED_AFTER_RETURN` 是 `yes`、`COMMAND_FINISHED` 是 `no`、整段 `rc=0`。任何一層出現 `not ok`,即使該層 `just test` 回 0 也算失敗;integration 紅掉時不會再跑 system-real。hang 案例只在盒內 ready 標記出現後才接受 `timeout` 的 124,否則算「沒進到盒子」這個不同的失敗;single-instance 案例證明為什麼所有測試設定都明寫 `gtk-single-instance = false`。
-      `script/verify/gate.sh` 判的就是上面這整組,不是「有某一行對到就算數」:integration 與 system-real 的 `ok` 案例分別以 `INTEGRATION_CASES` 與 `SYSTEM_REAL_CASES` 清單為準(以案例敘述比對,不比 `ok` 後面的編號,編號會隨新增案例位移)，清單中的每個案例各出現一次、不能多也不能少，只適用於 pattern 選中的 `ok` 行（含 ghostty）；其餘案例的失敗由 `^not ok` 與 tier rc 擋住;`tmux=no`、`PRIMARY=up`、`SECOND_RC=0`、`STARTED_AT_RETURN=1`、`FORWARDED_STARTED=yes`、`FORWARDED_AFTER_RETURN=yes`、`RUNNING_COMMANDS=2`、`PRIMARY_WRAPPER_ALIVE=yes`、`COMMAND_FINISHED=no` 這些判定值逐字比對,`ctrenv=` 必須是 `/run/.containerenv` 或 `/.dockerenv`，mntns 相等由 bats 案例保證，`gate.sh` 只檢查 `mntns=mnt:[數字]` 格式與字面 `== dev container`；`host=` / `fish=` / `FORWARDED_DELAY_MS=` / budget 秒數這些實測值只比形狀;`SECOND_ELAPSED=` 也是實測值,但本文件公佈了它的範圍(0-15),所以 `gate.sh` 就照 `0-15` 比 —— 只比 `[0-9]+` 的話,`SECOND_ELAPSED=999`(第二次啟動花了十六分鐘才返回,正好是本案例要否證的那件事)也會過;`# hang-ready:` 必須排在 `# hang:` 與 hang 案例之前。新增一個 ghostty 鏈案例時,這份文件的區塊與 `gate.sh` 的清單要一起改)
+      `script/verify/gate.sh` 判的就是上面這整組,不是「有某一行對到就算數」:integration 與 system-real 的 `ok` 案例分別以 `INTEGRATION_CASES` 與 `SYSTEM_REAL_CASES` 清單為準(以案例敘述比對,不比 `ok` 後面的編號,編號會隨新增案例位移)，清單中的每個案例各出現一次、不能多也不能少，只適用於 pattern 選中的 `ok` 行（含 ghostty）；其餘案例的失敗由 `^not ok` 與 tier rc 擋住;`herdr=no`、`PRIMARY=up`、`SECOND_RC=0`、`STARTED_AT_RETURN=1`、`FORWARDED_STARTED=yes`、`FORWARDED_AFTER_RETURN=yes`、`RUNNING_COMMANDS=2`、`PRIMARY_WRAPPER_ALIVE=yes`、`COMMAND_FINISHED=no` 這些判定值逐字比對,`ctrenv=` 必須是 `/run/.containerenv` 或 `/.dockerenv`，mntns 相等由 bats 案例保證，`gate.sh` 只檢查 `mntns=mnt:[數字]` 格式與字面 `== dev container`；`host=` / `fish=` / `FORWARDED_DELAY_MS=` / budget 秒數這些實測值只比形狀;`SECOND_ELAPSED=` 也是實測值,但本文件公佈了它的範圍(0-15),所以 `gate.sh` 就照 `0-15` 比 —— 只比 `[0-9]+` 的話,`SECOND_ELAPSED=999`(第二次啟動花了十六分鐘才返回,正好是本案例要否證的那件事)也會過;`# hang-ready:` 必須排在 `# hang:` 與 hang 案例之前。新增一個 ghostty 鏈案例時,這份文件的區塊與 `gate.sh` 的清單要一起改)
     - 驗收方式
       ```bash
       just verify gate 2.3; echo rc=$?
@@ -713,9 +710,9 @@ prereq-ok
 
 - [ ] 3. 進盒設定:user 可選、預設直接進盒、每個決策印 log(`script/verify/setup.sh` 每項自建拋棄式 HOME 並在 EXIT / INT / TERM / HUP 清掉,不動你的家目錄)
 
-  受管檔案是**使用者的**,`just box setup` 只是在裡面租一個區塊。所以**每一個**會寫入或移除受管區塊的項目 —— 3.1 / 3.2 / 3.3 / 3.5 / 3.6 / 3.7 / 3.8 / 3.9 / 3.10 / 3.11 / 3.12 / 3.13 —— 都在跑 setup **之前**就先把臨時 HOME 的 ghostty 設定與 `~/.tmux.conf` 種進三行看得出來的使用者內容,並在每一次寫入、改寫、移除之後再查一次:受管區塊以外的內容必須還是那三行、順序不變、一行不多一行不少，連檔尾空白行與最後換行也必須相同。這是 `user-content <時機>: ghostty=intact tmux.conf=intact` 那幾行。少了這個斷言,一個「把整份設定覆寫成受管區塊」的 setup 會讓區塊在、`status` 說 `present`、檔案數與結束碼全對 —— 而使用者的 ghostty 設定已經被刪掉了。3.4 不在名單裡,因為它只驗「被拒絕的輸入」與壞掉的狀態檔,整項從頭到尾不寫也不移除任何受管區塊(它反而要求 HOME 底下一個檔案都沒被建立)。
+  受管檔案是**使用者的**,`just box setup` 只是在裡面租一個區塊。所以**每一個**會寫入或移除受管區塊的項目 —— 3.1 / 3.2 / 3.3 / 3.5 / 3.6 / 3.7 / 3.8 / 3.9 / 3.10 / 3.11 / 3.12 / 3.13 —— 都在跑 setup **之前**就先把臨時 HOME 的 ghostty 設定與 `~/.config/herdr/config.toml` 種進三行看得出來的使用者內容,並在每一次寫入、改寫、移除之後再查一次:受管區塊以外的內容必須還是那三行、順序不變、一行不多一行不少，連檔尾空白行與最後換行也必須相同。這是 `user-content <時機>: ghostty=intact herdr-config=intact` 那幾行。少了這個斷言,一個「把整份設定覆寫成受管區塊」的 setup 會讓區塊在、`status` 說 `present`、檔案數與結束碼全對 —— 而使用者的 ghostty 設定已經被刪掉了。3.4 不在名單裡,因為它只驗「被拒絕的輸入」與壞掉的狀態檔,整項從頭到尾不寫也不移除任何受管區塊(它反而要求 HOME 底下一個檔案都沒被建立)。
 
-  PR #232 後不再有 tmux 決策，也不碰 host 的 `~/.tmux.conf`；`tmux.conf=intact` 在所有項目都表示它未被改動。3.7 改驗 distrobox.conf 的隔離區塊；3.8 驗 terminal none 的移除；3.9 改驗 PR #351 的 Ghostty 單區塊搬移。其餘項目保留寫入／移除兩側的使用者內容判準。#178 的五條 setup 路徑單元案例已由 PR #227 交付，新增驗收範圍留在 #231。
+  setup 不管理 host 的 `~/.config/herdr/config.toml`；`herdr-config=intact` 在所有項目都表示它未被改動。3.7 改驗 distrobox.conf 的隔離區塊；3.8 驗 terminal none 的移除；3.9 改驗 PR #351 的 Ghostty 單區塊搬移。其餘項目保留寫入／移除兩側的使用者內容判準。#178 的五條 setup 路徑單元案例已由 PR #227 交付，新增驗收範圍留在 #231。
 
   `<repo>` 是 checkout 的絕對路徑；`<D>` 是 distrobox 絕對路徑。受管 command 使用產品的 shell quoting 與預設盒名，來源比對由 `verify_setup_spec.bats` 守住。
 
@@ -735,26 +732,26 @@ prereq-ok
       [INFO] dry-run: would write <H>/.config/ghostty/config (managed block: command = '<repo>/script/box/enter.sh' --distrobox '<D>' --box 'dev')
       rc=0
       files 2->2
-      user-content after-dry-run: ghostty=intact tmux.conf=intact
+      user-content after-dry-run: ghostty=intact herdr-config=intact
       rc=0
       ```
-      (第一個 `rc=` 是 `just box setup` 自己的結束碼,最後一行是本項 `echo rc=$?`。files 是整個臨時 HOME 的檔案總數,不只 worktool 設定檔:那兩個是本項在跑 setup 前種下的 ghostty 設定與 `~/.tmux.conf`,dry-run 不得新增任何檔案,也不得改動它們 —— 檔案數看不出「dry-run 把既有檔案重寫了一遍」,`user-content` 那行看得出來。`terminal detected:` 那行說明 ghostty 是怎麼判出來的;`<G>` 是 `script/verify/setup.sh` 自己用 `command -v ghostty` 算出來、再從輸出換掉的,所以 ghostty 裝在哪都對得起來,PATH 上沒有 ghostty 的機器則在跑 setup 前就報 `[UNAVAILABLE]` 並回非 0。上面每一行**內容**都在判準內、且各只能出現一次 —— 結束碼與檔案數看不出「受管 command 退回裸名字」(#175 的回歸)或「某個決策不再印 log」,只有文字看得出來)
+      (第一個 `rc=` 是 `just box setup` 自己的結束碼,最後一行是本項 `echo rc=$?`。files 是整個臨時 HOME 的檔案總數,不只 worktool 設定檔:那兩個是本項在跑 setup 前種下的 ghostty 設定與 `~/.config/herdr/config.toml`,dry-run 不得新增任何檔案,也不得改動它們 —— 檔案數看不出「dry-run 把既有檔案重寫了一遍」,`user-content` 那行看得出來。`terminal detected:` 那行說明 ghostty 是怎麼判出來的;`<G>` 是 `script/verify/setup.sh` 自己用 `command -v ghostty` 算出來、再從輸出換掉的,所以 ghostty 裝在哪都對得起來,PATH 上沒有 ghostty 的機器則在跑 setup 前就報 `[UNAVAILABLE]` 並回非 0。上面每一行**內容**都在判準內、且各只能出現一次 —— 結束碼與檔案數看不出「受管 command 退回裸名字」(#175 的回歸)或「某個決策不再印 log」,只有文字看得出來)
     - 驗收方式
       ```bash
       just verify setup 3.1; echo rc=$?
       ```
-  - [ ] 3.2 寫入後由 status 與檔案全文確認直接進盒、distrobox.conf 隔離區塊；狀態檔由共用 config 介面保存，沒有 tmux 決策（PR #232、#228）
+  - [ ] 3.2 寫入後由 status 與檔案全文確認直接進盒、distrobox.conf 隔離區塊；狀態檔由共用 config 介面保存，沒有多工器決策（PR #232、#228）
     - 寫入後還要出現 Ghostty reload 提示；完整文字以 `script/box/setup.sh` 的 `_ghostty_reload_hint` 為來源，由真實產品 control 與移除提示的負例守住。
-    - 預期看到資訊：`command = '<repo>/script/box/enter.sh' --distrobox '<D>' --box 'dev'`；`ghostty: <H>/.config/ghostty/config (managed block: present)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`、`distrobox: <D> (recorded in a managed block: runnable)`。暫存 HOME 尚未 assemble，故印 `link: box HOME not recorded - user config not linked yet (run: just box assemble)` 與 `home: not recorded (run: just box assemble)`；`user-content after-write: ghostty=intact tmux.conf=intact`；第二次 setup 後另印 `user-content after-rewrite: ghostty=intact tmux.conf=intact`。
+    - 預期看到資訊：`command = '<repo>/script/box/enter.sh' --distrobox '<D>' --box 'dev'`；`ghostty: <H>/.config/ghostty/config (managed block: present)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`、`distrobox: <D> (recorded in a managed block: runnable)`。暫存 HOME 尚未 assemble，故印 `link: box HOME not recorded - user config not linked yet (run: just box assemble)` 與 `home: not recorded (run: just box assemble)`；`user-content after-write: ghostty=intact herdr-config=intact`；第二次 setup 後另印 `user-content after-rewrite: ghostty=intact herdr-config=intact`。
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
       just verify setup 3.2; echo rc=$?
       ```
-      預期 `rc=0`。狀態檔全文逐行比對；受管區塊必須放進使用者設定，既有內容必須完整保留。`~/.tmux.conf` 僅作為不得被改動的使用者檔案。
+      預期 `rc=0`。狀態檔全文逐行比對；受管區塊必須放進使用者設定，既有內容必須完整保留。`~/.config/herdr/config.toml` 僅作為不得被改動的使用者檔案。
       第二輪透過 `lib/config.sh` 種下 `home=<H>/dev-box`、`home.source=default` 與 `link=.acceptance-user`，並建立 symlink，再跑 setup；原有 home／link 行不變，status 印 `home: <H>/dev-box (default)` 與 `link: <H>/dev-box/.acceptance-user -> <H>/.acceptance-user (linked)`（PR #228）。盒子預設獨立 HOME 是 `~/dev-box`，建立後固定；使用者設定以連結帶入，不靠共用 host HOME。
   - [ ] 3.3 `--auto-enter no` 移除 Ghostty 受管 command，保留 distrobox.conf 的 TMUX／TMUX_PANE 隔離區塊（PR #232）
-    - 預期看到資訊：`blocks-before=1`、`blocks=0`、`ghostty: <H>/.config/ghostty/config (managed block: absent)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`。`user-content after-write` 與 `after-removal` 都是 `ghostty=intact tmux.conf=intact`；沒有 tmux 決策或 tmux.conf 移除訊息。
+    - 預期看到資訊：`blocks-before=1`、`blocks=0`、`ghostty: <H>/.config/ghostty/config (managed block: absent)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`。`user-content after-write` 與 `after-removal` 都是 `ghostty=intact herdr-config=intact`；沒有 herdr 決策或 herdr 設定移除訊息。
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
@@ -784,15 +781,15 @@ prereq-ok
       error: Recipe `setup` failed on line 45 with exit code 1
       rc=1
       files 2->2
-      user-content after-refusal: ghostty=intact tmux.conf=intact
+      user-content after-refusal: ghostty=intact herdr-config=intact
       rc=0
       command = '<repo>/script/box/enter.sh' --distrobox '<D>' --box 'dev'
-      user-content after-write: ghostty=intact tmux.conf=intact
+      user-content after-write: ghostty=intact herdr-config=intact
       rc=0
       ```
       (just 診斷屬於**工具版本會影響的輸出**：``error: Recipe `setup` failed on line 45 with exit code 1`` 是示例，大小寫、行號會隨 just 版本與 recipe 位置變動；只比對 recipe 名稱 `setup` 與 `exit code 1`。其餘正規化產品行是固定判準，逐字比對。
       前半是「PATH 上沒有 distrobox」那一輪:`rc=1`、`files 2->2`(什麼都沒寫);後半是 `--distrobox <絕對路徑>` 那一輪:`rc=0` 與它寫出的受管 command。最後一行是本項 `echo rc=$?`。
-      `files` 的那兩個數字是本項在跑 setup 前種下的 ghostty 設定與 `~/.tmux.conf`:被拒絕的那一輪不得新增檔案,也不得改動既有的 —— 檔案數看不出「拒絕之前先把設定重寫了一遍」,`user-content after-refusal` 看得出來(round 17)。
+      `files` 的那兩個數字是本項在跑 setup 前種下的 ghostty 設定與 `~/.config/herdr/config.toml`:被拒絕的那一輪不得新增檔案,也不得改動既有的 —— 檔案數看不出「拒絕之前先把設定重寫了一遍」,`user-content after-refusal` 看得出來(round 17)。
       `--distrobox` 那一輪是本項真正寫出受管區塊的地方,所以後面跟著 `user-content after-write`:受管 command 那行寫得再對,也分不出區塊是**放進**使用者的設定裡,還是**取代**了整份設定 —— 把 `enter_block_compose` 退化成「印出區塊、忘掉原檔」後,上面的 `command = ...` 一字不差,而使用者的 `font-size` 已經沒了)
     - 驗收方式
       ```bash
@@ -802,12 +799,12 @@ prereq-ok
     - 預期看到資訊(四案各兩行,依序:受管絕對路徑被移走、舊版留下的裸名稱、沒有受管紀錄但 PATH 上有、兩者都沒有;每案的第二行是那次 `status` 自己的結束碼與它寫到 stderr 的行數。兩行 `user-content` 夾住本項用來佈置狀態的那一次寫入與那一次移除)
       輸出類型：固定判準（佔位符以本輪路徑替換後逐字比對；省略號只表示省略內容）。
       ```text
-      user-content after-write: ghostty=intact tmux.conf=intact
+      user-content after-write: ghostty=intact herdr-config=intact
       distrobox: <H>/bin/distrobox (recorded in a managed block: NOT RUNNABLE - moved or removed; re-run: just box setup)
       rc=0 stderr=0
       distrobox: distrobox (recorded in a managed block: a bare name, not an absolute path - a terminal launched from the desktop may not find it; re-run: just box setup)
       rc=0 stderr=0
-      user-content after-removal: ghostty=intact tmux.conf=intact
+      user-content after-removal: ghostty=intact herdr-config=intact
       distrobox: <D> (on PATH; no managed block records one)
       rc=0 stderr=0
       distrobox: not found on PATH (install distrobox, then re-run: just box setup)
@@ -822,15 +819,15 @@ prereq-ok
       just verify setup 3.6; echo rc=$?
       ```
   - [ ] 3.7 distrobox.conf 受管區塊清掉進入 dev 時繼承的 host herdr 變數，保留其他盒子的環境與使用者內容（PR #232、#1131）
-    - 預期看到資訊：`distrobox-blocks=1`、`HERDR_SOCKET_PATH=unset HERDR_PANE_ID=unset`、`HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane`、`user-content after-write: ghostty=intact tmux.conf=intact`。
+    - 預期看到資訊：`distrobox-blocks=1`、`HERDR_SOCKET_PATH=unset HERDR_PANE_ID=unset`、`HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane`、`user-content after-write: ghostty=intact herdr-config=intact`。
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
       just verify setup 3.7; echo rc=$?
       ```
-      預期 `rc=0`；受管 distrobox.conf 在 shell 中以 dev 與 other 參數執行，前者清掉 host herdr 變數、後者保留。設定檔原有內容不變；host 的 `~/.tmux.conf` 完全不改動。
+      預期 `rc=0`；受管 distrobox.conf 在 shell 中以 dev 與 other 參數執行，前者清掉 host herdr 變數、後者保留。設定檔原有內容不變；host 的 `~/.config/herdr/config.toml` 完全不改動。
   - [ ] 3.8 `--terminal none` 移除 Ghostty profile，保存 none 決策及 distrobox 隔離區塊（PR #232）
-    - 預期看到資訊：`ghostty-blocks-before=1`、`ghostty-blocks=0`、`terminal: none (user)`、`ghostty: <H>/.config/ghostty/config (managed block: absent)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`。寫入與移除後的 `user-content` 都是 `ghostty=intact tmux.conf=intact`；沒有 distrobox 執行檔解析或 terminal 偵測決策。
+    - 預期看到資訊：`ghostty-blocks-before=1`、`ghostty-blocks=0`、`terminal: none (user)`、`ghostty: <H>/.config/ghostty/config (managed block: absent)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`。寫入與移除後的 `user-content` 都是 `ghostty=intact herdr-config=intact`；沒有 distrobox 執行檔解析或 terminal 偵測決策。
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
@@ -844,7 +841,7 @@ prereq-ok
       ```bash
       just verify setup 3.9; echo rc=$?
       ```
-      預期 `rc=0`。先確認 legacy 確實有一個區塊，並在 staging 後印 `user-content after-write: ghostty=intact tmux.conf=intact`；再建立新檔、搬移並比較兩份檔案的使用者內容。3.1–3.8 沒有新檔時仍使用 legacy fallback；兩檔驗證與損壞／多區塊拒絕由 3.4 檢查。
+      預期 `rc=0`。先確認 legacy 確實有一個區塊，並在 staging 後印 `user-content after-write: ghostty=intact herdr-config=intact`；再建立新檔、搬移並比較兩份檔案的使用者內容。3.1–3.8 沒有新檔時仍使用 legacy fallback；兩檔驗證與損壞／多區塊拒絕由 3.4 檢查。
       host Ghostty 低於 1.3.0 且選用新檔時，必須有 `[WARN] ghostty <版本> does not read <H>/.config/ghostty/config.ghostty (requires 1.3.0 or newer)`；host 沒有執行檔就不查版本（PR #351）。
   - [ ] 3.10 原子寫入失敗不破壞原檔；status 報 absent，重跑補完
     - 驗收方式：`just verify setup 3.10`。只讓 Ghostty profile 的最後 rename 失敗，worktool 狀態檔與 distrobox.conf 仍照實寫入。錯誤必須恰好一次、setup exit 1；原檔逐 byte 相同，沒有 `config.XXXXXX` 殘留。status exit 0 且報 absent，移除故障後 setup exit 0、區塊 present、使用者內容保留。
@@ -861,7 +858,7 @@ prereq-ok
       [ERROR] failed to write <H>/.config/ghostty/config
       error: Recipe `setup` failed on line 45 with exit code 1
       setup-rc=1
-      user-content after-failure: ghostty=intact tmux.conf=intact
+      user-content after-failure: ghostty=intact herdr-config=intact
       original=intact temp-files=0
       config: <H>/.config/worktool/config
       auto-enter: yes (default)
@@ -883,7 +880,7 @@ prereq-ok
       [INFO] wrote: <H>/.config/ghostty/config (managed block: command = '<repo>/script/box/enter.sh' --distrobox '<D>' --box 'dev')
       [INFO] Ghostty config changed: a running Ghostty must reload its config (Linux default: Ctrl+Shift+,). Reload is asynchronous; wait until the config takes effect before opening a new window, or start a new Ghostty process first. Keep your existing windows open.
       setup-rc=0
-      user-content after-recovery: ghostty=intact tmux.conf=intact
+      user-content after-recovery: ghostty=intact herdr-config=intact
       config: <H>/.config/worktool/config
       auto-enter: yes (default)
       terminal: ghostty (user)
@@ -897,7 +894,7 @@ prereq-ok
       status-rc=0
       ```
   - [ ] 3.11 既有受管檔案的 0644／0600 模式不變
-    - 驗收方式：`just verify setup 3.11`。各以 legacy `config` 與 `config.ghostty` 當目標，種下使用者內容及 0644／0600，真的寫入 dev、改寫成 second、再以 `--auto-enter no` 移除 Ghostty 區塊；每步以 `stat -c %a` 比較 Ghostty、distrobox.conf 與 worktool 狀態檔。後兩檔在移除操作中仍保留；host tmux.conf 不受管理，每次寫入、改寫與移除後都檢查 `~/.tmux.conf` 的使用者內容。
+    - 驗收方式：`just verify setup 3.11`。各以 legacy `config` 與 `config.ghostty` 當目標，種下使用者內容及 0644／0600，真的寫入 dev、改寫成 second、再以 `--auto-enter no` 移除 Ghostty 區塊；每步以 `stat -c %a` 比較 Ghostty、distrobox.conf 與 worktool 狀態檔。後兩檔在移除操作中仍保留；host herdr 設定 不受管理，每次寫入、改寫與移除後都檢查 `~/.config/herdr/config.toml` 的使用者內容。
     - 下列為 Docker 實跑輸出的判準行（依原順序）；各步 setup／status exit 0，區塊以外的使用者內容保持完整。
       輸出類型：固定判準；路徑代入本輪值，明列的模式、保留與 unchanged 條件固定。
       ```text
@@ -935,7 +932,7 @@ prereq-ok
       status-rc=0
       ```
   - [ ] 3.12 已有區塊的 dry-run 移除不寫檔
-    - 驗收方式：`just verify setup 3.12`。先真的寫入一個 Ghostty 區塊，再跑 `--dry-run --auto-enter no`；不是以空檔案的無事可做當作通過。Ghostty、distrobox.conf、worktool 狀態檔均與第一次寫入後逐 byte 相同；status 仍讀到原本的 yes 決策與 present 區塊。host tmux.conf 的使用者內容也不變。
+    - 驗收方式：`just verify setup 3.12`。先真的寫入一個 Ghostty 區塊，再跑 `--dry-run --auto-enter no`；不是以空檔案的無事可做當作通過。Ghostty、distrobox.conf、worktool 狀態檔均與第一次寫入後逐 byte 相同；status 仍讀到原本的 yes 決策與 present 區塊。host herdr 設定 的使用者內容也不變。
     - 下列判準取自 Docker 實跑的 dry-run 與其後 status；setup／status／本項皆 exit 0。
       輸出類型：固定判準；路徑代入本輪值，明列的模式、保留與 unchanged 條件固定。
       ```text
@@ -949,7 +946,7 @@ prereq-ok
       setup-rc=0
       ghostty-blocks-before=1 ghostty-blocks-after=1
       dry-run-files=identical
-      user-content after-dry-run: ghostty=intact tmux.conf=intact
+      user-content after-dry-run: ghostty=intact herdr-config=intact
       config: <H>/.config/worktool/config
       auto-enter: yes (default)
       terminal: ghostty (user)
@@ -972,7 +969,7 @@ prereq-ok
       setup-rc=0
       unchanged-inodes=identical
       unchanged-files=identical ghostty-blocks=1 distrobox-blocks=1
-      user-content after-unchanged: ghostty=intact tmux.conf=intact
+      user-content after-unchanged: ghostty=intact herdr-config=intact
       config: <H>/.config/worktool/config
       auto-enter: yes (default)
       terminal: ghostty (user)
@@ -1012,7 +1009,7 @@ prereq-ok
   - 盒名由交付的 `box/dev.ini` manifest 決定（目前為 `[dev]`），不支援自訂 manifest。省略 `--box` 時沿用該盒名；`--box <name>` 只能指定相同名稱。若不一致（例如 `--box work`），在任何副作用前以 exit 2 拒絕，stderr 的 `realbox.sh: ...` 訊息會說明 manifest 決定盒名；不呼叫 assemble、distrobox 或 gh。5.3 的 decoy 仍使用 manifest 的盒名。
   - [ ] 5.1 進盒延遲 ≤ 300 ms(以 fish 為準);在測試機上由 `script/verify/realbox.sh` 把三行數字連同被驗 checkout 的完整 head SHA 寫成一個紀錄檔並印出路徑(測試機不需要 gh、不登入 GitHub,#1102);紀錄檔複製回開發機後,以 `just verify publish <紀錄檔>` 發到 #22、依留言 id 讀回,比對（忽略結尾換行）本輪識別碼、head SHA 與三行數字;中斷(Ctrl-C)與正常結束都會清掉自己建立的盒子,清不掉就失敗。中斷仍為失敗：SIGINT 回 130、SIGTERM 回 143、SIGHUP 回 129，不以清理成功當作驗收通過。assemble、首次初始化或 bench 中斷時，腳本先停止本輪子行程群組，再自行清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理失敗優先，以 exit 1 結束。
     - assemble 完成後先以 `just box enter --box dev -- true` 完成首次啟動與初始化（沿用本輪 data／cache／config 隔離，stdin 關閉以避免失敗等待互動確認），再呼叫 bench，讓既有 quiet-wait 等待主機安靜後才量測。stderr 依序印 `phase=first-start`、產品首次初始化進度、`phase=bench` 與 bench 診斷；初始化失敗回 1、清理且不執行 bench、不發留言。ADR 0003 的 2.00 門檻、連續 5 秒、warmup 檢查、300 ms 與 exit 3 語意不變。
-    - 預期看到資訊（實機正常路徑的 stdout 如下；assemble 的輸出略；數字是實測值，host baseline 的項目數依環境而異，`record` 路徑與 `run` 每次不同，`head` 是本輪 checkout 的完整 40 字元 SHA；最後一行是 `echo rc=$?`）。清理狀態行出現在第一個 `rc=0` 之後、`cleanup-rc=0` 之前，依序回報盒 HOME／tmux 清理前後與 host 狀態清理前、保留未知項目數、清理後。
+    - 預期看到資訊（實機正常路徑的 stdout 如下；assemble 的輸出略；數字是實測值，host baseline 的項目數依環境而異，`record` 路徑與 `run` 每次不同，`head` 是本輪 checkout 的完整 40 字元 SHA；最後一行是 `echo rc=$?`）。清理狀態行出現在第一個 `rc=0` 之後、`cleanup-rc=0` 之前，依序回報盒 HOME／herdr 清理前後與 host 狀態清理前、保留未知項目數、清理後。
       輸出類型：動態示例；路徑、識別碼與實測數值依本輪，明列的順序、狀態與結束碼為固定判準。
       ````text
       preexisting-dev=0
@@ -1021,8 +1018,8 @@ prereq-ok
       shell: min=143.8 median=176.9 max=215.5 ms
       inbox: min=14.9 median=17.5 max=25.4 ms
       rc=0
-      box-state before-cleanup: home=1 tmux=1
-      box-state after-cleanup: home=0 tmux=0
+      box-state before-cleanup: home=1 herdr=1
+      box-state after-cleanup: home=0 herdr=0
       host-state before-cleanup: new=0
       host-state kept-unknown=0
       host-state after-cleanup: new=0
@@ -1031,7 +1028,7 @@ prereq-ok
       rc=0
       ````
       `record=` 行在量測通過且清理成功之後才印(清理失敗、bench 失敗或未判定時沒有紀錄檔、也沒有這一行)。
-      stderr 的固定階段與摘要行如下；首次初始化進度、bench 的 setup 決策／設定寫入與 PSI／量測進度、just recipe echo 屬額外診斷，不是 stdout。兩個串流交錯顯示時，不保證相對順序。stub 不建立盒 HOME／tmux，因此其 `box-state before-cleanup` 為 `home=0 tmux=0`；實機正常建盒後為 `home=1 tmux=1`。
+      stderr 的固定階段與摘要行如下；首次初始化進度、bench 的 setup 決策／設定寫入與 PSI／量測進度、just recipe echo 屬額外診斷，不是 stdout。兩個串流交錯顯示時，不保證相對順序。stub 不建立盒 HOME／herdr，因此其 `box-state before-cleanup` 為 `home=0 herdr=0`；實機正常建盒後為 `home=1 herdr=1`。
       輸出類型：工具版本會影響的輸出；實測值與路徑依本輪，明列的 phase、失敗與清理條件固定。
       ````text stderr
       phase=first-start
@@ -1070,7 +1067,7 @@ prereq-ok
     - display 檢查：`WAYLAND_DISPLAY` 的絕對路徑或 `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` 必須是可讀寫 Unix socket；若不可用，再檢查 X11。本機 `DISPLAY`（`:N[.screen]`、`unix:N[.screen]`、`unix/:N[.screen]`）須有 `/tmp/.X11-unix/XN` socket；非本機 X11 若有 `xdpyinfo`，以 timeout 包住 `xdpyinfo -display "$DISPLAY"`，回非零即不可用。沒有 xdpyinfo 時無法確認非本機 X11，印 warning 後繼續。兩種 display 都不可用時，stderr 印 `[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed, re-run from its graphical session`，exit 3，同樣不建盒、不備份、不改設定。本機 socket 檢查不驗證協定握手或 X11 授權；後續原有視窗證據仍須通過。exit 3 代表未判定，須回到解鎖的圖形桌面重跑，不算通過或產品失敗。獨立 5.2.1 與 5.3 維持原入口行為；5.2.2 與 5.2.3 開窗前也檢查桌面，但還原磁碟檔案不因鎖定而受阻。
     - 中斷後先關閉本輪開啟的視窗，再還原檔案並自動確認還原後的新視窗；清理期間忽略 SIGINT／SIGTERM／SIGHUP。確認失敗仍還原磁碟檔案、清理本輪盒子並保留備份，之後用 `just verify realbox --allow-real-box 5.2.3` 重試。逾時、鎖定或沒有圖形 session 是 rc=3（未判定）；中斷清理未完成時回 1。
     - 真實 Ghostty 新視窗的快取是產品行為，與上述 realbox 呼叫分開：setup 寫入的受管 `command` 只帶 `enter.sh`、distrobox 路徑及盒名，不帶 `XDG_CACHE_HOME`。從已執行的 Ghostty 開新視窗時，wrapper 沿用 Ghostty 的環境，不會繼承 realbox 對 assemble 的暫時環境。依 [enter.sh](../script/box/enter.sh) 的 `_first_launch`／`_init_notice`／`_first_init`，若 Docker 的 `State.StartedAt` 顯示盒子從未啟動，就建立或截斷 Ghostty 環境下 `${XDG_CACHE_HOME:-~/.cache}/worktool/<盒名>-init.log`，再寫入啟動及初始化輸出；預設盒名的路徑是 `~/.cache/worktool/dev-init.log`。盒子已啟動過則不走這段初始化 log 寫入。本驗收先在隔離 cache 完成初始化，正常 apply 新視窗不再寫真實 init log；若盒子被外部重建，真實新視窗仍可能改動它；5.2.1 將此檔納入備份，5.2.3 逐 byte 還原，原本不存在時刪除，並納入 `restore-files-ok` 核對。產品行為不變；執行驗收時的 `XDG_CACHE_HOME` 必須與 Ghostty 的環境一致。
-    - 備份集合（PR #157 說明的第 5 節）：`$XDG_CONFIG_HOME/ghostty/config`（Ghostty legacy config）、`$XDG_CONFIG_HOME/ghostty/config.ghostty`、`$XDG_CONFIG_HOME/worktool/config`（狀態檔）、`$XDG_CONFIG_HOME/distrobox/distrobox.conf`、`${XDG_CACHE_HOME:-~/.cache}/worktool/<盒名>-init.log`（manifest 預設盒名為 dev）；init log 原本不存在時記為 `absent-file`；另以 `absent-directories` 記錄五個受管檔案各自原本不存在的完整上層目錄鏈，例如 `~/missing/config/ghostty` 與 `${XDG_CACHE_HOME:-~/.cache}/worktool`，各自一路記錄到第一個既有祖先前的所有缺失目錄（#589、#626）。`XDG_CONFIG_HOME` 未設時用 `~/.config`，不包含 `~/.tmux.conf`。集合來源是 [config_backup_paths.sh](../script/verify/config_backup_paths.sh) 的 `CFGBK_NAMES`；3.x 的 `tmux.conf=intact` 是不得改動使用者檔案的判準，不代表它列入 5.2 備份。
+    - 備份集合（PR #157 說明的第 5 節）：`$XDG_CONFIG_HOME/ghostty/config`（Ghostty legacy config）、`$XDG_CONFIG_HOME/ghostty/config.ghostty`、`$XDG_CONFIG_HOME/worktool/config`（狀態檔）、`$XDG_CONFIG_HOME/distrobox/distrobox.conf`、`${XDG_CACHE_HOME:-~/.cache}/worktool/<盒名>-init.log`（manifest 預設盒名為 dev）；init log 原本不存在時記為 `absent-file`；另以 `absent-directories` 記錄五個受管檔案各自原本不存在的完整上層目錄鏈，例如 `~/missing/config/ghostty` 與 `${XDG_CACHE_HOME:-~/.cache}/worktool`，各自一路記錄到第一個既有祖先前的所有缺失目錄（#589、#626）。`XDG_CONFIG_HOME` 未設時用 `~/.config`，不包含 `~/.config/herdr`。集合來源是 [config_backup_paths.sh](../script/verify/config_backup_paths.sh) 的 `CFGBK_NAMES`；3.x 的 `herdr-config=intact` 是不得改動使用者檔案的判準，不代表它列入 5.2 備份。
     - 歷史備份中的 `tmux-conf` 若採第 2 版格式且通過路徑與完整性驗證，仍可透過獨立使用的 `lib/config_backup.sh` 還原，目標是使用者的 `~/.tmux.conf`。Setup 維持該檔原樣，驗收 5.2 只備份上列五個檔案。
     - init-log 若是 dangling symlink，備份保留連結本身，manifest 的 `.tpath` 記錄解析後的絕對目標路徑，以空的 `.tsha` 記錄目標原本不存在；無法確定目標是否不存在時拒絕備份，不發布 manifest。套用前重新校驗連結仍相同且目標仍不存在；5.2.3 還原連結，並刪除原本不存在、驗收期間才建立的目標檔，最後核對連結仍為 dangling 且該目標路徑不存在（含不得殘留 symlink）。刪除或核對失敗均回非零並保留備份，不以「連結文字相同」當作還原成功（#588）。
     - cache 路徑：`XDG_CACHE_HOME` 未設或為空時用 `~/.cache`。非絕對路徑的 `XDG_CACHE_HOME` 不會單憑此條件拒絕備份；缺失父目錄鏈以備份當時工作目錄為基準，經 `readlink -m` 正規化為絕對路徑後記錄，因此該目錄鏈可從其他工作目錄還原。新版 manifest 記錄受管目標；相對 cache 另記錄備份時的工作目錄與 cache 根目錄。還原前驗證這些資料並使用同一組已驗證的原目標，因此相對 cache 可從其他工作目錄還原，不會改寫該工作目錄下的無關檔案。套用前的 live 一致性檢查仍使用當前環境與工作目錄，不會沿用還原專用路徑。缺少足以驗證原目標的舊版備份拒絕自動還原，保留備份供人工檢視與復原。正規化、目錄記錄或 mtime 讀取失敗時備份回非零，不發布 manifest（#589）。
@@ -1078,7 +1075,7 @@ prereq-ok
     - 5.2.1 備份前先檢查兩份 Ghostty 設定檔（legacy `config` 與 `config.ghostty`）：任一份含 worktool 受管區塊就拒絕，stdout 只印 `baseline-managed-ghostty=1`，回非零；不建立任何備份、不套用、不改動任何設定檔。stderr 說明此基準還原後可能正確進入原本的盒子，無法符合 host 新視窗判準，並指示先移除受管區塊（例如執行 `just box setup --terminal none`），再重跑 5.2。5.2 套用時明確執行 `just box setup --terminal ghostty --auto-enter yes --box <manifest 盒名>`，啟用 Ghostty 自動進入 manifest 的盒子，不沿用已保存的 terminal、auto-enter 或盒名選擇；結束後由既有五檔備份還原原本的設定與使用者選擇，狀態檔仍須與備份前逐 byte 相同。受管區塊以外的內容與其他設定檔的既有內容仍照原規則保留、備份與還原。
     - 預期看到資訊（無 Ghostty 受管區塊的基準）：`backup-covers=5/5`；每個 manifest key（清單以 `script/verify/config_backup_paths.sh` 為來源，守門 spec 與真實 setup 寫檔集合比對，另加真實新視窗的 init log）印 `regular`／`symlink`／`absent-file`／`absent-dir` 與對應 checksum／link 明細。其後有 `revalidate=1`、`preexisting-dev=0`、setup／status 輸出及 `setup-rc=0`。
       輸出類型：動態示例；真機 PID、namespace、路徑與 checksum 依本輪，測試替身中的明列值及備份、順序、結束碼與清理條件固定。
-      `user-content after-apply: ghostty=intact config.ghostty=intact distrobox.conf=intact` 在還原前檢查。worktool 狀態由 lib/config.sh 共用，HOME／link 保留由 3.2 驗；host 的 tmux.conf 不再是受管檔或備份對象（PR #228、#232）。
+      `user-content after-apply: ghostty=intact config.ghostty=intact distrobox.conf=intact` 在還原前檢查。worktool 狀態由 lib/config.sh 共用，HOME／link 保留由 3.2 驗；host 的 herdr 設定由使用者管理。
       還原先印 `restore-rc=0`、`restore-files-ok=1`，接著自動重新載入還原後的 Ghostty 設定並開窗，印 `ghostty-reload=1`、`ghostty-new-window=1`，自動尋找新 host shell。成功依序印 `restore-window-evidence: pid=<PID> comm=<shell> host=mnt:[<host>] window=mnt:[<host>] enter=absent`、`restore-window-ok=1`、`restore-ok=1`、`blocks=<執行前的區塊總數>`、`leftover-dirs=0`、`dev-gone=1`、`backup-removed=1`、`cleanup-rc=0`。還原判準是內容與執行前基準逐 byte 相同（含原本不存在的檔案），Ghostty 的既有受管區塊已在 5.2.1 拒絕，其他設定檔的既有受管區塊不算失敗；`blocks` 只報告區塊數，讀取失敗仍回非零。兩個 Ghostty 檔共用目錄，還原先移掉原本不存在的檔案，再還原目錄，避免 sibling 阻擋移除。所有受管檔案還原後，五個受管檔案原本不存在的上層目錄鏈依正規化路徑反向排序（`LC_ALL=C sort -zru`）去重，由最深層往上以 `rmdir` 移除；只移除空目錄，非空目錄保留，還原 fail closed，回非零並保留備份供重試（#589、#626）。`leftover-dirs=N` 計算這些記錄與 manifest 的原本不存在受管設定目錄中仍存在的路徑（含被換成 symlink 的路徑），共用路徑只計一次，N 非零就失敗。還原失敗保留備份。`restore-files-ok=1` 只代表磁碟檔案已還原；reload 證據未通過時印 `restore-window-ok=0`、`restore-ok=0`，回非零，不印 `backup-removed=1`。
     - 驗收方式
       ```bash
@@ -1096,7 +1093,7 @@ prereq-ok
       [WARN] manual check: inspect <本輪 window.* 目錄>/before and process cwd/ancestry; confirm the owned window is closed, save evidence, then remove <本輪 window.* 目錄> and retry 5.2.3
       ```
       5.2.3 即使已成功還原設定與確認還原視窗，只要備份內仍有保留的 `window.*` 所有權目錄，就不刪除備份並回非零；須先人工確認該視窗已關閉、保存所需證據並移除對應目錄，才能重跑 5.2.3 完成清理。本輪結束最後印「請維護者自行判斷開窗是否順暢（主觀項目，不影響 rc）。」
-      正常路徑不啟動 tmux，但 `box/dev.ini` 的第一個 init_hook 仍建立 `${TMUX_TMPDIR}`（本輪 `box-home/.cache/tmux`），因此成功初始化後實機清理前為 `box-state before-cleanup: home=1 tmux=1`；欄位表示 HOME 與 `.cache/tmux` 是否存在，不表示目前有無 tmux session。純 stub 不建立盒 HOME，故清理前為 home=0 tmux=0。以下以乾淨基準、真實 enter.sh／setup.sh／status.sh 與外部工具 stub 示範完整 stdout（Docker start stub 模擬 init hook 建立 HOME 與 tmux 目錄）；實機的既有檔案類型、checksum、路徑、PID、namespace 與狀態值依環境而異，還原 host shell 可為 sh 等支援的 shell（stub 固定 fish）。
+      `box-state` 分別回報盒 HOME 與 `.config/herdr` 是否存在。盒內預設 socket 存在時，5.2.3 先停止本輪盒內 herdr server，再移除盒子。以下 stdout 以 Docker start stub 建立盒 HOME 與 herdr 目錄作為示例；實際路徑、PID、namespace 與狀態值依本輪而異。
       輸出類型：動態示例；真機識別與數值依本輪，測試替身明列值、狀態順序及結束碼固定。
       ````text stdout
       backup-covers=5/5
@@ -1133,6 +1130,16 @@ prereq-ok
       ghostty-reload=1
       ghostty-new-window=1
       window-evidence: pid=4242 comm=fish host=mnt:[100] window=mnt:[200] dev=mnt:[200]
+      herdr-host-isolation=待驗
+      在已執行的 host herdr pane 記錄 `herdr session list --json`，再執行
+      `just box enter`。如有需要，在盒內另啟預設 herdr server。比對盒內的
+      `herdr session list --json`，確認只列出盒內 session，並以
+      `herdr status server` 確認 socket 由盒內 HOME 提供。
+      herdr-remote=待驗
+      若盒內已有可用的遠端設定，在同一個盒內執行
+      `herdr --machine <label> agent list`，確認能看到遠端的 agent。
+      缺少 host server 或可用遠端時，對應項目維持待驗。
+      要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
       restore-rc=0
       restore-files-ok=1
       ghostty-reload=1
@@ -1143,8 +1150,8 @@ prereq-ok
       blocks=0
       leftover-dirs=0
       dev-gone=1
-      box-state before-cleanup: home=1 tmux=1
-      box-state after-cleanup: home=0 tmux=0
+      box-state before-cleanup: home=1 herdr=1
+      box-state after-cleanup: home=0 herdr=0
       host-state before-cleanup: new=0
       host-state kept-unknown=0
       host-state after-cleanup: new=0
@@ -1177,6 +1184,16 @@ prereq-ok
       ghostty-reload=1
       ghostty-new-window=1
       window-evidence: pid=4242 comm=fish host=mnt:[100] window=mnt:[200] dev=mnt:[200]
+      herdr-host-isolation=待驗
+      在已執行的 host herdr pane 記錄 `herdr session list --json`，再執行
+      `just box enter`。如有需要，在盒內另啟預設 herdr server。比對盒內的
+      `herdr session list --json`，確認只列出盒內 session，並以
+      `herdr status server` 確認 socket 由盒內 HOME 提供。
+      herdr-remote=待驗
+      若盒內已有可用的遠端設定，在同一個盒內執行
+      `herdr --machine <label> agent list`，確認能看到遠端的 agent。
+      缺少 host server 或可用遠端時，對應項目維持待驗。
+      要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
       restore-rc=0
       restore-files-ok=1
       ghostty-reload=1
@@ -1187,8 +1204,8 @@ prereq-ok
       blocks=0
       leftover-dirs=0
       dev-gone=1
-      box-state before-cleanup: home=0 tmux=0
-      box-state after-cleanup: home=0 tmux=0
+      box-state before-cleanup: home=0 herdr=0
+      box-state after-cleanup: home=0 herdr=0
       host-state before-cleanup: new=0
       host-state kept-unknown=0
       host-state after-cleanup: new=0
@@ -1209,7 +1226,7 @@ prereq-ok
       ```
       預期 `rc=0` 並印 `record=` 行，紀錄檔複製回開發機後以 `just verify publish <紀錄檔>` 發佈；本項最初就遇到既有 dev 時直接拒絕，不取得所有權。
   - [ ] 5.4 自動完成 assemble／bench × SIGINT／SIGTERM／SIGHUP 實機中斷矩陣，不需要人按鍵。每格在獨立 session／行程群組啟動原有 5.1；內層 5.1 以 `--record-dir <該格證據目錄>/records` 執行；`--comment-tag` 只寫進外層矩陣紀錄，不轉發給內層。assemble 以 distrobox list 觀察盒子出現，查詢返回後及送訊號前都再次確認 capture 尚無 `phase=first-start` 或 `phase=bench`（若已進入首次初始化或 bench 或送訊號前無法讀取 phase 證據就判失敗，不送該格指定的訊號，改以 TERM 收尾），bench 格先完成首次初始化與既有 quiet-wait，初始化進度與 `phase=first-start` 不算 bench 事件；bench 以實際 `[INFO] psi before enter run ...` 或 `[INFO] enter: ... done` 診斷行決定時點。觀察 deadline 為 1800 秒，中斷後須在 180 秒內完成，逾時即失敗並停止本輪 session；deadline 只限制等待，絕不依 sleep 或經過時間送出訊號。每格先拒絕既有同名盒，5.1 保持只刪本輪盒與 #511／#516 的 XDG 隔離。
-    - 通過的格必須回 130／143／129，捕捉到 `cleanup-rc=0`、`box-state after-cleanup: home=0 tmux=0`、`host-state after-cleanup: new=0`，再次查詢確認盒已移除、獨立 HOME 不存在，並確認該 session 無仍能執行的子行程。不需要 GitHub（#1102，取代舊的 `gh issue view --json comments` 留言集合比對）：每格的內層 5.1 寫入該格自己的 `<證據目錄>/records`，通過的格要求該目錄沒有任何完整的 `*.record` 檔，且 capture 沒有 `^record=` 行。紀錄檔只在量測完成且清理成功後才寫，所以被中斷的 5.1 留下完整紀錄，就代表它走過了訊號本應中止的位置，該格判失敗。這個檢查不讀 GitHub，因此不受其他使用者同時留言影響；語意是「中斷的內層 5.1 沒有產出紀錄」，而不再是「#22 留言集合不變」。
+    - 通過的格必須回 130／143／129，捕捉到 `cleanup-rc=0`、`box-state after-cleanup: home=0 herdr=0`、`host-state after-cleanup: new=0`，再次查詢確認盒已移除、獨立 HOME 不存在，並確認該 session 無仍能執行的子行程。移除盒子前，若盒內預設 herdr socket 存在，先對已確認屬於本輪的盒子執行 `herdr server stop` 並等待 socket 消失；停止失敗時該格失敗。不需要 GitHub（#1102，取代舊的 `gh issue view --json comments` 留言集合比對）：每格的內層 5.1 寫入該格自己的 `<證據目錄>/records`，通過的格要求該目錄沒有任何完整的 `*.record` 檔，且 capture 沒有 `^record=` 行。紀錄檔只在量測完成且清理成功後才寫，所以被中斷的 5.1 留下完整紀錄，就代表它走過了訊號本應中止的位置，該格判失敗。這個檢查不讀 GitHub，因此不受其他使用者同時留言影響；語意是「中斷的內層 5.1 沒有產出紀錄」，而不再是「#22 留言集合不變」。
     - bench 格的內層 5.1 因主機忙碌回 3 時（含尚未出現可中斷事件就結束），依 ADR 0003 分類為未判定；仍須通過上述全部清理、盒子／HOME／session 與無紀錄檢查。該格印 `interrupt bench <signal>: INCONCLUSIVE (rc=3; cleanup-rc=0; host too busy, re-run when idle)`，原始 5.1 輸出送到 stderr，不印該格 FAIL 或 PASS，繼續其餘格。任何格或清理真正失敗仍優先 exit 1；沒有失敗但至少一格未判定時，移除本輪證據目錄後印 `interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)`、exit 3，代表「未判定、請在閒置時重跑」。只有六格全部通過才印 `interrupt-matrix: PASS (6/6)`、exit 0。
       `just verify realbox --allow-real-box 5.4` 與 5.1 相同，保留 exit 3、不加印 `[FAIL] item 5.4 failed`；無項目或指定多項目的 realbox 遇到未判定即停止後續項目。`just verify all` 不執行或彙整 realbox（須在實機明確 opt-in），其 PASS 只涵蓋非實機組，不能代替 5.4 的結果；5.4 未判定須另行重跑實機入口。
     - 外層收尾等待逾時（rc=124）或停止 session 失敗（包含 cell 失敗後重試仍失敗）時 exit 1，保留本輪證據目錄，不印矩陣 PASS／INCONCLUSIVE。目錄中的 `cleanup.pid` 紀錄本輪擁有的子行程（session leader）的 PID；寫入成功時 stderr 印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=<目錄>/cleanup.pid; pid=<PID>`。若無法寫入紀錄，stderr 保留 `[ERROR] interrupt cleanup: cannot write PID record (pid=<PID>)` 錯誤，並改印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=missing; pid=<PID>`，人工復原指引也不要求檢查缺失的 `cleanup.pid`。兩種情況都會印 `[ERROR] interrupt cleanup: surviving processes in owned session <PID>:`、每個仍可執行行程的 `[ERROR] interrupt cleanup: surviving process: pid=<PID> ppid=<PPID> pgid=<PGID> sid=<SID> stat=<狀態>`，以及 `[ERROR] interrupt cleanup: manual recovery:` 指引。先檢查 capture 與成功寫入的 PID 紀錄；紀錄缺失時參考 stderr 的 PID 與行程清單，確認所有權並排除 PID 重用，再對仍存活的本輪行程群組送 TERM；確認全部停止後才手動刪除證據目錄。即使逾時後已無存活行程，也保留資料供檢查；行程清單是當下快照。正常收尾仍刪除證據目錄。
@@ -1218,21 +1235,21 @@ prereq-ok
       輸出類型：固定判準；六格順序與結束碼固定，路徑及觀察值依本輪代入。
       ```text
       interrupt assemble INT: signal-phase=assemble signal-after-ms=<ms>
-      interrupt assemble INT: rc=130 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS
+      interrupt assemble INT: rc=130 cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS
       interrupt assemble TERM: signal-phase=assemble signal-after-ms=<ms>
-      interrupt assemble TERM: rc=143 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS
+      interrupt assemble TERM: rc=143 cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS
       interrupt assemble HUP: signal-phase=assemble signal-after-ms=<ms>
-      interrupt assemble HUP: rc=129 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS
+      interrupt assemble HUP: rc=129 cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS
       interrupt bench INT: signal-phase=bench signal-after-ms=<ms>
-      interrupt bench INT: rc=130 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS
+      interrupt bench INT: rc=130 cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS
       interrupt bench TERM: signal-phase=bench signal-after-ms=<ms>
-      interrupt bench TERM: rc=143 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS
+      interrupt bench TERM: rc=143 cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS
       interrupt bench HUP: signal-phase=bench signal-after-ms=<ms>
-      interrupt bench HUP: rc=129 cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS
+      interrupt bench HUP: rc=129 cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS
       interrupt-matrix-record: record=<路徑> run=m3-54-<UTC 時間>-<pid> head=<40 字元 SHA>
       interrupt-matrix: PASS (6/6)
       ```
-    - 矩陣紀錄（#1095、#1102）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都寫一個機器產生的紀錄檔（格式見 5.1「紀錄檔與發佈」，標題 `M3 5.4 interrupt matrix`，run id 為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`），text 區塊為本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`tmux`、`host-new`、`record` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），內容與 stdout 逐字相同，並印 `interrupt-matrix-record: record=<路徑> run=<run id> head=<SHA>`。
+    - 矩陣紀錄（#1095、#1102）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都寫一個機器產生的紀錄檔（格式見 5.1「紀錄檔與發佈」，標題 `M3 5.4 interrupt matrix`，run id 為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`），text 區塊為本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`herdr`、`host-new`、`record` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），內容與 stdout 逐字相同，並印 `interrupt-matrix-record: record=<路徑> run=<run id> head=<SHA>`。
       PASS 與 INCONCLUSIVE 的矩陣在清理成功之後才寫紀錄；寫出失敗一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄檔寫出之後才印。FAIL 的矩陣同樣寫紀錄（證據目錄照常保留），紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不寫紀錄。紀錄檔複製回開發機後以 `just verify publish <紀錄檔>` 發佈與讀回驗證；測試機不需要 `gh`。成功收尾仍刪除證據目錄，逐格原始結果改由這個紀錄檔保存。
     - 驗收方式：
       ```bash
@@ -1243,7 +1260,7 @@ prereq-ok
   realbox 監督的命令收到中斷後，若停止行程群組失敗，或停止函式回報成功但群組仍有存活成員，會回報 `configuration restore refused`、exit 1，並嘗試以 KILL 清除存活成員；即使補救成功，也不會進入會改動設定的還原或清理。保留本輪備份、scratch 與診斷中的 `wt-verify-guard.*` 目錄，供人工確認行程已停止後再復原。停止成功時，原有訊號退出碼、容器清理與還原流程維持不變。驗證：`test/unit/verify_realbox_spec.bats` 的 `5.2: failed group stop after real TERM refuses config restore and kills survivors`，`5.2: surviving group after successful stop report refuses config restore`，以及既有 realbox／verify_run 中斷案例。
 
   realbox 自己的 5.1 assemble／首次初始化／bench、5.2 assemble 與 5.3 decoy create 將 `XDG_DATA_HOME` 指到本輪 scratch／備份目錄的 `data`，刪盒也使用同一路徑。Docker 中固定 distrobox 1.8.2.5 的真實 create／generate-entry 驗證 desktop entry 與 Ubuntu 圖示落在該目錄，清理後隨本輪目錄移除。host `${XDG_DATA_HOME:-~/.local/share}/applications` 與 `icons/distrobox` 保持執行前的內容與 mtime，原本不存在時仍不存在；不以刪除 host 匯出檔案補救。
-  PR #228 後盒 HOME 獨立且建盒後固定。5.1 用本輪 scratch 下的 `box-home`；5.2 用備份目錄下的 `box-home`；5.3 的 decoy 也用本輪 scratch 下的 `box-home`。user config 連結只落在該 HOME。realbox 在建盒前記錄 host 預設目錄（`~/<盒名>-box`，dev 為 `~/dev-box`）的既有項目；還原時先刪除本輪建立的盒子，再回報 host 預設目錄的清理前／後新增項目數，所有權僅限本輪明確指定的獨立 `box-home`；基準差異與 `created-box` 都不能證明 host 預設目錄內路徑的歸屬。該目錄的所有新增項目（含目錄、檔案、symlink 與 socket）一律保留，stdout 印 `host-state kept-unknown=<新增項目數>`（正常為 `0`），stderr 逐項列出路徑；若數量非零，清理後仍印 `host-state after-cleanup: new=<新增項目數>` 並回非零，保留備份供檢查與重試。5.1、5.2、5.3 共用此規則，本輪獨立 HOME 仍會先清除。5.2.3 缺少 `created-box` 代表本輪未確認盒子所有權（未執行 assemble、失敗且未建出盒子，或尚未確認列表；有嘗試紀錄但沒有本輪記錄的 ID 時，不得因同名盒存在而取得所有權；拒絕刪盒、保留嘗試紀錄並回非零，留給使用者手動處理）；確認仍無所有權時，stdout 只印 `dev-untouched=1` 與 `host-state untouched: new=<新增項目數>`，不清理 host 預設目錄；本輪未確認所有權、保留所有盒的說明以 `[INFO]` 寫到 stderr，5.3 的還原也相同；5.2.1 之後由使用者新增的檔案、symlink、目錄與 socket 全部保留，新增項目不視為本輪殘留。自訂盒 HOME（含 `.cache/tmux` 下的 socket 目錄）也回報清理前／後是否存在，清理後必須不存在。刪盒或狀態清理失敗會回非零並保留尚未清除的盒 HOME 與備份供重試；`leftover-dirs=0` 代表五個受管檔案原本不存在的完整上層目錄鏈均無殘留，不能單獨證明盒內狀態已清乾淨。產品預設 HOME 與 config 的保存／回報由 3.2 驗。
+  PR #228 後盒 HOME 獨立且建盒後固定。5.1 用本輪 scratch 下的 `box-home`；5.2 用備份目錄下的 `box-home`；5.3 的 decoy 也用本輪 scratch 下的 `box-home`。user config 連結只落在該 HOME。realbox 在建盒前記錄 host 預設目錄（`~/<盒名>-box`，dev 為 `~/dev-box`）的既有項目；還原時先刪除本輪建立的盒子，再回報 host 預設目錄的清理前／後新增項目數，所有權僅限本輪明確指定的獨立 `box-home`；基準差異與 `created-box` 都不能證明 host 預設目錄內路徑的歸屬。該目錄的所有新增項目（含目錄、檔案、symlink 與 socket）一律保留，stdout 印 `host-state kept-unknown=<新增項目數>`（正常為 `0`），stderr 逐項列出路徑；若數量非零，清理後仍印 `host-state after-cleanup: new=<新增項目數>` 並回非零，保留備份供檢查與重試。5.1、5.2、5.3 共用此規則，本輪獨立 HOME 仍會先清除。5.2.3 缺少 `created-box` 代表本輪未確認盒子所有權（未執行 assemble、失敗且未建出盒子，或尚未確認列表；有嘗試紀錄但沒有本輪記錄的 ID 時，不得因同名盒存在而取得所有權；拒絕刪盒、保留嘗試紀錄並回非零，留給使用者手動處理）；確認仍無所有權時，stdout 只印 `dev-untouched=1` 與 `host-state untouched: new=<新增項目數>`，不清理 host 預設目錄；本輪未確認所有權、保留所有盒的說明以 `[INFO]` 寫到 stderr，5.3 的還原也相同；5.2.1 之後由使用者新增的檔案、symlink、目錄與 socket 全部保留，新增項目不視為本輪殘留。自訂盒 HOME（含 `.config/herdr` 下的 socket 目錄）也回報清理前／後是否存在，清理後必須不存在。刪盒或狀態清理失敗會回非零並保留尚未清除的盒 HOME 與備份供重試；`leftover-dirs=0` 代表五個受管檔案原本不存在的完整上層目錄鏈均無殘留，不能單獨證明盒內狀態已清乾淨。產品預設 HOME 與 config 的保存／回報由 3.2 驗。
 
 ## M4 host bootstrap
 

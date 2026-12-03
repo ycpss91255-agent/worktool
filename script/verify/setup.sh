@@ -178,7 +178,7 @@ VERIFY_BLOCK_BEGIN='# BEGIN worktool managed block (just box setup; do not edit)
 VERIFY_BLOCK_END='# END worktool managed block'
 
 # The user content every managed file is seeded with before setup runs.
-# Real ghostty configs and ~/.tmux.conf files are not empty; these stand in
+# Real ghostty configs and ~/.config/herdr/config.toml files are not empty; these stand in
 # for whatever the user already had, and they must come out the far side of
 # every write, rewrite and removal unchanged and in this order.
 GHOSTTY_USER_LINES=(
@@ -186,10 +186,10 @@ GHOSTTY_USER_LINES=(
     'font-size = 13'
     'window-padding-x = 7'
 )
-TMUX_USER_LINES=(
+HERDR_USER_LINES=(
     '# worktool acceptance: user content that must survive every write'
-    'set -g history-limit 12345'
-    'set -g mouse on'
+    '[keys]'
+    'prefix = "C-s"'
 )
 
 # The whole documented content of the ONE state file `just box setup` writes
@@ -541,16 +541,17 @@ _refute_line() {
 # below is about content the product found and had to keep.
 _seed_user_content() {
     local _item="$1"
-    mkdir -p -- "${ITEM_H}/.config/ghostty" || {
-        _fail "${_item}: cannot create ${ITEM_H}/.config/ghostty"
+    _require_tools cmp || return $?
+    mkdir -p -- "${ITEM_H}/.config/ghostty" "${ITEM_H}/.config/herdr" || {
+        _fail "${_item}: cannot create throwaway config directories"
         return 1
     }
     printf '%s\n' "${GHOSTTY_USER_LINES[@]}" >"${ITEM_H}/.config/ghostty/config" || {
         _fail "${_item}: cannot seed the throwaway ghostty config with user content"
         return 1
     }
-    printf '%s\n' "${TMUX_USER_LINES[@]}" >"${ITEM_H}/.tmux.conf" || {
-        _fail "${_item}: cannot seed the throwaway ~/.tmux.conf with user content"
+    printf '%s\n' "${HERDR_USER_LINES[@]}" >"${ITEM_H}/.config/herdr/config.toml" || {
+        _fail "${_item}: cannot seed the throwaway ~/.config/herdr/config.toml with user content"
         return 1
     }
     return 0
@@ -614,17 +615,34 @@ ${_got}
     return 1
 }
 
-# Both managed files at one point in the sequence, reported on ONE stdout
+# The herdr sentinel is wholly user-owned, including any block markers.
+_check_herdr_config() {
+    local _item="$1" _when="$2" _file="${ITEM_H}/.config/herdr/config.toml" _rc=0
+    USER_CONTENT_STATE=UNREADABLE
+    if [[ ! -f "${_file}" || -L "${_file}" ]]; then
+        _fail "${_item}: ${_when}: cannot read herdr-config sentinel ${_file}"
+        return 1
+    fi
+    cmp -s "${_file}" <(printf '%s\n' "${HERDR_USER_LINES[@]}") || _rc=$?
+    case "${_rc}" in
+        0) USER_CONTENT_STATE=intact; return 0 ;;
+        1) USER_CONTENT_STATE=LOST
+            _fail "${_item}: ${_when}: herdr-config lost the user's own content." ;;
+        *) _fail "${_item}: ${_when}: cannot compare herdr-config sentinel ${_file}" ;;
+    esac
+    return 1
+}
+
+# Both config files at one point in the sequence, reported on ONE stdout
 # line so the item's printed block shows WHERE the check ran.
 _expect_user_content() {
-    local _item="$1" _when="$2" _bad=0 _g _t
+    local _item="$1" _when="$2" _bad=0 _g _herdr
     _check_user_content "${_item}" "${_when}" ghostty \
         "${ITEM_H}/.config/ghostty/config" "${GHOSTTY_USER_LINES[@]}" || _bad=1
     _g="${USER_CONTENT_STATE}"
-    _check_user_content "${_item}" "${_when}" tmux.conf \
-        "${ITEM_H}/.tmux.conf" "${TMUX_USER_LINES[@]}" || _bad=1
-    _t="${USER_CONTENT_STATE}"
-    printf 'user-content %s: ghostty=%s tmux.conf=%s\n' "${_when}" "${_g}" "${_t}"
+    _check_herdr_config "${_item}" "${_when}" || _bad=1
+    _herdr="${USER_CONTENT_STATE}"
+    printf 'user-content %s: ghostty=%s herdr-config=%s\n' "${_when}" "${_g}" "${_herdr}"
     return "${_bad}"
 }
 
@@ -772,7 +790,7 @@ _item_3_1() {
     # The managed files exist and hold the user's own content before the dry
     # run: "nothing was written" is a claim about a file that was already
     # there, and the file count alone cannot see a dry run that rewrote one.
-    _seed_user_content 3.1 || return 1
+    _seed_user_content 3.1 || return $?
 
     _before="$(_count_files "${ITEM_H}")" || return 1
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
@@ -820,7 +838,7 @@ _item_3_2() {
     NORM_D="${_d}"
     # The write lands in files the user already owns, so the check can tell
     # "put a block in it" apart from "replaced it with a block".
-    _seed_user_content 3.2 || return 1
+    _seed_user_content 3.2 || return $?
 
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
     _run_norm "${_env[@]}" just box setup || return 1
@@ -929,8 +947,8 @@ _check_disable_sequence() {
         "[INFO] removed: <H>/.config/ghostty/config (managed block: ${MANAGED_CMD})" \
         || _bad=1
     _refute_line 3.3 '[INFO] distrobox:' || _bad=1
-    _refute_line 3.3 '[INFO] tmux:' || _bad=1
-    _refute_line 3.3 '.tmux.conf' || _bad=1
+    _refute_line 3.3 '[INFO] herdr:' || _bad=1
+    _refute_line 3.3 '.config/herdr/config.toml' || _bad=1
     printf 'rc=%s\n' "${_remove_rc}"
     _blocks="$(_count_matching 'BEGIN worktool managed block' "${ITEM_H}/.config/ghostty/config")" || return 1
     printf 'blocks=%s\n' "${_blocks}"
@@ -959,7 +977,7 @@ _item_3_3() {
     _d="$(_resolve_exec distrobox 'setup writes its absolute path into the managed command')" || return $?
     NORM_G="${_g}"
     NORM_D="${_d}"
-    _seed_user_content 3.3 || return 1
+    _seed_user_content 3.3 || return $?
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
     "${_env[@]}" just box setup >/dev/null 2>&1 || {
         _fail "3.3: the first (default) just box setup failed, so there is no managed block to remove"
@@ -1122,7 +1140,7 @@ _prepare_restricted_setup_path() {
     # `command = '<D>' ...` is there whether the block was put INTO the
     # config or put THERE INSTEAD OF it, so the block assertion below cannot
     # tell the two apart on its own.
-    _seed_user_content 3.5 || return 1
+    _seed_user_content 3.5 || return $?
     # Only setup's dependencies are linked; including system directories
     # would also expose a distrobox installed by the package manager.
     for _t in just ghostty sh bash dirname awk grep mkdir mktemp mv rm cat chmod flock; do
@@ -1232,7 +1250,7 @@ _item_3_6() {
     # item owes the same debt 3.1-3.3 and 3.5 pay. Every `distrobox:` text
     # below is produced just as happily by a setup that overwrote the whole
     # config and a removal that emptied it.
-    _seed_user_content 3.6 || return 1
+    _seed_user_content 3.6 || return $?
 
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
 
@@ -1381,13 +1399,13 @@ but status reported
 }
 
 # --- 3.7 ---------------------------------------------------------------------
-# The second managed file now belongs to distrobox, never host tmux.
+# The second managed file now belongs to distrobox, never host herdr.
 _item_3_7() {
     _require_tools env just sed grep mktemp sh || return $?
     _item_begin || return 1
     NORM_D="$(_resolve_exec distrobox 'setup writes its absolute path into the managed command')" || return $?
     NORM_G="$(_resolve_exec ghostty 'setup resolves the terminal executable')" || return $?
-    _seed_user_content 3.7 || return 1
+    _seed_user_content 3.7 || return $?
     local _conf="${ITEM_H}/.config/distrobox/distrobox.conf" _blocks _bad=0
     mkdir -p "${ITEM_H}/.config/distrobox" || return 1
     printf '# acceptance user config\ncontainer_manager=docker\n' >"${_conf}" || return 1
@@ -1415,7 +1433,7 @@ _item_3_7() {
 _item_3_8() {
     _require_tools env just sed grep mktemp || return $?
     _item_begin || return 1
-    _seed_user_content 3.8 || return 1
+    _seed_user_content 3.8 || return $?
     NORM_D="$(_resolve_exec distrobox 'staging writes the absolute path')" || return $?
     local _ghostty="${ITEM_H}/.config/ghostty/config" _before _blocks _bad=0
     local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config")
@@ -1453,7 +1471,7 @@ _item_3_8() {
 _item_3_9() {
     _require_tools env just sed grep mktemp || return $?
     _item_begin || return 1
-    _seed_user_content 3.9 || return 1
+    _seed_user_content 3.9 || return $?
     local _legacy="${ITEM_H}/.config/ghostty/config" _target="${ITEM_H}/.config/ghostty/config.ghostty"
     local _before _old _new _bad=0
     NORM_D="$(_resolve_exec distrobox 'the managed command records its absolute path')" || return $?
@@ -1499,7 +1517,7 @@ _item_3_9() {
 _setup_path_begin() {
     _require_tools env just sed grep mktemp cmp find stat || return $?
     _item_begin || return 1
-    _seed_user_content "$1" || return 1
+    _seed_user_content "$1" || return $?
     NORM_D="$(_resolve_exec distrobox 'the managed command records its absolute path')" || return $?
 }
 
@@ -1611,8 +1629,7 @@ _mode_paths() {
         "${GHOSTTY_USER_LINES[@]}" || return 1
     _check_user_content 3.11 "${_phase}" distrobox.conf "${ITEM_H}/.config/distrobox/distrobox.conf" \
         '# acceptance isolation' || return 1
-    _check_user_content 3.11 "${_phase}" tmux.conf "${ITEM_H}/.tmux.conf" \
-        "${TMUX_USER_LINES[@]}" || return 1
+    _check_herdr_config 3.11 "${_phase}" || return 1
     grep -qxF '# acceptance state' "${ITEM_H}/.config/worktool/config"
 }
 

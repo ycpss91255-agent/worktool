@@ -15,10 +15,10 @@ fi
 _cfg="${XDG_CONFIG_HOME:-${HOME}/.config}/ghostty/config"
 if [[ "${1:-}:${2:-}" == box:setup && -f "${_cfg}" ]]; then
     case "${VERIFY_CORRUPTION}" in
-        trailing-blank) printf '\n' >>"${HOME}/.tmux.conf" ;;
+        trailing-blank) printf '\n' >>"${HOME}/.config/herdr/config.toml" ;;
         missing-newline)
-            _user="$(cat "${HOME}/.tmux.conf")"
-            printf '%s' "${_user}" >"${HOME}/.tmux.conf"
+            _user="$(cat "${HOME}/.config/herdr/config.toml")"
+            printf '%s' "${_user}" >"${HOME}/.config/herdr/config.toml"
             ;;
         bare-name) sed -i 's|^command = .*|command = distrobox enter dev|' "${_cfg}" ;;
         no-block)
@@ -29,7 +29,7 @@ if [[ "${1:-}:${2:-}" == box:setup && -f "${_cfg}" ]]; then
             ;;
     esac
 fi
-if [[ "${1:-}:${2:-}" == box:setup && " $* " == *' --auto-enter no '* && "${VERIFY_CORRUPTION}" == tmux-message ]]; then
+if [[ "${1:-}:${2:-}" == box:setup && " $* " == *' --auto-enter no '* && "${VERIFY_CORRUPTION}" == herdr-message ]]; then
     printf '%s\n' "${VERIFY_CRITERION}" >>"${_out}"
 fi
 while IFS= read -r _line; do

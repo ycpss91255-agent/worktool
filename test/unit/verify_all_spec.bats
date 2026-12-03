@@ -250,34 +250,39 @@ _stub_calls() {
     done
 }
 
-@test "every verify group reports an exact missing-tool line and exits 3 through just" {
-    local group missing tool path real just item
+_assert_verify_missing_tool() {
+    local group="$1" item="$2" missing="$3" tool path real just output=""
     just="$(command -v just)"
-    for group in ui gate setup diagram evidence realbox; do
-        case "${group}" in
-            ui) missing="grep"; item=1.1 ;;
-            gate) missing="grep"; item=2.1 ;;
-            setup) missing="sed"; item=3.1 ;;
-            diagram) missing="grep"; item=4.1 ;;
-            evidence) missing="gh"; item=6.1 ;;
-            realbox) missing="distrobox"; item=5.1 ;;
-        esac
-        path="${BATS_TEST_TMPDIR}/without-${group}-${missing}"
-        mkdir -p "${path}"
-        for tool in bash sh dirname env just timeout grep sort wc sed find mktemp \
-            docker gh git jq awk cut tee date uname mkdir ln distrobox cat rm cmp rmdir sha256sum mv; do
-            [[ "${tool}" == "${missing}" ]] && continue
-            # Unavailable unrelated tools must pass preflight but never do work.
-            real="$(command -v "${tool}")" || real=/bin/false
-            ln -s "${real}" "${path}/${tool}"
-        done
-        if [[ "${group}" == realbox ]]; then
-            run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" verify "${group}" --allow-real-box "${item}"
-        else
-            run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" verify "${group}" "${item}"
-        fi
-        assert_failure 3
-        assert_line "[UNAVAILABLE] ${group}.sh: ${missing} not found on PATH"
-        assert_equal "$(printf '%s\n' "${output}" | grep -cF '[UNAVAILABLE]')" 1
+    path="${BATS_TEST_TMPDIR}/without-${group}-${missing}"
+    mkdir -p "${path}"
+    for tool in bash sh dirname env just timeout grep sort wc sed find mktemp \
+        docker gh git jq awk cut tee date uname mkdir ln distrobox cat rm cmp rmdir sha256sum mv id sleep ghostty; do
+        [[ "${tool}" == "${missing}" ]] && continue
+        # Unavailable unrelated tools must pass preflight but never do work.
+        real="$(command -v "${tool}")" || real=/bin/false
+        ln -s "${real}" "${path}/${tool}"
     done
+    if [[ "${group}" == realbox ]]; then
+        run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" verify "${group}" --allow-real-box "${item}"
+    else
+        run env PATH="${path}" "${just}" --justfile "${REPO_ROOT}/justfile" verify "${group}" "${item}"
+    fi
+    assert_failure 3
+    assert_line "[UNAVAILABLE] ${group}.sh: ${missing} not found on PATH"
+    assert_equal "$(printf '%s\n' "${output}" | grep -cF '[UNAVAILABLE]')" 1
+}
+
+@test "every verify group reports an exact missing-tool line and exits 3 through just" {
+    _assert_verify_missing_tool ui 1.1 grep
+    _assert_verify_missing_tool gate 2.1 grep
+    _assert_verify_missing_tool setup 3.1 sed
+    _assert_verify_missing_tool diagram 4.1 grep
+    _assert_verify_missing_tool evidence 6.1 gh
+    _assert_verify_missing_tool realbox 5.1 distrobox
+}
+
+@test "herdr verification tools report an exact missing-tool line and exit 3 through just" {
+    _assert_verify_missing_tool realbox 5.1 id
+    _assert_verify_missing_tool realbox 5.1 sleep
+    _assert_verify_missing_tool setup 3.1 cmp
 }
