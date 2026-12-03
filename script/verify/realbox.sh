@@ -343,6 +343,30 @@ _drop_owned_box() {
     [[ "${_e}" -eq 1 ]]
 }
 
+# Address the confirmed container ID and the run-private default socket.
+# Wait for the socket to disappear before removal can hide a failed stop.
+_stop_owned_herdr() {
+    local dir="$1" home="$1/box-home" manager id user deadline
+    local socket="${home}/.config/herdr/herdr.sock"
+    [[ -e "${socket}" || -L "${socket}" ]] || return 0
+    if [[ ! -S "${socket}" || -L "${socket}" || -L "${home}" ||
+        -L "${home}/.config" || -L "${home}/.config/herdr" ]]; then
+        guard_fail "refusing to stop herdr through an unexpected socket path: ${socket}"
+        return 1
+    fi
+    manager="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}")" || return 1
+    read -r id <"${dir}/created-box" || return 1
+    user="$(id -u):$(id -g)" || return 1
+    guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${user}" "${id}" \
+        env -u HERDR_SESSION -u HERDR_ENV "HERDR_SOCKET_PATH=${socket}" herdr server stop \
+        </dev/null >&2 || return 1
+    deadline=$((SECONDS + TIMEOUT_SHORT))
+    while [[ -e "${socket}" || -L "${socket}" ]]; do
+        ((SECONDS < deadline)) || return 1
+        sleep 0.1 || return 1
+    done
+}
+
 # Report and remove only the isolated HOME assigned to this run's box.
 _box_state_report() {
     local _when="$1" _home="$2" _h=0 _t=0
@@ -533,9 +557,11 @@ _51_cleanup() {
         _finish_box_confirmation "${_51_W}" || _crc=1
     fi
     if [[ "${_crc}" -eq 0 && -e "${_51_W}/created-box" ]]; then
-        XDG_DATA_HOME="${_51_W}/data" _drop_owned_box || _crc=1
+        XDG_CONFIG_HOME="${_51_W}/config" _stop_owned_herdr "${_51_W}" \
+            || { guard_fail "cannot confirm the owned herdr server stopped"; _crc=1; }
+        XDG_DATA_HOME="${_51_W}/data" _drop_owned_box \
+            || { guard_fail "box '${BOX}' survived cleanup -- remove it by hand"; _crc=1; }
     fi
-    [[ "${_crc}" -eq 0 ]] || guard_fail "box '${BOX}' survived cleanup -- remove it by hand"
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _box_state_cleanup "${_51_W}/box-home" || _crc=1
         _host_state_cleanup "${_51_W}" || _crc=1
@@ -712,7 +738,7 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp git sha256sum mv
+        cat rm find cmp git sha256sum mv id sleep
 }
 
 # The commit this checkout measures, resolved before anything is created:
@@ -1323,6 +1349,8 @@ _52_remove_owned_box() {
         log_info "this run has no confirmed box ownership; leaving every box alone"
         return 0
     fi
+    _stop_owned_herdr "${CFGBK_B}" \
+        || { guard_fail "cannot confirm the owned herdr server stopped"; return 1; }
     if XDG_DATA_HOME="${CFGBK_B}/data" _drop_owned_box; then
         printf 'dev-gone=1\n'
         _box_state_cleanup "${CFGBK_B}/box-home" || return 1
