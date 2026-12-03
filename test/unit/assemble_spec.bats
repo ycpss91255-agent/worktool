@@ -406,7 +406,8 @@ STUB
         --mount "type=tmpfs,\"destination=${csv_root}\",tmpfs-mode=0755" \
         --mount "type=bind,\"source=${csv_root}/config.toml\",\"destination=${csv_root}/config.toml\"" \
         --mount "type=tmpfs,\"destination=/run/host${csv_root}\",tmpfs-mode=0755" \
-        --mount "type=bind,\"source=${csv_root}/config.toml\",\"destination=/run/host${csv_root}/config.toml\"")"
+        --mount "type=bind,\"source=${csv_root}/config.toml\",\"destination=/run/host${csv_root}/config.toml\"" \
+        --mount "type=bind,\"source=${REPO_ROOT}/box\",destination=/usr/local/share/worktool/herdr,readonly")"
 }
 
 @test "#1187: failure to resolve a selected mount source prevents box creation" {
