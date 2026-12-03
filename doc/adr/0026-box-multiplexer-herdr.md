@@ -17,7 +17,7 @@ worktool 對 tmux 的依賴多半是隔離而非功能：產品從不自動啟�
 
 ## 決策
 
-1. 盒內多工器為 herdr。host 的 `~/.tmux.conf` 保持原狀（ADR 0004、ADR 0006），herdr 的 host 設定依決策 7 共享。
+1. 盒內多工器為 herdr，不裝 tmux。tmux 完全移除、無過渡；host 的 `~/.tmux.conf` 保持原狀（ADR 0004、ADR 0006）。
 2. 隔離機制（本機 socket 層，保證並有測試）：
    - 盒子使用自己的 HOME（ADR 0002 決策 1），盒內 herdr 的 socket 與 sessions 因此落在盒 HOME 底下。
    - 建立盒子時釘死 `HERDR_SOCKET_PATH` 指向盒 HOME 底下的 socket（#1129）。
