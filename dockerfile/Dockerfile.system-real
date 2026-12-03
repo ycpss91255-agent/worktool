@@ -84,6 +84,14 @@ RUN apk add --no-cache curl coreutils && \
     cd "/tmp/distrobox-${DISTROBOX_VERSION}" && \
     ./install --prefix /opt/distrobox
 
+# Build the runner's herdr with the same verified installer as the box.
+FROM alpine:${ALPINE_TAG} AS herdr-src
+ARG TARGETARCH
+# hadolint ignore=DL3018
+RUN apk add --no-cache bash curl coreutils
+COPY box/herdr.pins box/herdr-install.sh box/herdr-wrapper.sh /box/
+RUN /box/herdr-install.sh --arch "${TARGETARCH}" --dest /out
+
 # The official docker-in-docker image, used here as a SOURCE stage: it
 # brings dockerd, containerd, runc, the docker CLI and the entry helpers
 # (dockerd-entrypoint.sh -> dind wrapper: cgroup v2 nesting, tmpfs /tmp,
@@ -135,10 +143,7 @@ ARG APT_MIRROR=
 # ghostty       - issue #172 layer 2: the real terminal under test
 # xvfb xauth    - the headless X server `xvfb-run` starts for it
 # dbus-x11      - `dbus-run-session`, for the single-instance fixture
-# tmux          - issue #179: a HOST-side tmux server. distrobox shares
-#                 /tmp with the box, so the chain cases start a tmux server
-#                 on the runner first and prove neither the terminal nor a
-#                 `tmux` typed in the box ends up on it
+# jq            - validates herdr CLI JSON in the routing matrix
 # hadolint ignore=DL3008
 RUN --mount=type=bind,source=script/test/apt-mirror.sh,target=/tmp/apt-mirror.sh \
     bash /tmp/apt-mirror.sh "${APT_MIRROR}" && \
@@ -153,11 +158,11 @@ RUN --mount=type=bind,source=script/test/apt-mirror.sh,target=/tmp/apt-mirror.sh
         ghostty \
         git \
         iproute2 iptables kmod \
+        jq \
         ncurses-bin \
         parallel \
         pigz \
         procps \
-        tmux \
         util-linux \
         xauth xvfb \
         xz-utils \
@@ -177,6 +182,7 @@ RUN --mount=type=bind,source=script/test/apt-mirror.sh,target=/tmp/apt-mirror.sh
 COPY --from=docker-engine /usr/local/bin/ /usr/local/bin/
 COPY --from=docker-engine /usr/local/sbin/ /usr/local/sbin/
 COPY --from=docker-engine /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --from=herdr-src /out/ /usr/local/
 
 # The dind image declares this as a volume so the nested daemon's state
 # never lands in the image layer; `docker run --rm` drops it with the
@@ -213,7 +219,7 @@ RUN bash --version >/dev/null && \
     command -v rev >/dev/null && \
     command -v xvfb-run >/dev/null && \
     command -v dbus-run-session >/dev/null && \
-    tmux -V >/dev/null && \
+    herdr --version >/dev/null && \
     docker buildx version >/dev/null && \
     docker compose version >/dev/null && \
     [ -x /usr/local/bin/dockerd-entrypoint.sh ] && \
