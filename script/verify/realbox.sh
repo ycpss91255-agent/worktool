@@ -153,6 +153,7 @@ Items:
           check the user's own content survived and verify a new fish automatically).
   5.2.3   5.2 step 3 only (restore). The recovery entry: safe to run alone
           after an interrupt, and a no-op when there is no backup.
+          Run 5.2.1 and 5.2.2, then do the manual herdr checks before 5.2.3.
   5.3     Negative: with a `dev` box present, prove 5.1 and 5.2 step 2 refuse
           instead of deleting it. Creates and removes its own decoy box.
 
@@ -862,7 +863,18 @@ _52_apply_only() {
 
 # --- objective new-window check ---------------------------------------------
 _52_confirm_window() {
-    _52_auto_window apply
+    _52_auto_window apply || return $?
+    cat <<'EOF'
+herdr-host-isolation=待驗
+從已在執行的 host herdr session 開啟受管 Ghostty 視窗。在盒內執行
+`herdr session list --json`，確認只列出盒內 session，再以
+`herdr status server` 確認 socket 位於盒內 HOME。
+herdr-remote=待驗
+若盒內已有可用的遠端設定，在同一個盒內執行
+`herdr --machine <label> agent list`，確認能看到遠端的 agent。
+缺少 host server 或可用遠端時，對應項目維持待驗。
+要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
+EOF
 }
 
 # Request reload through the GTK action before requesting the new window.
