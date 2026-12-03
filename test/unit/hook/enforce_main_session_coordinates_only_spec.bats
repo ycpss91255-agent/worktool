@@ -203,7 +203,7 @@ _edit() {
 @test "main session file tools cannot edit the sibling worktree directory" {
     local tool path
     for tool in Write Edit MultiEdit NotebookEdit; do
-        for path in "${WORK}/file" '../worktree/x/file' '../worktree/new/file'; do
+        for path in "../.worktree/x/file" "${WORK}/file" '../worktree/x/file' '../worktree/new/file'; do
             _edit "${path}" '' "${tool}"
             assert_equal "${status}" 2
         done

@@ -26,11 +26,11 @@ _create() {
 
 _named() { _create "$(jq -n --arg n "$1" '{name:$n}')"; }
 
-@test "creates the worktree under <repo>/../worktree/<name> and prints only the path" {
+@test "creates the worktree under <repo>/../.worktree/<name> and prints only the path" {
     _named "agent-abc"
     assert_success
-    assert_output "${BATS_TEST_TMPDIR}/worktree/agent-abc"
-    [ -e "${BATS_TEST_TMPDIR}/worktree/agent-abc/.git" ]
+    assert_output "${BATS_TEST_TMPDIR}/.worktree/agent-abc"
+    [ -e "${BATS_TEST_TMPDIR}/.worktree/agent-abc/.git" ]
 }
 
 @test "creates the worktree on a worktree-<name> branch" {

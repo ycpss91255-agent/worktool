@@ -136,15 +136,15 @@ JS
     run _pl_run
     assert_success
     run jq -cr '[
-        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/worktree/n")),
-        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/worktree/.scratch/n"))
+        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/.worktree/n")),
+        (.calls[] | select(.role | startswith("implement:")) | .prompt | contains("/.worktree/.scratch/n"))
     ]' <<<"${output}"
     assert_output '[true,true]'
 
     run _rv_run '{"repo":"o/r","repoDir":"/w","issue":7,"question":"q"}' "$(_rv_ok_replies)"
     assert_success
     run jq -cr '[
-        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/worktree/.scratch/research-7-0123456789abcdef")),
+        (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("/.worktree/.scratch/research-7-0123456789abcdef")),
         (.calls[] | select(.role | startswith("agy:")) | .prompt | contains("[ -z \"$before\" ] && mkdir -p")),
         (.calls[-1].prompt | contains("git -C '\''/w'\'' status --porcelain --untracked-files=all -- .")),
         (.calls[-1].prompt | contains(":(exclude)") | not)

@@ -211,3 +211,16 @@ merge_topic() {
     assert_success
     [ ! -e "${TREE}" ]
 }
+
+@test "lists a merged worktree under .worktree and preserves a legacy worktree" {
+    local hidden="${FIXTURE}/.worktree/hidden" legacy="${FIXTURE}/worktree/legacy"
+    git -C "${MAIN}" worktree add -q --detach "${hidden}" main
+    git -C "${MAIN}" worktree add -q --detach "${legacy}" main
+
+    prune
+    assert_success
+    assert_output --partial "${hidden}"
+    refute_output --partial "kept ${hidden}"
+    assert_output --partial "kept ${legacy}"
+    assert_output --partial 'git worktree move'
+}
