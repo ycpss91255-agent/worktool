@@ -16,7 +16,20 @@ if [[ "${phase}" == assemble ]]; then
     if [[ "${MATRIX_HERDR_SOCKET:-0}" == 1 ]]; then
         (
             cd "${box_home}/.config/herdr"
-            node -e 'require("net").createServer().listen("herdr.sock", () => process.exit(0))'
+            setsid node -e '
+                const server = require("net").createServer(client => {
+                    client.end();
+                    server.close();
+                });
+                const timeout = setTimeout(() => server.close(), 15_000);
+                server.on("close", () => clearTimeout(timeout));
+                server.listen("herdr.sock");
+            ' </dev/null >/dev/null 2>&1 3>&- &
+            for attempt in {1..50}; do
+                [[ ! -S herdr.sock ]] || exit 0
+                sleep 0.02
+            done
+            exit 1
         )
     fi
     printf '%s\n' "${box_home}" >"${MATRIX_STATE}/home"

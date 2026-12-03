@@ -213,7 +213,10 @@ socket="${home}/.config/herdr/herdr.sock"
 [[ "$1" == exec && "$2" == --user && "$3" == "$(id -u):$(id -g)" && "$4" == 0000 ]]
 [[ "${*:5}" == "env -u HERDR_SESSION -u HERDR_ENV HERDR_SOCKET_PATH=${socket} herdr server stop" ]]
 [[ -S "${socket}" && -s "${MATRIX_STATE}/boxes" ]]
-rm -- "${socket}"
+(
+    cd "${socket%/*}"
+    node -e 'require("net").connect("herdr.sock").resume()'
+)
 printf '%s\n' "${home}" >>"${MATRIX_STATE}/stopped-herdr"
 STUB
     chmod +x "${MATRIX_STATE}/bin/docker"
