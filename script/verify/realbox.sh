@@ -762,7 +762,8 @@ _record_emit() {
 }
 
 _51_prepare_config() {
-    local _config="${XDG_CONFIG_HOME:-${HOME}/.config}" _entry
+    local _config="${XDG_CONFIG_HOME:-${HOME%/}/.config}" _entry
+    _config="${_config%/}"
     mkdir -p -- "${_51_W}/config" \
         || { guard_fail "creating scratch config failed"; return 1; }
     # Preserve all user config, including the container tool's store and
@@ -773,6 +774,12 @@ _51_prepare_config() {
         ln -s -- "${_entry}" "${_51_W}/config/${_entry##*/}" \
             || { guard_fail "linking user config '${_entry}' failed"; return 1; }
     done
+    # Keep the alias to the masked host Herdr root even on a clean host.
+    # Assemble creates the mount point if it does not exist yet.
+    if [[ "${_config}" == "${HOME%/}/.config" && ! -L "${_51_W}/config/herdr" ]]; then
+        ln -s -- "${HOME%/}/.config/herdr" "${_51_W}/config/herdr" \
+            || { guard_fail "linking the default Herdr config root failed"; return 1; }
+    fi
     return 0
 }
 

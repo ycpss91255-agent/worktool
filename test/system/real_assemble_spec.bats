@@ -351,3 +351,66 @@ STUB
     [ ! -e "${HOME}/.local/share/applications" ]
     [ ! -e "${HOME}/.local/share/icons/distrobox" ]
 }
+
+@test "#1208: realbox 5.1 assembles the default dev box with isolated config" {
+    export REAL_JUST REAL_DISTROBOX FAKE_STATE_DIR
+    REAL_JUST="$(command -v just)"
+    REAL_DISTROBOX="$(command -v distrobox)"
+    FAKE_STATE_DIR="${BATS_TEST_TMPDIR}/realbox"
+    mkdir -p "${FAKE_STATE_DIR}/bin"
+    touch "${FAKE_STATE_DIR}/boxes"
+    local _tool
+    for _tool in just distrobox; do
+        ln -s "${REPO_ROOT}/test/unit/fixture/realbox_tool.sh" "${FAKE_STATE_DIR}/bin/${_tool}"
+    done
+
+    # Run the real recipes and pinned distrobox on the assemble path.
+    # Simulate listing, first enter, timing and removal after create.
+    cat >"${SHIMBIN}/just" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-} ${2:-}" == 'box assemble' ]]; then
+    printf '%s\n' "${XDG_CONFIG_HOME}" >"${FAKE_CM_LOG_DIR}/assemble-config-root"
+    readlink -- "${XDG_CONFIG_HOME}/herdr" >"${FAKE_CM_LOG_DIR}/assemble-herdr-target"
+    "${REAL_JUST}" "$@"
+    printf 'dev\n' >"${FAKE_STATE_DIR}/boxes"
+else
+    exec "${FAKE_STATE_DIR}/bin/just" "$@"
+fi
+SHIM
+    cat >"${SHIMBIN}/distrobox" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+    list|rm) exec "${FAKE_STATE_DIR}/bin/distrobox" "$@" ;;
+    *) exec "${REAL_DISTROBOX}" "$@" ;;
+esac
+SHIM
+    chmod +x "${SHIMBIN}/just" "${SHIMBIN}/distrobox"
+
+    cd "${REPO_ROOT}"
+    export TMPDIR="${BATS_TEST_TMPDIR}"
+    local _root="${HOME}/.config/herdr" _config _dest _i _assemble_config
+    # The first run creates the missing mount point. The second reuses it
+    # with a trailing slash in the host's explicit default config root.
+    for _config in '' "${HOME}/.config/"; do
+        CM_LOG="$(mktemp -d "${BATS_TEST_TMPDIR}/create.XXXXXXXX")"
+        export FAKE_CM_LOG_DIR="${CM_LOG}"
+        run env XDG_CONFIG_HOME="${_config}" GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${REPO_ROOT}" \
+            "${REAL_JUST}" test realbox --allow-real-box 5.1
+        assert_success
+        assert_line 'cleanup-rc=0'
+        assert [ ! -e "${HOME}/.config/worktool/config" ]
+        _assemble_config="$(<"${CM_LOG}/assemble-config-root")"
+        [[ "${_assemble_config}" == "${TMPDIR}"/wt-m3-51.*/config ]] \
+            || fail "assemble received a config root outside the realbox scratch directory: ${_assemble_config}"
+        assert_equal "$(<"${CM_LOG}/assemble-herdr-target")" "${_root}"
+
+        _load_argv "$(_argv_file_of create)"
+        for _dest in "${_root}" "/run/host${_root}"; do
+            _i="$(_index_of "type=tmpfs,\"destination=${_dest}\",tmpfs-mode=0755")"
+            assert_equal "${ARGV[$((_i - 1))]}" "--mount"
+        done
+    done
+}
