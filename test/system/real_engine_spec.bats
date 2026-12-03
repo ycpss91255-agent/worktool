@@ -931,7 +931,7 @@ teardown() {
 _write_herdr_probe() {
     cat >"${1}" <<'PROBE'
 set -eu
-printf 'pane-env=%s\n' "${HERDR_ENV-unset}"
+printf 'herdr-env=%s\n' "$(env | awk '/^HERDR_/ {print}' | sort | paste -sd ' ' -)"
 herdr status server --json
 herdr session list --json
 herdr pane list
@@ -943,13 +943,22 @@ _herdr_routes_to_box() {
         ".running and .socket == \$socket" <<<"$1"
 }
 
+_herdr_probe_records() {
+    printf '%s\n' "$@" |
+        jq -cs 'if length == 3 then .[] else error("expected three Herdr responses") end'
+}
+
 _assert_box_herdr() {
-    local _context="$1" _server="$2" _sessions="$3" _panes="$4"
-    assert_equal "${_context}" 'pane-env=unset'
-    _herdr_routes_to_box "${_server}"
+    local _context="$1" _response
+    local -a _records
+    shift
+    assert_equal "${_context}" "herdr-env=HERDR_SOCKET_PATH=${BOX_HOME}/.config/herdr/herdr.sock"
+    _response="$(_herdr_probe_records "$@")"
+    mapfile -t _records <<<"${_response}"
+    _herdr_routes_to_box "${_records[0]}"
     jq -e --arg socket "${BOX_HOME}/.config/herdr/herdr.sock" \
-        ".sessions | length == 1 and .[0].running and .[0].socket_path == \$socket" <<<"${_sessions}"
-    jq -e '.result.panes | any(.label == "box-only") and all(.label != "host-only")' <<<"${_panes}"
+        ".sessions | length == 1 and .[0].running and .[0].socket_path == \$socket" <<<"${_records[1]}"
+    jq -e '.result.panes | any(.label == "box-only") and all(.label != "host-only")' <<<"${_records[2]}"
 }
 
 _label_herdr_pane() {
@@ -1081,7 +1090,8 @@ PROBE
 @test "real engine (#1133): herdr CLI routes to the box for each entry shape and shared config state" {
     local _host_cfg="${XDG_CONFIG_HOME}/herdr"
     local _probe="${BATS_TEST_TMPDIR}/route.sh" _setup="${REPO_ROOT}/script/box/setup.sh"
-    local _pane _box_pid
+    local _pane _box_pid _response
+    local -a _records
     run "${_setup}" --terminal ghostty --box dev
     assert_success
     _start_box_herdr "${_probe}"
@@ -1103,7 +1113,7 @@ PROBE
     assert_output --partial "absent: ${BATS_TEST_TMPDIR}/missing-host-config/herdr.sock"
 
     _probe_herdr_entry_shapes "${_probe}" HERDR_SOCKET_PATH="${_host_cfg}/herdr.sock" \
-        HERDR_ENV=1 HERDR_PANE_ID="${_pane}"
+        HERDR_ENV=1 HERDR_PANE_ID="${_pane}" HERDR_SESSION=host-only
 
     # Exercise a real pane, then bypass the managed distrobox.conf with an
     # empty host XDG config root to prove that the route check detects leakage.
@@ -1117,8 +1127,10 @@ PROBE
     run _probe_from_host_pane "${_pane}" "${_probe}" "${_unguarded}"
     assert_success
     assert_line --index 0 "pane-socket=${_host_cfg}/herdr.sock"
-    assert_line --index 1 "pane-env=1"
-    local _nested_status="${lines[2]}"
+    assert_output --partial 'HERDR_ENV=1'
+    _response="$(_herdr_probe_records "${lines[@]:2}")"
+    mapfile -t _records <<<"${_response}"
+    local _nested_status="${_records[0]}"
     diagnostic_lines unguarded-herdr "${_nested_status}"
     jq -e --arg socket "${_host_cfg}/herdr.sock" \
         ".running and .socket == \$socket" <<<"${_nested_status}"
@@ -1135,14 +1147,18 @@ PROBE
     run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- \
         env "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
     assert_success
-    _herdr_routes_to_box "${lines[1]}"
-    jq -e '.sessions | any(.name == "host-only")' <<<"${lines[2]}"
+    _response="$(_herdr_probe_records "${lines[@]:1}")"
+    mapfile -t _records <<<"${_response}"
+    _herdr_routes_to_box "${_records[0]}"
+    jq -e '.sessions | any(.name == "host-only")' <<<"${_records[1]}"
 
     # With the pin absent, status and pane list also reach the fixture host.
     run timeout -k 5 "${ENTER_TIMEOUT}" distrobox enter dev -- env -u HERDR_SOCKET_PATH \
         "XDG_CONFIG_HOME=${_linked}" sh "${_probe}" </dev/null
     assert_success
-    local _bad_status="${lines[1]}" _bad_sessions="${lines[2]}" _bad_panes="${lines[3]}"
+    _response="$(_herdr_probe_records "${lines[@]:1}")"
+    mapfile -t _records <<<"${_response}"
+    local _bad_status="${_records[0]}" _bad_sessions="${_records[1]}" _bad_panes="${_records[2]}"
     run _herdr_routes_to_box "${_bad_status}"
     assert_failure
     diagnostic_lines whole-config-route "exit=${status} ${output}" "${_bad_status}"
