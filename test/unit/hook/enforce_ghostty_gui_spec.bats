@@ -75,7 +75,7 @@ _check() {
         'rg ghostty script/' 'command -v ghostty' 'kill -HUP 1234' \
         'pkill bash' 'killall sleep' "kill \$(pgrep bash)" \
         "printf \"%s\" ghostty; kill \"\$other_pid\"" \
-        'bash script/verify/realbox.sh' 'just verify realbox --allow-real-box 5.2' \
+        'bash script/verify/realbox.sh' 'just test realbox --allow-real-box 5.2' \
         $'cat <<\'DOC\'\nghostty +new-window\npkill ghostty\nDOC'; do
         _check "${command}"
         assert_success

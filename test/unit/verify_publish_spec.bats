@@ -2,7 +2,7 @@
 # shellcheck source-path=SCRIPTDIR  # resolve `source=` relative to this file's dir
 # test/unit/verify_publish_spec.bats - script/verify/publish.sh (issue #1102)
 #
-# `just verify publish <record>` runs on the DEVELOPMENT machine: it posts a
+# `just test publish <record>` runs on the DEVELOPMENT machine: it posts a
 # record written by a realbox item to the acceptance issue, re-reads that
 # comment by id and compares it with the record byte for byte. Anything that
 # does not match, and any gh failure, fails closed (non-zero).

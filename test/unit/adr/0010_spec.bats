@@ -78,7 +78,7 @@ _adr_0010_check_guards() {
     _section="$(_adr_0010_section 目前由哪些機制或測試守住)"
     [[ "${_section}" == *"unit 分片"* ]]
     [[ "${_section}" == *"verify-env"* ]]
-    [[ "${_section}" == *"just verify all"* ]]
+    [[ "${_section}" == *"just test accept-all"* ]]
     [[ "${_section}" == *"文字檢查"* ]]
     [[ "${_section}" == *"不證明這些步驟已執行"* ]]
     [[ "${_section}" != *"尚未進 main"* ]]

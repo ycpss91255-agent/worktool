@@ -5,10 +5,10 @@ load '../helper/common'
 _assert_evidence_doc() {
     local section checks cells verdict tdd
     section="$(sed -n '/^- 外部證據：/,/^- TDD 證據：/p' "$1")"
-    [[ "${section}" == *"just verify evidence 6.1"* && "${section}" == *"just verify evidence 6.2"* && "${section}" == *"just verify evidence 6.3"* ]] || return 1
+    [[ "${section}" == *"just test evidence 6.1"* && "${section}" == *"just test evidence 6.2"* && "${section}" == *"just test evidence 6.3"* ]] || return 1
     [[ "${section}" == *"缺少必要工具回 \`rc=3\`"* ]] || return 1
     tdd="$(sed -n '/^- TDD 證據：/,/^- \[ \] 1\.1/p' "$1")"
-    [[ "${tdd}" == *"just verify gate 2.2"* && "${tdd}" == *"不替代 gate 的集合判準"* ]] || return 1
+    [[ "${tdd}" == *"just test gate 2.2"* && "${tdd}" == *"不替代 gate 的集合判準"* ]] || return 1
     checks="$(sed -n '/^  - 6\.1：/,/^  - 6\.2：/p' <<<"${section}" | sed '$d')"
     cells="$(sed -n '/^  - 6\.2：/,/^  - 6\.3：/p' <<<"${section}" | sed '$d')"
     verdict="$(sed -n '/^  - 6\.3：/,$p' <<<"${section}")"
@@ -81,7 +81,7 @@ _assert_evidence_doc() {
 _assert_tdd_negative_docs() {
     local doc
     doc="$(cat "$1")"
-    [[ "${doc}" == *"\`just verify gate 2.4\` 每次執行時以 \`tdd.awk\` 檢查下列兩個負向 fixture"* ]] || return 1
+    [[ "${doc}" == *"\`just test gate 2.4\` 每次執行時以 \`tdd.awk\` 檢查下列兩個負向 fixture"* ]] || return 1
     [[ "${doc}" == *"各例必須回 exit 1 並印出預期的拒絕判決，若接受負例或輸出不符則驗收失敗"* ]]
 }
 
@@ -100,11 +100,11 @@ _assert_tdd_negative_docs() {
 @test "TDD evidence documents the gate entry and direct checker scope" {
     run cat "${REPO_ROOT}/doc/evidence/README.md"
     assert_success
-    assert_output --partial 'just verify gate 2.2'
+    assert_output --partial 'just test gate 2.2'
     assert_output --partial '直接執行只判斷指定輸入，不替代 gate 的完整集合判準'
     refute_output --partial '現行入口是'
     run cat "${REPO_ROOT}/doc/evidence/tdd.sh"
     assert_success
-    assert_output --partial 'just verify gate 2.2'
+    assert_output --partial 'just test gate 2.2'
     assert_output --partial 'ordered result set'
 }

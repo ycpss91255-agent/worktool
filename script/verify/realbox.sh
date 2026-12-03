@@ -48,7 +48,7 @@
 #   The machine these items run on is throw-away and has no gh and no GitHub
 #   login. 5.1, 5.3 and 5.4 therefore never post anything: each writes one
 #   self-contained record file (lib/realbox_record.sh) and prints its path.
-#   Copy it to the development machine and run `just verify publish <record>`
+#   Copy it to the development machine and run `just test publish <record>`
 #   (script/verify/publish.sh), which posts it, reads it back by comment id
 #   and compares it byte for byte.
 #
@@ -176,11 +176,11 @@ Options:
                      (default: $XDG_STATE_HOME/worktool/realbox-records, or
                      $HOME/.local/state/worktool/realbox-records). Copy the
                      printed record to the development machine and run
-                     `just verify publish <record>` there; this machine needs
+                     `just test publish <record>` there; this machine needs
                      no gh and no GitHub login.
   --repo OWNER/NAME  Accepted and ignored here (nothing is posted from this
-                     machine); give it to `just verify publish`.
-  --issue N          Accepted and ignored here; give it to `just verify publish`.
+                     machine); give it to `just test publish`.
+  --issue N          Accepted and ignored here; give it to `just test publish`.
   --comment-tag TAG  Prefix the first line of the record with TAG (e.g.
                      '[codex]'). Agents must pass their own tag.
   --box NAME         Must match the box name in box/dev.ini (shipped: dev).
@@ -670,7 +670,7 @@ _51_collect_metrics() {
 # Write this run's record file (#1102) and print `record=<path> run=<run id>
 # head=<SHA>`. The test machine has no gh and no GitHub login, so nothing is
 # posted here: the file is copied to the development machine and published
-# with `just verify publish <record>`. $5 is the raw result lines to keep.
+# with `just test publish <record>`. $5 is the raw result lines to keep.
 _record_emit() {
     local _item="$1" _title="$2" _run_id="$3" _head="$4" _payload="$5" _host _tmp _path _dir
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }

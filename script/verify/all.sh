@@ -7,11 +7,10 @@
 #   each with no argument (= every item of that group), through the group
 #   scripts next to this file. realbox is NOT run: it needs
 #   --allow-real-box on a real host, so it stays a separate, explicit call
-#   (`just verify realbox --allow-real-box ...`).
+#   (`just test realbox --allow-real-box ...`).
 #
-#   Bare `just verify` only LISTS the groups and exits 0; before #182 that
-#   rc=0 could be read as "verified". This script is the command that
-#   actually verifies, and its exit status is the verdict.
+#   `just --list test` lists recipes without running them. The exit status
+#   of `just test accept-all` is the acceptance verdict.
 #
 # BEHAVIOUR
 #   - Each group's own stdout / stderr passes through untouched, so the
@@ -77,7 +76,7 @@ Usage: all.sh
 Run every non-real-machine acceptance group of doc/acceptance.md, in order:
 ui gate setup diagram evidence. Each group runs all of its items; the run
 stops at the first group that fails. realbox is not run - it needs
---allow-real-box on a real host (just verify realbox --allow-real-box ...).
+--allow-real-box on a real host (just test realbox --allow-real-box ...).
 
   -l, --list   List the groups this runs, in order, then exit.
   -h, --help   Show this help and exit.

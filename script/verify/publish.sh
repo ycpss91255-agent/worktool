@@ -7,8 +7,8 @@
 # self-contained record file each (lib/realbox_record.sh) and print its path.
 # Copy that file here, then:
 #
-#   just verify publish <record>
-#   just verify publish --comment-tag '[claude]' <record>
+#   just test publish <record>
+#   just test publish --comment-tag '[claude]' <record>
 #
 # Steps, each failing closed (exit 1, nothing reported as posted):
 #   1. the record's own checksum and fields are verified (an edited or

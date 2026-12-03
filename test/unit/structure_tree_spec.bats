@@ -128,8 +128,8 @@ _check_root_box_comment() {
 }
 
 @test "box listing check is scoped and fails if the declaration or comment is absent" {
-    sed -i '/^# Self-tests in Docker;/s/$/ (M3 adds rm)/' "${JUSTFILE}"
-    run grep -F 'Self-tests in Docker; just --list test lists its recipes. (M3 adds rm)' "${JUSTFILE}"
+    sed -i '/^# Self-tests in Docker and acceptance checks;/s/$/ (M3 adds rm)/' "${JUSTFILE}"
+    run grep -F 'Self-tests in Docker and acceptance checks; just --list test lists its recipes. (M3 adds rm)' "${JUSTFILE}"
     assert_success
     run _check_root_box_comment "${JUSTFILE}"; assert_success
     sed -i '/^mod? box /d' "${JUSTFILE}"

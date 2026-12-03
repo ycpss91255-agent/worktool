@@ -82,37 +82,36 @@ _edit() {
     done
 }
 
-@test "main session delegates verify execution including namespaces and leading options" {
+@test "main session delegates acceptance execution including namespaces and leading options" {
     local command
-    for command in 'just verify all' 'just verify realbox box 5.1' \
-        'just verify::all' 'just --justfile justfile verify all' \
-        'just -d /tmp verify all' 'just --set box demo --quiet verify all' \
-        'timeout 60 env just verify all'; do
+    for command in 'just test accept-all' 'just test realbox box 5.1' \
+        'just test::accept-all' 'just --justfile justfile test accept-all' \
+        'just -d /tmp test accept-all' 'just --set box demo --quiet test accept-all' \
+        'timeout 60 env just test accept-all'; do
         _check "${command}"
         assert_equal "${status}" 2
         assert_output --partial 'Workflow'
     done
 }
 
-@test "main session permits only verify listing and its exact help invocation" {
+@test "main session permits exact acceptance recipe listing" {
     local command
-    for command in 'just verify' 'just verify --help' \
-        'just --justfile justfile verify' 'just -d /tmp verify --help'; do
+    for command in 'just --list test' 'just --justfile justfile --list test' \
+        'just -d /tmp --list test'; do
         _check "${command}"
         assert_success
     done
-    for command in 'just verify --help all' 'just verify all --help' \
-        'just verify::all --help' 'just verify --help --unknown' \
-        'just verify --help test unit'; do
+    for command in 'just test' 'just --list test unit' 'just test accept-all --help' \
+        'just test::accept-all --help'; do
         _check "${command}"
-        assert_equal "${status}" 2
+        assert_failure 2
     done
 }
 
-@test "main session delegates literal bash and sh scripts mentioning verify or test" {
+@test "main session delegates literal bash and sh scripts mentioning acceptance or test" {
     local body command
     mkdir -p "${WORK}/scripts"
-    for body in 'just verify all' 'just test unit' '# just verify --help'; do
+    for body in 'just test accept-all' 'just test unit' '# just test accept-all --help'; do
         printf '%s\n' "${body}" >"${WORK}/scripts/run checks.sh"
         for command in "bash 'scripts/run checks.sh'" \
             "sh '${WORK}/scripts/run checks.sh'" \
@@ -132,8 +131,8 @@ _edit() {
 
 @test "main session delegates literal scripts with just options or multiple spaces" {
     local body command
-    for body in 'just -q verify all' 'just --justfile x test unit' \
-        'just   verify all' 'just   test unit'; do
+    for body in 'just -q test accept-all' 'just --justfile x test unit' \
+        'just   test accept-all' 'just   test unit'; do
         printf '%s\n' "${body}" >"${WORK}/checks.sh"
         for command in 'bash checks.sh' 'sh checks.sh'; do
             _check "${command}"
@@ -170,19 +169,19 @@ _edit() {
     done
 }
 
-@test "raw indirect execution mentioning just verify is delegated with workflow exemption" {
+@test "raw indirect execution mentioning acceptance is delegated with workflow exemption" {
     local command
-    for command in "eval \"\$CMD\" # just --quiet verify all" \
-        "python3 -c 'print(\"just -d /tmp verify::all\")'" \
-        $'sh <<SCRIPT\njust --justfile justfile verify all\nSCRIPT' \
-        "bash -c 'echo ready' # just verify all"; do
+    for command in "eval \"\$CMD\" # just --quiet test accept-all" \
+        "python3 -c 'print(\"just -d /tmp test::accept-all\")'" \
+        $'sh <<SCRIPT\njust --justfile justfile test accept-all\nSCRIPT' \
+        "bash -c 'echo ready' # just test accept-all"; do
         _check "${command}"
         assert_equal "${status}" 2
         _check "${command}" agent-workflow
         assert_success
     done
-    printf 'just verify all\njust test unit\n' >"${WORK}/checks.sh"
-    for command in 'just verify all' 'just verify::all' 'bash checks.sh' \
+    printf 'just test accept-all\njust test unit\n' >"${WORK}/checks.sh"
+    for command in 'just test accept-all' 'just test::accept-all' 'bash checks.sh' \
         'sh missing.sh'; do
         _check "${command}" agent-workflow
         assert_success
@@ -190,7 +189,7 @@ _edit() {
 }
 
 @test "shell startup flags cannot hide a literal script execution" {
-    printf 'just verify all\n' >"${WORK}/checks.sh"
+    printf 'just test accept-all\n' >"${WORK}/checks.sh"
     local command
     for command in 'bash --norc checks.sh' 'bash --posix checks.sh' \
         'bash --noprofile --verbose checks.sh' 'bash +x checks.sh' \

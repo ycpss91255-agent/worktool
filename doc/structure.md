@@ -42,8 +42,7 @@ worktool/
 │   │   ├── selfcheck.sh         一鍵自檢(使用者 clone 後執行;dry-run 契約 + 無效清單拒絕)
 │   │   ├── verify-all.sh        CI 與本機共用的 verify-all 容器入口(just test verify-all,#1097)
 │   │   └── system-real-entry.sh DinD runner 入口:起巢狀 dockerd、等就緒、跑 real-engine 組、清理
-│   ├── verify/          驗收指令與共用 helper(just verify ...)
-│   │   ├── justfile.verify 驗收命令轉發
+│   ├── verify/          驗收腳本與共用 helper（由 test 命名空間轉發）
 │   │   ├── all.sh       非實機群組入口
 │   │   ├── ui.sh        使用者介面驗證
 │   │   ├── gate.sh      自動 gate 驗證
@@ -182,7 +181,7 @@ worktool/
 ├── .vscode/
 │   └── extensions.json  推薦 `hediet.vscode-drawio`:在 VS Code 內就地編輯 `doc/diagram/*.drawio.svg`
 ├── AGENTS.md            給 agent 的 repo 約定(Agent skills、決議流程、git 慣例、shell 慣例);CLAUDE.md 是指向它的 symlink
-├── justfile             使用者介面入口:四個 `mod?`(test / box / verify / dev)+ `default`(= just --list)
+├── justfile             使用者介面入口:三個 `mod?`(test / box / dev)+ `default`(= just --list)
 └── .github/workflows/
     ├── ci.yml           GitHub Actions:push / PR 到 main 時跑全部 gate + commit-email + commit-attribution + commit-refs + review-log；milestone-gate PR 加跑 verify-all，由 ci-passed 彙總；merge_group(merge queue)事件走 code 路徑(#1145);只改 PR 說明／標題／標籤時走 meta 路徑,跳過測試 tier、改要求同一 head sha 最新 code run 全綠(#688)
     ├── auto-merge.yml   `ready-to-merge` 標籤(或里程碑 PR 的維護者核准留言)觸發,以 github-actions[bot] 啟用 auto-merge(#1149)
@@ -290,7 +289,7 @@ Codex 的 `apply_patch` 不得寫入其中（僅 `.agents/memory/` 例外）；l
 `.agents/hook/enforce_main_session_coordinates_only.sh` 在 PreToolUse 檢查 Bash 與
 Edit、Write、MultiEdit、NotebookEdit。主 session（沒有非空字串 `agent_id`）只負責
 協調：禁止 `git commit|merge|rebase|push|cherry-pick|revert|am|reset|restore|stash|apply`、
-`git checkout -- <path>`、`just test ...`、`just verify ...`（含 `verify::*` 與
+`git checkout -- <path>`、`just test ...`（含 `test::*` 與
 recipe 前的 just 選項）、Docker 裡的 bats，以及編輯主 checkout
 同層 `worktree/` 下的檔案。檔案路徑依 `cwd` 解讀、正規化並解析既有 symlink；
 從 Git 共用目錄定位主 checkout，因此從 linked worktree 呼叫也適用。
@@ -304,9 +303,8 @@ hook 繼續限制主 checkout 的寫入。拒絕訊息指出應使用 `pr-loop`�
 缺少 `agent_id` 的 Codex 實作者誤判成主 session。ShellCheck 與主 checkout
 唯讀 guard 仍照常執行。
 
-裸 `just verify` 只列清單、精確的 `just verify --help` 只印用法，因此放行；
-兩者可帶既有支援的 just 全域選項。`verify::*` 不套用此例外，`--help` 帶其他
-recipe 參數也不放行，以免用 help 掩蓋驗收執行或未驗證的命令列。
+`just --list test` 只列出 recipes，因此直接呼叫時放行，可帶既有支援的 just 全域選項。
+多帶動詞或參數的呼叫仍須交由 Workflow。
 
 身分例外與 `enforce_codex_via_workflow.sh` 共用 `hook_bootstrap.sh` 的
 `hook_subagent_call`：只以 hook 輸入的非空字串 `agent_id` 放行 workflow／sub-agent；
@@ -318,12 +316,12 @@ Bash 檢查沿用 `subcommand.sh` 的指令拆解；直接指令包含引號、�
 heredoc／here-string 或 inline 直譯器含有受限動作時採封閉規則；帶引號的 xargs
 指令也會拆解，影響 git／just 動作判定的參數有 shell 展開或未知全域旗標時拒絕；
 明確唯讀的 git 子指令與 `fetch` 的資料參數可展開，內嵌的指令替換仍會逐一檢查。
-間接執行的 raw-text tripwire 涵蓋 `just ... test` 與 `just ... verify`（含
+間接執行的 raw-text tripwire 涵蓋 `just ... test`（含
 namespace 與 recipe 前的選項），可能連純文字提及或 help 也拒絕；上述唯讀
-verify 例外只適用於可直接解析的呼叫。無受限動作的日常指令放行。
+列表例外只適用於可直接解析的呼叫。無受限動作的日常指令放行。
 `bash`／`sh` 的腳本路徑或路徑前的選項（含選項值）有 shell 展開時一律拒絕。
 執行字面路徑的腳本時，依 payload 的 `cwd` 讀取該檔；內容以與 raw-text tripwire
-共用的正規表示式檢查 `just ... verify`／`just ... test`，含 just 選項、多個空白、
+共用的正規表示式檢查 `just ... test`，含 just 選項、多個空白、
 註解與 help 文字。符合就拒絕，檔案不存在、不是一般檔案或讀取失敗也拒絕。
 不相關的字面路徑腳本放行，不執行、不遞迴追查腳本內容；workflow／sub-agent
 仍依上述 `agent_id` 例外放行。已知限制：腳本再呼叫別的腳本、經 python 等其他
@@ -356,7 +354,6 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | --- | --- | --- | --- | --- |
 | `test` | `script/test/` | 跑全部 CI 步驟 | `help`（alias `h`） | `'../..'` |
 | `box` | `script/box/` | 列出動詞 | `help`（alias `h`） | `'../..'` |
-| `verify` | `script/verify/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
 | `dev` | `.agents/script/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
 | `dev agent` | `script/agent/` | 列出動詞 | 無；各動詞用 `--help` | `'../..'` |
 | `dev worktree` | `.agents/script/worktree/` | 列出動詞 | 無；各動詞用 `--help` | `'../../..'` |
@@ -380,7 +377,7 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just dev agent codex [--help] -- <Codex 參數...>` | `./script/agent/codex.sh`（在 docker 容器內用 Codex 專屬 GitHub 帳號啟動 codex；`--` 後原樣轉發） |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
-| `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just verify all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
+| `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:local` 中執行 `just test accept-all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
 | `just test build [args]` | `./script/test/test.sh --build [args]` |
 | `just test lint [args]` | `./script/test/test.sh --lint [args]` |
 | `just test script-layout [args]` | `./script/test/check-script-layout.sh [args]`（檢查腳本版面） |
@@ -395,15 +392,14 @@ verify 例外只適用於可直接解析的呼叫。無受限動作的日常指�
 | `just test selfcheck [args]` | `./script/test/selfcheck.sh [args]`(`--root X` 直接透傳) |
 | `just test isolation [args]` | `./script/test/isolation.sh [args]`(tier 隔離守門,`--seed N` 重現順序;見 ADR-0018) |
 | `just test help` / `just test h` | `./script/test/test.sh --help` |
-| `just verify` | 列出可用驗收檢查；列清單不執行驗證 |
-| `just verify all [args]` | `./script/verify/all.sh [args]`（依序驗證所有非實機群組） |
-| `just verify setup [args]` | `./script/verify/setup.sh [args]`（在暫存 HOME 驗證設定與狀態） |
-| `just verify diagram [args]` | `./script/verify/diagram.sh [args]`（檢查圖面及 README 引用） |
-| `just verify ui [args]` | `./script/verify/ui.sh [args]`（檢查 box 動詞與 help） |
-| `just verify gate [args]` | `./script/verify/gate.sh [args]`（檢查自動 gate 與 TDD 證據） |
-| `just verify evidence [args]` | `./script/verify/evidence.sh [args]`（查驗 M3 外部 CI 與流程證據） |
-| `just verify realbox [args]` | `./script/verify/realbox.sh [args]`（實機驗收；執行需 `--allow-real-box`） |
-| `just verify publish [args] <紀錄檔>` | `./script/verify/publish.sh [args] <紀錄檔>`（開發機發佈實機紀錄到 #22 並逐位元組讀回驗證；測試機不需要 gh） |
+| `just test accept-all [args]` | `./script/verify/all.sh [args]`（依序驗證所有非實機群組） |
+| `just test setup [args]` | `./script/verify/setup.sh [args]`（在暫存 HOME 驗證設定與狀態） |
+| `just test diagram [args]` | `./script/verify/diagram.sh [args]`（檢查圖面及 README 引用） |
+| `just test ui [args]` | `./script/verify/ui.sh [args]`（檢查 box 動詞與 help） |
+| `just test gate [args]` | `./script/verify/gate.sh [args]`（檢查自動 gate 與 TDD 證據） |
+| `just test evidence [args]` | `./script/verify/evidence.sh [args]`（查驗 M3 外部 CI 與流程證據） |
+| `just test realbox [args]` | `./script/verify/realbox.sh [args]`（在測試機直接執行實機驗收；需 `--allow-real-box`） |
+| `just test publish [args] <紀錄檔>` | `./script/verify/publish.sh [args] <紀錄檔>`（開發機發佈實機紀錄到 #22 並逐位元組讀回驗證；測試機不需要 gh） |
 | `just box` | 列出 box 的動詞(`just --justfile script/box/justfile.box --list`) |
 | `just box assemble [args]` | `./script/box/assemble.sh [args]`(`--dry-run`、`--file <清單>`、`--home <路徑>`、`--help`) |
 | `just box bench [args]` | `./script/box/bench.sh [args]`（效能量測） |
@@ -568,7 +564,7 @@ exit 2 拒絕。設定 `WORKTOOL_TEST_REPORT_DIR`(checkout 內的相對路徑,�
 映像的 matrix)、unit tier 的分片 job(`test-unit I/N (<runner>)`)與其聯集 verdict
 `test-unit-verdict`,以及獨立的 `test-system-real` job(自建 DinD runner 映像、
 `docker run --rm --privileged`,上限 40 分鐘)。貼有 `milestone-gate` 標籤的 PR
-另跑 `verify-all` job(上限 180 分鐘),以 `just test verify-all` 在驗收容器內執行 `just verify all`
+另跑 `verify-all` job(上限 180 分鐘),以 `just test verify-all` 在驗收容器內執行 `just test accept-all`
 (本機從一般 clone 或 linked worktree 都用同一入口,#1097),執行非實機驗收,
 不傳 `--allow-real-box`,第 5 節留給實機驗收。CI 的 2.1／2.3 等待並判讀同一次
 run、同一 PR head SHA 的必要 gate job；2.3 另檢查 integration 與 system-real 日誌。

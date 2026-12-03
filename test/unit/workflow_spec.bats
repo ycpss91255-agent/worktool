@@ -2786,7 +2786,7 @@ _scratch_assert_isolated() {
     assert_success
     assert_output --partial 'milestone-gate'
     assert_output --partial 'verify-all'
-    assert_output --partial 'just verify all'
+    assert_output --partial 'just test accept-all'
     assert_output --partial '全部成功'
     assert_output --partial '[交出 milestone 驗收 PR](#交出-milestone-驗收-pr) 的範本'
     assert_output --partial '每個目標'

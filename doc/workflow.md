@@ -111,7 +111,7 @@ start 失敗、wait 回傳非 `0`／`124`，或六次仍為 `124` 時回報紅�
 job 名稱由 `runTag`、階段名稱與腳本內遞增計數組成，不讀取時間或亂數；同一 run 重播時依固定順序產生相同名稱。
 完整 log 留在 `.agents/state/job/<name>/log`，綠的結果尾段逐字交給發布 stage 作為測試證據。
 CI 的本機 gate 與有 timeout 的 `gh pr checks --watch` 同樣走 job；一般未帶標記的獨立驗收 session
-仍可跑 `just verify all`、`just verify realbox` 與 `just test`（長工作仍遵守 timeout 規則）。見 ADR-0015。
+仍可跑 `just test accept-all`、`just test realbox` 與 `just test`（長工作仍遵守 timeout 規則）。見 ADR-0015。
 resume 發布（分支已有 commit、還沒有 PR）、light 發布，以及本地 HEAD 領先遠端時的 push-check，都先跑同一種 gate stage，綠了才推送；gate 紅就停止，並在 `blockingLeft` 附上失敗摘要。push-check 的腳本只檢查狀態後推送，不再跑 gate。Claude 的 Fix 輪同樣以 job start／wait 執行 gate。沒有任何 stage 要求把 gate 當成一次前景呼叫跑完（#755）。
 只有 CI checks job 的 wait 回傳 `1` 時，前景 wrapper 會輸出 `CI_CHECK_FAILED` 並交回控制；這不代表綠燈，CI agent 必須讀取失敗 log、以 TDD 修復、推送後重看 checks，修復上限維持兩輪。start 失敗、其他非 `0`／`124` 退出碼與六次 wait 耗盡仍直接回報紅；CI 本機 gate 與修復後 gate 的失敗規則不變。
 指定既有 `branch` 與 `pr` 且實作已完成、工作區乾淨時，跳過實作與開 PR，直接進入 CI／審查迴圈；需要接續實作時仍重用指定 PR，不另開 PR。
@@ -287,7 +287,7 @@ args 範例：
 
 交給維護者驗收前，agent 必須逐項完成並在 PR 說明附上證據：
 
-- [ ] 驗收 PR 已貼 `milestone-gate`，目前 head 的 CI 全部成功，包含兩種架構的 `verify-all` 與彙總 `ci-passed`；附上成功 run 的連結。CI 的 `verify-all` 實跑 `just verify all`，只涵蓋非實機項目，不含需要 `--allow-real-box` 的第 5 節。普通 PR 不要求這個 job。
+- [ ] 驗收 PR 已貼 `milestone-gate`，目前 head 的 CI 全部成功，包含兩種架構的 `verify-all` 與彙總 `ci-passed`；附上成功 run 的連結。CI 的 `verify-all` 實跑 `just test accept-all`，只涵蓋非實機項目，不含需要 `--allow-real-box` 的第 5 節。普通 PR 不要求這個 job。
 - [ ] milestone 每個目標都對應至少一個從使用者實際入口出發的測試或驗收項目；在 PR 說明列出目標對照表，每列填入可查證的測試位置、驗收編號與輸出或 CI 連結。入口應是使用者會啟動的命令或操作，例如 setup 寫出的命令或正在執行的 Ghostty；只驗腳本接線或 stub 成功，不能當作目標已達成的證據。
 - [ ] 第 5 節實機項目中，agent 能在 host 上安全執行、有備份與還原流程的項目，交出前先跑一次並貼出輸出與還原結果。無法安全執行的項目，列出原因與待維護者實跑的命令，不宣稱通過。
 
@@ -297,7 +297,7 @@ args 範例：
 
 ### CI job 驗收追蹤(#363)
 
-`verify-all` 在 amd64 與 arm64 的原生 runner 各自建置 `dockerfile/Dockerfile.ghostty`，再以 `dockerfile/Dockerfile.verify` 補齊 Docker CLI、GitHub CLI、jq、just 與 time，並從該架構的測試映像複用鎖定版 distrobox。CI 先執行 `just test verify-env`，對 bind mount 的 uid 1001 checkout 實跑 `git ls-files` 與必要工具；容器入口只將目前工作目錄加入 Git `safe.directory`，不信任任意 repository。驗收容器內的 Ghostty 是 integration 使用的真實工具；不得以 stub 或略過檢查替代。CI 與本機都以 `just test verify-all` 啟動此容器（#1097）：容器掛載 runner 的 Docker socket，checkout 在容器內外使用相同絕對路徑，讓 `just verify all` 啟動的 Docker gate 讀到同一份程式碼；從 linked worktree 執行時另以唯讀掛載 Git common dir；`GH_TOKEN` 傳入容器供唯讀證據查詢。仍不執行第 5 節，`ci-passed` 仍只在 `milestone-gate` PR 要求兩種架構的 `verify-all` 成功。
+`verify-all` 在 amd64 與 arm64 的原生 runner 各自建置 `dockerfile/Dockerfile.ghostty`，再以 `dockerfile/Dockerfile.verify` 補齊 Docker CLI、GitHub CLI、jq、just 與 time，並從該架構的測試映像複用鎖定版 distrobox。CI 先執行 `just test verify-env`，對 bind mount 的 uid 1001 checkout 實跑 `git ls-files` 與必要工具；容器入口只將目前工作目錄加入 Git `safe.directory`，不信任任意 repository。驗收容器內的 Ghostty 是 integration 使用的真實工具；不得以 stub 或略過檢查替代。CI 與本機都以 `just test verify-all` 啟動此容器（#1097）：容器掛載 runner 的 Docker socket，checkout 在容器內外使用相同絕對路徑，讓 `just test accept-all` 啟動的 Docker gate 讀到同一份程式碼；從 linked worktree 執行時另以唯讀掛載 Git common dir；`GH_TOKEN` 傳入容器供唯讀證據查詢。仍不執行第 5 節，`ci-passed` 仍只在 `milestone-gate` PR 要求兩種架構的 `verify-all` 成功。
 
 #363 的最終驗收須在新 milestone 驗收 PR 的固定 head 實跑，附上同一次 CI run 中兩種架構的 `verify-all` 成功證據及必要驗收結果。原 #157 的 F1 修正早於該 job 首次執行，沒有取得 F1 的 CI RED；歷史上實際取得的是缺少 Ghostty 與舊版 `gh` 的環境失敗，見 #363 討論。證據齊全前，CI 變更 PR 使用 `Refs #363`，#363 保持開啟。普通 PR 的 `verify-all` 為 skipped、本機 spec 通過或 workflow 接線正確，都不能代替固定 head 的真實驗收。
 

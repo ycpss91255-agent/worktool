@@ -439,17 +439,17 @@ prereq-ok
 
 ## M3 終端自動進盒 + 效能
 
-- 測試機驗收工具:實機項目 5.1 / 5.3 / 5.4 在用完即丟的測試機上執行,測試機不得安裝 gh、不得登入 GitHub,也不需要 jq(#1102);實機項目只把結果寫成紀錄檔,由開發機發佈。需要的工具有 `timeout` / `mktemp` / `sort` / `wc` / `cut` / `sha256sum` / `stat` / `sleep` 等 coreutils 指令、`awk` / `grep` / `sed`,以及 `find`(findutils;3.1 / 3.4 / 3.5 / 3.10-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`diff`(diffutils;3.4 用)、`cmp`(diffutils;3.1-3.3 / 3.5-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`flock`(util-linux;3.5 用)、`setsid`(util-linux;5.4 用)、`ps`(procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`kill`(PATH 上的外部執行檔,不是 shell 內建,procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`gapplication`(glib;5.2 / 5.2.2 / 5.2.3 / 5.3 用)(各工具括號內的項目由 `test/unit/acceptance_tools_spec.bats` 從腳本的前置檢查推導比對；5.4 每格以子行程執行完整的 5.1，所以也列入 5.1 需要的工具，缺任何一項都在啟動第一格前回退出碼 3);3 需要 host 的 PATH 上有 `distrobox` 與 `ghostty`(setup 解析這兩個絕對路徑寫進決策 log 與受管 command,少一個就沒得驗);5(實機)另需真的建得起盒、開得起 ghostty 視窗。1-2、4、6 不需 distrobox / ghostty。5.2.3 的視窗專用工具僅在備份有 `processes-before` 時需要；缺少時先還原磁碟檔案、保留備份並回 3。少任何一項時,對應的 `just verify ...` 會印 `[UNAVAILABLE] <腳本>: <工具> not found on PATH` 並回非 0(退出碼 3),絕不會靜默跳過而讀成通過。
-- 開發機驗收工具:發佈與外部證據(#1102),需要`gh`(已登入,2.1-2.3 / 6.1-6.3 用)、`jq`(6.1 / 6.3 用)；2.1、2.3 僅在 CI 證據模式需要 gh。`just verify publish <紀錄>` 在開發機把測試機寫出的實機紀錄發到 #22:需要已登入的 `gh`(以 `gh api --jq` 取回留言,不需 host 的 `jq`,#1122)、`sha256sum`、`cmp`、`mktemp`、`timeout` 與基本 coreutils 指令；缺 `gh` 時印 `[UNAVAILABLE] publish.sh: gh not found on PATH` 並回 3。開發機沒有 distrobox／ghostty 的需求。
+- 測試機驗收工具:實機項目 5.1 / 5.3 / 5.4 在用完即丟的測試機上執行,測試機不得安裝 gh、不得登入 GitHub,也不需要 jq(#1102);實機項目只把結果寫成紀錄檔,由開發機發佈。需要的工具有 `timeout` / `mktemp` / `sort` / `wc` / `cut` / `sha256sum` / `stat` / `sleep` 等 coreutils 指令、`awk` / `grep` / `sed`,以及 `find`(findutils;3.1 / 3.4 / 3.5 / 3.10-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`diff`(diffutils;3.4 用)、`cmp`(diffutils;3.1-3.3 / 3.5-3.13 / 5.1 / 5.2 / 5.2.1-5.2.3 / 5.3 / 5.4 用)、`flock`(util-linux;3.5 用)、`setsid`(util-linux;5.4 用)、`ps`(procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`kill`(PATH 上的外部執行檔,不是 shell 內建,procps;5.2 / 5.2.2 / 5.2.3 / 5.3 用)、`gapplication`(glib;5.2 / 5.2.2 / 5.2.3 / 5.3 用)(各工具括號內的項目由 `test/unit/acceptance_tools_spec.bats` 從腳本的前置檢查推導比對；5.4 每格以子行程執行完整的 5.1，所以也列入 5.1 需要的工具，缺任何一項都在啟動第一格前回退出碼 3);3 需要 host 的 PATH 上有 `distrobox` 與 `ghostty`(setup 解析這兩個絕對路徑寫進決策 log 與受管 command,少一個就沒得驗);5(實機)另需真的建得起盒、開得起 ghostty 視窗。1-2、4、6 不需 distrobox / ghostty。5.2.3 的視窗專用工具僅在備份有 `processes-before` 時需要；缺少時先還原磁碟檔案、保留備份並回 3。少任何一項時,對應的驗收指令 會印 `[UNAVAILABLE] <腳本>: <工具> not found on PATH` 並回非 0(退出碼 3),絕不會靜默跳過而讀成通過。
+- 開發機驗收工具:發佈與外部證據(#1102),需要`gh`(已登入,2.1-2.3 / 6.1-6.3 用)、`jq`(6.1 / 6.3 用)；2.1、2.3 僅在 CI 證據模式需要 gh。`just test publish <紀錄>` 在開發機把測試機寫出的實機紀錄發到 #22:需要已登入的 `gh`(以 `gh api --jq` 取回留言,不需 host 的 `jq`,#1122)、`sha256sum`、`cmp`、`mktemp`、`timeout` 與基本 coreutils 指令；缺 `gh` 時印 `[UNAVAILABLE] publish.sh: gh not found on PATH` 並回 3。開發機沒有 distrobox／ghostty 的需求。
 
 - 設定備份與還原的完整性檢查假設備份在檢查與還原期間不被並行修改；
   檢查無法驗證沒有可信簽章的資料是否遭一致竄改。
 
-- 外部證據：`just verify evidence` 查驗固定的 M3 sub-issue PR CI 結果、
+- 外部證據：`just test evidence` 查驗固定的 M3 sub-issue PR CI 結果、
   決議紀錄與 blocked review 後續（6.1–6.3）；可傳入項目編號單獨執行，
   `--list` 列出項目。查詢失敗或證據不足不算通過。
-  - 各項可用 `just verify evidence 6.1`、`just verify evidence 6.2` 或
-    `just verify evidence 6.3` 執行；逐列印查驗結果，最後印 `rc=0`
+  - 各項可用 `just test evidence 6.1`、`just test evidence 6.2` 或
+    `just test evidence 6.3` 執行；逐列印查驗結果，最後印 `rc=0`
     表示通過、`rc=1` 表示失敗，缺少必要工具回 `rc=3`。
   - 6.1：#152–#156、#165–#169 的 CI 均通過；#152 早於 arm64 runner，
     其餘 PR 需兩種架構。對應 issue 依序為 #151、#149、#150、#21、
@@ -481,13 +481,13 @@ prereq-ok
     或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
     輸出類型：固定判準；查詢結果依實際回傳集合，固定配對、唯一性範圍及失敗條件依本項比對。
-- TDD 證據：`just verify gate 2.2` 檢查十個 sub-issue PR 描述中
+- TDD 證據：`just test gate 2.2` 檢查十個 sub-issue PR 描述中
   非空 RED 區塊先於非空 GREEN 區塊及完整結果集合；直接執行
   `bash doc/evidence/tdd.sh` 可檢查指定 PR，但不替代 gate 的集合判準。
   證據內容仍需人類審閱。
 
 - [ ] 1.1 使用者介面：`just box` 列出 assemble、bench、default、enter、help、setup、status 七個動作，`just box help` 依序列出五支腳本的 usage。
-  - 驗收方式：`just verify ui 1.1; echo rc=$?`。
+  - 驗收方式：`just test ui 1.1; echo rc=$?`。
   - 預期看到 recipe 清單及以下 usage 行，最後顯示 `five-usages` 與 `rc=0`；recipe 說明與行寬可隨工具版本變動。
     輸出類型：工具版本會影響的輸出；明列的五行 usage 與結束碼為固定判準。
     ```text
@@ -561,9 +561,9 @@ prereq-ok
 
 ### 非實機驗收入口
 
-執行 `just verify all` 依序驗證 ui、gate、setup、diagram 與 evidence；任一群組失敗即停止並列出已通過和未執行的群組。全部通過回 0，失敗回 1，無法驗證或結果未定回 3。此指令不執行需使用實機的 realbox。裸 `just verify` 只列清單，不執行驗證。
+執行 `just test accept-all` 依序驗證 ui、gate、setup、diagram 與 evidence；任一群組失敗即停止並列出已通過和未執行的群組。全部通過回 0，失敗回 1，無法驗證或結果未定回 3。此指令不執行需使用實機的 realbox。`just --list test` 列出測試與驗收動詞，不執行驗證。
 
-要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`，再執行 `just test verify-all`：它與 CI 使用同一個入口，在該映像內執行 `just verify all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
+要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`，再執行 `just test verify-all`：它與 CI 使用同一個入口，在該映像內執行 `just test accept-all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
 
 ### 自動測試驗收
 
@@ -613,9 +613,9 @@ prereq-ok
       #582 的 Docker amd64 重現：四個 CPU worker 與 assemble shell 固定在同一個允許的 CPU，timeout 監督程序不固定 CPU；沿用 0.2 秒 stub，各跑 30 次。修正前漏印診斷 17/30，修正後 0/30；兩輪 descendant 的 PID 就緒標記皆為 30/30，且沒有存活的 descendant 或延遲寫入。原因是逾時監督程序退出後立即清除 process group，內層 shell 未必來得及印診斷；改由存活的外層在取得監督結果後印出 assemble 失敗訊息。這是產品程式競態，未改逾時長度或清理順序。
     - 驗收方式
       ```bash
-      just verify gate 2.1; echo rc=$?
+      just test gate 2.1; echo rc=$?
       ```
-    - CI 模式（#833，#824 第 1 項）：當 CI 在同一個 run 的 gate job 之後執行此項，並以 `WORKTOOL_VERIFY_GATE_RUN`／`_SHA`／`_REPO` 指名該 run；此時 2.1 不再重跑 `just test`，改判讀該 run 中每個架構、裸 `just test` 每個階段（`script/test/test.sh` 的 `HOST_STEPS`）的 gate job：每個都必須恰好一個、`completed`、`success`、屬於該 run 且 head sha 相同；缺少、重複、執行中、skipped、cancelled、失敗或 sha 不符一律失敗（fail closed）。stdout 逐行列出沿用的 job：`reused: <job 名稱> success run=<run> job=<id>`。三個變數只設一部分時回 3（UNAVAILABLE），不會退回本機模式。本機 `just verify gate 2.1` 三者都不設，照常完整執行 `just test`。
+    - CI 模式（#833，#824 第 1 項）：當 CI 在同一個 run 的 gate job 之後執行此項，並以 `WORKTOOL_VERIFY_GATE_RUN`／`_SHA`／`_REPO` 指名該 run；此時 2.1 不再重跑 `just test`，改判讀該 run 中每個架構、裸 `just test` 每個階段（`script/test/test.sh` 的 `HOST_STEPS`）的 gate job：每個都必須恰好一個、`completed`、`success`、屬於該 run 且 head sha 相同；缺少、重複、執行中、skipped、cancelled、失敗或 sha 不符一律失敗（fail closed）。stdout 逐行列出沿用的 job：`reused: <job 名稱> success run=<run> job=<id>`。三個變數只設一部分時回 3（UNAVAILABLE），不會退回本機模式。本機 `just test gate 2.1` 三者都不設，照常完整執行 `just test`。
   - [ ] 2.2 TDD 證據:固定十個 sub-issue PR(#152-#156、#165-#169)的描述都有一個非空的 RED 程式碼區塊,且其後另有一個非空的 GREEN 程式碼區塊(只證明「有貼輸出且順序正確」,不判讀內容語意;`red=` / `green=` 是該區塊開頭的行號)
     - 預期看到資訊(10 行,每行 order=ok;行號依 PR 內容而異)
       輸出類型：動態示例；編號、數量、SHA、行號與實測值不逐字比對，固定判準依本項說明。
@@ -639,7 +639,7 @@ prereq-ok
       `gate.sh` 會印出實測順序與本文件公佈的順序並回 `rc=1`)
     - 驗收方式
       ```bash
-      just verify gate 2.2; echo rc=$?
+      just test gate 2.2; echo rc=$?
       ```
   - [ ] 2.3 「開窗 -> 進盒 -> fish」整條鏈由 CI 自動驗證(#172):整合層用真的 ghostty 斷言受管區塊解析出的 command;system-real 用 `xvfb-run` 開真視窗,判準是**盒內**留下的標記檔(runner 自己沒有 fish);另有 #434 冷啟動：在尚未啟動的乾淨盒上執行 setup，讀回並在 PTY 終端原樣執行受管命令，以至少兩次變動的進度更新、初始化完成與盒內 fish 輸出判定成功；失敗與 timeout 則由 unit 的 setup 命令入口驗證有界非零結果、原因與復原訊息。並有防卡與假陽性兩個負向測試
     - 預期看到資訊(`just test` 的 integration 與 system-real 兩段,中間空一行;每段的 tier 輸出先整份收進檔案再 grep,所以「`just test` 失敗」和「grep 一行都沒對到」分得開,rc 反映的是上游 `just test` 的結果)
@@ -685,7 +685,7 @@ prereq-ok
       `script/verify/gate.sh` 判的就是上面這整組,不是「有某一行對到就算數」:integration 與 system-real 的 `ok` 案例分別以 `INTEGRATION_CASES` 與 `SYSTEM_REAL_CASES` 清單為準(以案例敘述比對,不比 `ok` 後面的編號,編號會隨新增案例位移)，清單中的每個案例各出現一次、不能多也不能少，只適用於 pattern 選中的 `ok` 行（含 ghostty）；其餘案例的失敗由 `^not ok` 與 tier rc 擋住;`herdr=no`、`PRIMARY=up`、`SECOND_RC=0`、`STARTED_AT_RETURN=1`、`FORWARDED_STARTED=yes`、`FORWARDED_AFTER_RETURN=yes`、`RUNNING_COMMANDS=2`、`PRIMARY_WRAPPER_ALIVE=yes`、`COMMAND_FINISHED=no` 這些判定值逐字比對,`ctrenv=` 必須是 `/run/.containerenv` 或 `/.dockerenv`，mntns 相等由 bats 案例保證，`gate.sh` 只檢查 `mntns=mnt:[數字]` 格式與字面 `== dev container`；`host=` / `fish=` / `FORWARDED_DELAY_MS=` / budget 秒數這些實測值只比形狀;`SECOND_ELAPSED=` 也是實測值,但本文件公佈了它的範圍(0-15),所以 `gate.sh` 就照 `0-15` 比 —— 只比 `[0-9]+` 的話,`SECOND_ELAPSED=999`(第二次啟動花了十六分鐘才返回,正好是本案例要否證的那件事)也會過;`# hang-ready:` 必須排在 `# hang:` 與 hang 案例之前。新增一個 ghostty 鏈案例時,這份文件的區塊與 `gate.sh` 的清單要一起改)
     - 驗收方式
       ```bash
-      just verify gate 2.3; echo rc=$?
+      just test gate 2.3; echo rc=$?
       ```
     - CI 模式（#833）：同 2.1 的條件下，2.3 不再重跑 integration 與 system-real，改判讀同一個 run 中每個架構的 `test-integration (<runner>)` 與 `test-system-real (<runner>)` job（判準與 2.1 相同，fail closed），再下載這些 job 的 log、去掉時間戳記後，以本機模式相同的區塊檢查（案例集合、判準值、順序、`^not ok`）逐一判讀；stdout 先列 `reused:` 行，再依架構印出各 tier 的區塊。本機模式不變。
   - [ ] 2.4 驗收程式本身的負向:2.2 的檢查程式會咬錯誤的證據;沒有 `pipefail` 的 pipeline 會漏掉上游失敗(#176 item 7 / item 8 的回歸守門)
@@ -707,7 +707,7 @@ prereq-ok
       先收進變數或檔案、先判它自己的結束碼再用)
     - 驗收方式
       ```bash
-      just verify gate 2.4; echo rc=$?
+      just test gate 2.4; echo rc=$?
       ```
 
 - [ ] 3. 進盒設定:user 可選、預設直接進盒、每個決策印 log(`script/verify/setup.sh` 每項自建拋棄式 HOME 並在 EXIT / INT / TERM / HUP 清掉,不動你的家目錄)
@@ -740,7 +740,7 @@ prereq-ok
       (第一個 `rc=` 是 `just box setup` 自己的結束碼,最後一行是本項 `echo rc=$?`。files 是整個臨時 HOME 的檔案總數,不只 worktool 設定檔:那兩個是本項在跑 setup 前種下的 ghostty 設定與 `~/.config/herdr/config.toml`,dry-run 不得新增任何檔案,也不得改動它們 —— 檔案數看不出「dry-run 把既有檔案重寫了一遍」,`user-content` 那行看得出來。`terminal detected:` 那行說明 ghostty 是怎麼判出來的;`<G>` 是 `script/verify/setup.sh` 自己用 `command -v ghostty` 算出來、再從輸出換掉的,所以 ghostty 裝在哪都對得起來,PATH 上沒有 ghostty 的機器則在跑 setup 前就報 `[UNAVAILABLE]` 並回非 0。上面每一行**內容**都在判準內、且各只能出現一次 —— 結束碼與檔案數看不出「受管 command 退回裸名字」(#175 的回歸)或「某個決策不再印 log」,只有文字看得出來)
     - 驗收方式
       ```bash
-      just verify setup 3.1; echo rc=$?
+      just test setup 3.1; echo rc=$?
       ```
   - [ ] 3.2 寫入後由 status 與檔案全文確認直接進盒及 distrobox.conf 的 herdr 隔離區塊；狀態檔由共用 config 介面保存，沒有多工器決策（PR #232、#228）
     - 寫入後還要出現 Ghostty reload 提示；完整文字以 `script/box/setup.sh` 的 `_ghostty_reload_hint` 為來源，由真實產品 control 與移除提示的負例守住。
@@ -748,7 +748,7 @@ prereq-ok
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
-      just verify setup 3.2; echo rc=$?
+      just test setup 3.2; echo rc=$?
       ```
       預期 `rc=0`。狀態檔全文逐行比對；受管區塊只在進入目標盒時清除 `HERDR_ENV`、`HERDR_SOCKET_PATH`、`HERDR_SESSION`、`HERDR_WORKSPACE_ID`、`HERDR_TAB_ID`、`HERDR_PANE_ID` 與 `HERDR_BIN_PATH`，並保留區塊外的使用者設定。`~/.config/herdr/config.toml` 僅作為不得被改動的使用者檔案。
       第二輪透過 `lib/config.sh` 種下 `home=<H>/dev-box`、`home.source=default` 與 `link=.acceptance-user`，並建立 symlink，再跑 setup；原有 home／link 行不變，status 印 `home: <H>/dev-box (default)` 與 `link: <H>/dev-box/.acceptance-user -> <H>/.acceptance-user (linked)`（PR #228）。盒子預設獨立 HOME 是 `~/dev-box`，建立後固定；使用者設定以連結帶入，不靠共用 host HOME。
@@ -757,7 +757,7 @@ prereq-ok
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
-      just verify setup 3.3; echo rc=$?
+      just test setup 3.3; echo rc=$?
       ```
       預期 `rc=0`；先量區塊確實存在，再判斷移除，並比對使用者內容。
   - [ ] 3.4 錯誤輸入 exit 2、不建檔；壞掉的 terminal 設定不論 default／user 來源都 exit 1；受管標記損壞或多個區塊時 dry-run 與實際 setup 都拒絕、整個 HOME 不變，status 報 MALFORMED（PR #232、#351）
@@ -765,7 +765,7 @@ prereq-ok
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
-      just verify setup 3.4; echo rc=$?
+      just test setup 3.4; echo rc=$?
       ```
       預期 `rc=0`；拒絕後以 HOME 全目錄比對確認沒有部分寫入。
       同檔兩個區塊（distrobox.conf、Ghostty legacy）與 Ghostty 兩檔各一個區塊都必須拒絕，不再折疊成一個；印 `multiple-refused=<檔案> unchanged=yes`。同檔重複區塊 status 報 MALFORMED；跨檔各一個區塊由 setup 的總數驗證拒絕。
@@ -795,7 +795,7 @@ prereq-ok
       `--distrobox` 那一輪是本項真正寫出受管區塊的地方,所以後面跟著 `user-content after-write`:受管 command 那行寫得再對,也分不出區塊是**放進**使用者的設定裡,還是**取代**了整份設定 —— 把 `enter_block_compose` 退化成「印出區塊、忘掉原檔」後,上面的 `command = ...` 一字不差,而使用者的 `font-size` 已經沒了)
     - 驗收方式
       ```bash
-      just verify setup 3.5; echo rc=$?
+      just test setup 3.5; echo rc=$?
       ```
   - [ ] 3.6 `status` 的 `distrobox:` 那行:除了 3.2 的 runnable,其餘四種狀態(#177)各印一次,證明「受管 command 還跑不跑得起來」在壞掉的情況下也講得出來
     - 預期看到資訊(四案各兩行,依序:受管絕對路徑被移走、舊版留下的裸名稱、沒有受管紀錄但 PATH 上有、兩者都沒有;每案的第二行是那次 `status` 自己的結束碼與它寫到 stderr 的行數。兩行 `user-content` 夾住本項用來佈置狀態的那一次寫入與那一次移除)
@@ -818,14 +818,14 @@ prereq-ok
       本項不是只讀 `status`:它用一次真的 `setup --distrobox` 寫出受管區塊、再用一次真的 `setup --auto-enter no` 把它移除,才佈置得出第一案與第三案,所以那兩步的兩側各查一次使用者內容(round 17)。少了這兩行,把 `enter_block_compose` 退化成覆寫整份檔案、或把 `enter_block_strip` 退化成清空整份檔案,上面四個 `distrobox:` 文字、四個 `rc=0 stderr=0` 與 `distinct-states=4/4` 全數照舊 —— 第三案的「沒有受管紀錄」對一份被清空的設定同樣成立 —— 而使用者的 ghostty 設定已經被刪掉了。最後一行是本項 `echo rc=$?`)
     - 驗收方式
       ```bash
-      just verify setup 3.6; echo rc=$?
+      just test setup 3.6; echo rc=$?
       ```
   - [ ] 3.7 distrobox.conf 受管區塊清掉進入 dev 時繼承的 host herdr 變數，保留其他盒子的環境與使用者內容（PR #232、#1131）
     - 預期看到資訊：`distrobox-blocks=1`、`HERDR_SOCKET_PATH=unset HERDR_PANE_ID=unset`、`HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane`、`user-content after-write: ghostty=intact herdr-config=intact`。
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
-      just verify setup 3.7; echo rc=$?
+      just test setup 3.7; echo rc=$?
       ```
       預期 `rc=0`；受管 distrobox.conf 在 shell 中以 dev 與 other 參數執行，前者清掉 host herdr 變數、後者保留。設定檔原有內容不變；host 的 `~/.config/herdr/config.toml` 完全不改動。
   - [ ] 3.8 `--terminal none` 移除 Ghostty profile，保存 none 決策及 distrobox.conf 的 herdr 隔離區塊（PR #232）
@@ -833,7 +833,7 @@ prereq-ok
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
-      just verify setup 3.8; echo rc=$?
+      just test setup 3.8; echo rc=$?
       ```
       預期 `rc=0`。先量既有區塊，再確認移除及使用者全文不變；不寫終端 command 仍保留 distrobox.conf。
   - [ ] 3.9 `config.ghostty` 存在時成為目標；legacy config 的單一區塊搬過去，兩個檔案的使用者內容保留（PR #351）
@@ -841,12 +841,12 @@ prereq-ok
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
-      just verify setup 3.9; echo rc=$?
+      just test setup 3.9; echo rc=$?
       ```
       預期 `rc=0`。先確認 legacy 確實有一個區塊，並在 staging 後印 `user-content after-write: ghostty=intact herdr-config=intact`；再建立新檔、搬移並比較兩份檔案的使用者內容。3.1–3.8 沒有新檔時仍使用 legacy fallback；兩檔驗證與損壞／多區塊拒絕由 3.4 檢查。
       host Ghostty 低於 1.3.0 且選用新檔時，必須有 `[WARN] ghostty <版本> does not read <H>/.config/ghostty/config.ghostty (requires 1.3.0 or newer)`；host 沒有執行檔就不查版本（PR #351）。
   - [ ] 3.10 原子寫入失敗不破壞原檔；status 報 absent，重跑補完
-    - 驗收方式：`just verify setup 3.10`。只讓 Ghostty profile 的最後 rename 失敗，worktool 狀態檔與 distrobox.conf 仍照實寫入。錯誤必須恰好一次、setup exit 1；原檔逐 byte 相同，沒有 `config.XXXXXX` 殘留。status exit 0 且報 absent，移除故障後 setup exit 0、區塊 present、使用者內容保留。
+    - 驗收方式：`just test setup 3.10`。只讓 Ghostty profile 的最後 rename 失敗，worktool 狀態檔與 distrobox.conf 仍照實寫入。錯誤必須恰好一次、setup exit 1；原檔逐 byte 相同，沒有 `config.XXXXXX` 殘留。status exit 0 且報 absent，移除故障後 setup exit 0、區塊 present、使用者內容保留。
     - 下列判準取自 Docker 內實際執行輸出；路徑以 `<H>`／`<D>`／`<repo>` 正規化。進度與 just 的 recipe echo 不列入判準；本項最後 exit 0。
       輸出類型：工具版本會影響的輸出（just 診斷行）；其餘為固定判準（替換佔位符後逐字比對）。just 診斷只比對 recipe 名稱 `setup` 與 `exit code 1`，大小寫與行號不列入逐字判準，與 3.5 相同。
       ```text
@@ -896,7 +896,7 @@ prereq-ok
       status-rc=0
       ```
   - [ ] 3.11 既有受管檔案的 0644／0600 模式不變
-    - 驗收方式：`just verify setup 3.11`。各以 legacy `config` 與 `config.ghostty` 當目標，種下使用者內容及 0644／0600，真的寫入 dev、改寫成 second、再以 `--auto-enter no` 移除 Ghostty 區塊；每步以 `stat -c %a` 比較 Ghostty、distrobox.conf 與 worktool 狀態檔。後兩檔在移除操作中仍保留；host herdr 設定不受管理，每次寫入、改寫與移除後都檢查 `~/.config/herdr/config.toml` 的使用者內容。
+    - 驗收方式：`just test setup 3.11`。各以 legacy `config` 與 `config.ghostty` 當目標，種下使用者內容及 0644／0600，真的寫入 dev、改寫成 second、再以 `--auto-enter no` 移除 Ghostty 區塊；每步以 `stat -c %a` 比較 Ghostty、distrobox.conf 與 worktool 狀態檔。後兩檔在移除操作中仍保留；host herdr 設定不受管理，每次寫入、改寫與移除後都檢查 `~/.config/herdr/config.toml` 的使用者內容。
     - 下列為 Docker 實跑輸出的判準行（依原順序）；各步 setup／status exit 0，區塊以外的使用者內容保持完整。
       輸出類型：固定判準；路徑代入本輪值，明列的模式、保留與 unchanged 條件固定。
       ```text
@@ -934,7 +934,7 @@ prereq-ok
       status-rc=0
       ```
   - [ ] 3.12 已有區塊的 dry-run 移除不寫檔
-    - 驗收方式：`just verify setup 3.12`。先真的寫入一個 Ghostty 區塊，再跑 `--dry-run --auto-enter no`；不是以空檔案的無事可做當作通過。Ghostty、distrobox.conf、worktool 狀態檔均與第一次寫入後逐 byte 相同；status 仍讀到原本的 yes 決策與 present 區塊。host herdr 設定的使用者內容也不變。
+    - 驗收方式：`just test setup 3.12`。先真的寫入一個 Ghostty 區塊，再跑 `--dry-run --auto-enter no`；不是以空檔案的無事可做當作通過。Ghostty、distrobox.conf、worktool 狀態檔均與第一次寫入後逐 byte 相同；status 仍讀到原本的 yes 決策與 present 區塊。host herdr 設定的使用者內容也不變。
     - 下列判準取自 Docker 實跑的 dry-run 與其後 status；setup／status／本項皆 exit 0。
       輸出類型：固定判準；路徑代入本輪值，明列的模式、保留與 unchanged 條件固定。
       ```text
@@ -962,7 +962,7 @@ prereq-ok
       status-rc=0
       ```
   - [ ] 3.13 同決策連跑兩次，受管區塊 unchanged
-    - 驗收方式：`just verify setup 3.13`。兩次真的呼叫同一組 setup 決策，第二次兩個受管區塊都逐行回報 unchanged、各只有一塊，沒有 Ghostty／distrobox.conf 的 wrote 行。比對三份檔案的 bytes 與兩個區塊檔的 inode，證明 unchanged 沒有重新 rename；worktool 狀態檔仍可照正常流程回報 wrote，但內容相同。
+    - 驗收方式：`just test setup 3.13`。兩次真的呼叫同一組 setup 決策，第二次兩個受管區塊都逐行回報 unchanged、各只有一塊，沒有 Ghostty／distrobox.conf 的 wrote 行。比對三份檔案的 bytes 與兩個區塊檔的 inode，證明 unchanged 沒有重新 rename；worktool 狀態檔仍可照正常流程回報 wrote，但內容相同。
     - 下列判準取自 Docker 實跑的第二次 setup 與 status；setup／status／本項皆 exit 0。
       輸出類型：固定判準；路徑代入本輪值，明列的模式、保留與 unchanged 條件固定。
       ```text
@@ -1000,7 +1000,7 @@ prereq-ok
       ```
     - 驗收方式：
       ```bash
-      just verify diagram 4.1; echo rc=$?
+      just test diagram 4.1; echo rc=$?
       ```
       分母是實際掃描的檔案數。輸入不存在、不可讀或為空，或工具無法可靠讀取時須失敗；不完整輸出不可視為通過。此項檢查結構與文字，不代替圖面的人工審查。
   - [ ] 4.2 維護者在 [GitHub README 的架構與流程](https://github.com/ycpss91255/worktool#架構與流程)目視三張圖，確認文字可見且沒有「Text is not SVG」，並核對流程圖顯示的階段和連線與其內嵌圖源一致。
@@ -1009,7 +1009,7 @@ prereq-ok
   - 5.2 套用（含 5.2.2）在任何套用副作用前先檢查 live 設定仍與備份一致，並驗證完整備份可還原；備份損壞或缺少可驗證的路徑 metadata 時拒絕套用並保留備份。檢查期間及其後不支援並發修改備份。
   - 快取隔離（#511）：5.1 的 assemble、首次初始化與 bench 都將 `XDG_CACHE_HOME` 指向本輪 scratch 的 `cache/`；5.2 由 realbox 執行的 assemble 指向本輪備份目錄的 `cache/`；5.3 decoy 的 create 指向本輪 scratch 的 `cache/`。5.2 的 setup、status 與還原時的 setup 不呼叫產品 enter.sh，不寫初始化 log。這些隔離呼叫及其子行程寫入的初始化 log 都落在本輪目錄，成功清理時隨 scratch／備份一起移除；清理失敗則沿用保留目錄供檢查與重試的規則。realbox 自己的這些呼叫不改動真實 `${XDG_CACHE_HOME:-~/.cache}/worktool`（預設 `~/.cache/worktool`）：原本不存在時仍不存在，既有內容與 mtime 不變，也不以備份後覆寫再還原代替隔離。
   - 盒名由交付的 `box/dev.ini` manifest 決定（目前為 `[dev]`），不支援自訂 manifest。省略 `--box` 時沿用該盒名；`--box <name>` 只能指定相同名稱。若不一致（例如 `--box work`），在任何副作用前以 exit 2 拒絕，stderr 的 `realbox.sh: ...` 訊息會說明 manifest 決定盒名；不呼叫 assemble、distrobox 或 gh。5.3 的 decoy 仍使用 manifest 的盒名。
-  - [ ] 5.1 進盒延遲 ≤ 300 ms(以 fish 為準);在測試機上由 `script/verify/realbox.sh` 把三行數字連同被驗 checkout 的完整 head SHA 寫成一個紀錄檔並印出路徑(測試機不需要 gh、不登入 GitHub,#1102);紀錄檔複製回開發機後,以 `just verify publish <紀錄檔>` 發到 #22、依留言 id 讀回,比對（忽略結尾換行）本輪識別碼、head SHA 與三行數字;中斷(Ctrl-C)與正常結束都會清掉自己建立的盒子,清不掉就失敗。中斷仍為失敗：SIGINT 回 130、SIGTERM 回 143、SIGHUP 回 129，不以清理成功當作驗收通過。assemble、首次初始化或 bench 中斷時，腳本先停止本輪子行程群組，再自行清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理失敗優先，以 exit 1 結束。
+  - [ ] 5.1 進盒延遲 ≤ 300 ms(以 fish 為準);在測試機上由 `script/verify/realbox.sh` 把三行數字連同被驗 checkout 的完整 head SHA 寫成一個紀錄檔並印出路徑(測試機不需要 gh、不登入 GitHub,#1102);紀錄檔複製回開發機後,以 `just test publish <紀錄檔>` 發到 #22、依留言 id 讀回,比對（忽略結尾換行）本輪識別碼、head SHA 與三行數字;中斷(Ctrl-C)與正常結束都會清掉自己建立的盒子,清不掉就失敗。中斷仍為失敗：SIGINT 回 130、SIGTERM 回 143、SIGHUP 回 129，不以清理成功當作驗收通過。assemble、首次初始化或 bench 中斷時，腳本先停止本輪子行程群組，再自行清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理失敗優先，以 exit 1 結束。
     - assemble 完成後先以 `just box enter --box dev -- true` 完成首次啟動與初始化（沿用本輪 data／cache／config 隔離，stdin 關閉以避免失敗等待互動確認），再呼叫 bench，讓既有 quiet-wait 等待主機安靜後才量測。stderr 依序印 `phase=first-start`、產品首次初始化進度、`phase=bench` 與 bench 診斷；初始化失敗回 1、清理且不執行 bench、不發留言。ADR 0003 的 2.00 門檻、連續 5 秒、warmup 檢查、300 ms 與 exit 3 語意不變。
     - 預期看到資訊（實機正常路徑的 stdout 如下；assemble 的輸出略；數字是實測值，host baseline 的項目數依環境而異，`record` 路徑與 `run` 每次不同，`head` 是本輪 checkout 的完整 40 字元 SHA；最後一行是 `echo rc=$?`）。清理狀態行出現在第一個 `rc=0` 之後、`cleanup-rc=0` 之前，依序回報盒 HOME 與其 `.config/herdr` 目錄清理前後與 host 狀態清理前、保留未知項目數、清理後。
       輸出類型：動態示例；路徑、識別碼與實測數值依本輪，明列的順序、狀態與結束碼為固定判準。
@@ -1040,9 +1040,9 @@ prereq-ok
       (三行數字本身也在判準內,不只是形狀:每個指標都要 `min <= median <= max`,而且 `shell` 的 median 要小於或等於這一輪真的傳給 `bench` 的 `--max-ms`(300;剛好等於門檻算通過,與 `bench` 及 #181 一致)。只比形狀的話,`min=500 median=400 max=1` 是三個合法的數字、卻不是任何東西的量測,而且 median 還超過它自己的門檻,照樣會過。
       紀錄檔的內容與發佈判準見下面「紀錄檔與發佈」一條(#1102)。`cleanup-rc` 在盒子、獨立 HOME、host 狀態與 scratch 清理結果都確定後只印一次；任何一步失敗都印 `cleanup-rc=1` 並讓本項 exit 非 0。盒子仍在時需手動移除；HOME 或 host 狀態清理失敗時保留 scratch 與未知資料供檢查，scratch 刪除失敗時也回報 1，不能將盒子已移除讀成整體清理成功。所有權須以 assemble 前確認盒子不存在、執行後合法列表確認盒子存在為證據，才把該盒的 container ID 寫入 `created-box`。清理前必須以合法列表比對本輪記錄的 ID；ID 不同或取不到時拒絕刪盒、回非零並保留證據。ID 相符的盒子照常清理；空表仍代表盒子不存在。`assemble-started` 只記錄已確認不存在後的 assemble 嘗試，不授予所有權；正常成功另記 `assemble-success`，仍須再次查到盒子。中斷後 assemble 回非零時，先停止本輪子行程群組，再於本次 realbox 執行內以合法列表確認盒子存在並記下 ID（assemble 子 shell 被中斷時，由已停止子行程的父行程在還原與互動前完成最後一次確認，隨即取消補記權限），才取得清理所有權；因此 Ctrl-C 跑到一半仍可清掉本輪已確認 ID 的盒。若本次執行結束時仍未記下 ID，後續獨立執行 5.2.3 不得只憑名稱補取得所有權。失敗且確認盒子不存在時不取得所有權、不呼叫刪盒，並清除嘗試紀錄，避免日後還原誤認使用者新建的同名盒；列表失敗或無法解析時拒絕刪盒、回非零並保留證據；assemble 失敗且確認列表無法解析（列表狀態 2）時，必須保留 `assemble-started`、印 `cleanup-rc=1`，且不呼叫 `distrobox rm`。取得所有權後清理只看最後盒子是否確定不存在，`distrobox rm` 沒東西可刪不算失敗。)
     - head SHA（#1096）：5.1 在工具檢查之後、建立 scratch 與盒子之前，以 `git rev-parse --verify HEAD` 取得 realbox 所在 checkout 的完整 40 字元 SHA（`lib/head_sha.sh`）。留言第一行格式為 `[<標記> ]M3 5.1 real-machine bench (<uname -sm>, run m3-51-<UTC 時間戳>-<pid>, head <40 字元 SHA>)`，例如 `M3 5.1 real-machine bench (Linux x86_64, run m3-51-20261201T080000Z-4242, head 0123456789abcdef0123456789abcdef01234567)`。PATH 上沒有 `git` 時印 `[UNAVAILABLE] realbox.sh: git not found on PATH` 並回 3；不是 git 目錄、`git rev-parse` 失敗或輸出不是完整 SHA 時印 `[FAIL] cannot resolve the head commit ...` 並回 1，不退回空字串、不寫紀錄檔。工作樹有未提交變更（tracked 變更或未被 ignore 的未追蹤檔）時一律拒絕，印 `[FAIL] the checkout ... does not match head <sha>; commit or stash, then re-run` 並回 1；`git status` 失敗也同樣拒絕，不當成乾淨。拒絕時不建立 scratch、不建盒、不寫紀錄檔。
-    - 紀錄檔與發佈（#1102）：測試機是用完即丟的 VM／測試主機，不得安裝 `gh`、不得登入 GitHub，所以 5.1、5.3、5.4 在測試機上不呼叫 `gh`、不讀寫 GitHub，也不需要 `jq`；實機資料先複製回開發機，由開發機發佈。每項在量測通過且清理成功之後，各寫一個機器產生、自包含的紀錄檔 `<目錄>/<run id>.record`，並在 stdout 印 `record=<路徑> run=<run id> head=<SHA>`（5.4 前置 `interrupt-matrix-record: `）。目錄預設 `${XDG_STATE_HOME:-~/.local/state}/worktool/realbox-records`，可用 `--record-dir <目錄>` 改；已存在同 run id 的檔案不覆寫；量測失敗、未判定（exit 3）或清理失敗時不寫紀錄檔。`--comment-tag` 只寫進紀錄第一行；`--repo`／`--issue` 在 realbox 為相容而接受、不使用，改給 `just verify publish`。
+    - 紀錄檔與發佈（#1102）：測試機是用完即丟的 VM／測試主機，不得安裝 `gh`、不得登入 GitHub，所以 5.1、5.3、5.4 在測試機上不呼叫 `gh`、不讀寫 GitHub，也不需要 `jq`；實機資料先複製回開發機，由開發機發佈。每項在量測通過且清理成功之後，各寫一個機器產生、自包含的紀錄檔 `<目錄>/<run id>.record`，並在 stdout 印 `record=<路徑> run=<run id> head=<SHA>`（5.4 前置 `interrupt-matrix-record: `）。目錄預設 `${XDG_STATE_HOME:-~/.local/state}/worktool/realbox-records`，可用 `--record-dir <目錄>` 改；已存在同 run id 的檔案不覆寫；量測失敗、未判定（exit 3）或清理失敗時不寫紀錄檔。`--comment-tag` 只寫進紀錄第一行；`--repo`／`--issue` 在 realbox 為相容而接受、不使用，改給 `just test publish`。
       紀錄檔格式（`lib/realbox_record.sh`）：第一行 `[<標記> ]<標題> (<uname -sm>, run <run id>, head <40 字元 SHA>)`，標題 5.1 為 `M3 5.1 real-machine bench`、5.3 為 `M3 5.3 negative refusal`、5.4 為 `M3 5.4 interrupt matrix`；空行；` ```text ` 區塊放原始量測行（5.1 的三行、5.3 本項印出的 `51-rc`／`52-rc`／`still-there`／`decoy-cleanup-rc` 等行、5.4 每格印在 stdout 的原始行）；最後是 HTML 註解 footer，欄位為 `item`、`run`、`head`、每個工具一行 `tool: <名稱> <--version 第一行>`（distrobox、just、git）與 `sha256`。`sha256` 是第二行起到 `sha256:` 行之前所有位元組的 sha256（第一行不計，所以發佈時才加的標記不影響校驗）；footer 的 run／head 必須與第一行一致，run id 必須屬於該項目。紀錄檔被改動、截斷或欄位不一致時 `realbox_record_check` 回非 0。
-      開發機發佈：`just verify publish [--comment-tag <標記>] [--repo OWNER/NAME] [--issue N] <紀錄檔>`（`script/verify/publish.sh`，預設 `ycpss91255/worktool` #22）。先重算校驗碼與欄位（不符時拒絕、不呼叫 gh），再以 `gh issue comment` 發出，依留言 id 以 `gh api` 讀回；讀回的留言必須位於指定 issue，且 body 與發出的內容相同（忽略結尾換行，因 GitHub 存放留言時會去掉；含 SHA 與 run id），才印 `publish: posted=1 comment=<id> item=<項目> run=<run id> head=<SHA>` 並 exit 0。內容不符印 `posted=0` 並 exit 1；發出失敗、讀不到留言 id、讀回失敗、檔案被改動一律 exit 1（fail closed）；參數錯誤 exit 2；缺 `gh` 等工具 exit 3。紀錄第一行未帶標記時，`--comment-tag` 把標記加在最前面；已帶不同標記則拒絕。agent 必須加自己的名稱標記（例如 `--comment-tag '[claude]'`），標記須符合 `^\[[a-z]+\]$`，否則 exit 2。
+      開發機發佈：`just test publish [--comment-tag <標記>] [--repo OWNER/NAME] [--issue N] <紀錄檔>`（`script/verify/publish.sh`，預設 `ycpss91255/worktool` #22）。先重算校驗碼與欄位（不符時拒絕、不呼叫 gh），再以 `gh issue comment` 發出，依留言 id 以 `gh api` 讀回；讀回的留言必須位於指定 issue，且 body 與發出的內容相同（忽略結尾換行，因 GitHub 存放留言時會去掉；含 SHA 與 run id），才印 `publish: posted=1 comment=<id> item=<項目> run=<run id> head=<SHA>` 並 exit 0。內容不符印 `posted=0` 並 exit 1；發出失敗、讀不到留言 id、讀回失敗、檔案被改動一律 exit 1（fail closed）；參數錯誤 exit 2；缺 `gh` 等工具 exit 3。紀錄第一行未帶標記時，`--comment-tag` 把標記加在最前面；已帶不同標記則拒絕。agent 必須加自己的名稱標記（例如 `--comment-tag '[claude]'`），標記須符合 `^\[[a-z]+\]$`，否則 exit 2。
     - assemble 的暫存檔以本輪 scratch 下的 `assemble-tmp` 為 TMPDIR。distrobox 1.8.2.5 的 `distrobox-assemble` 在解析前以 `expanded_file=$(mktemp -u)` 建立展開的 manifest，卻未將它列入 EXIT trap；realbox 因此將建立步驟的暫存目錄納入本輪所有權，成功、失敗與 INT／TERM／HUP 後均隨 scratch 清除，不刪外層 TMPDIR 的其他檔案。5.4 每格也核對本輪 scratch 已不存在。
     - 主機忙碌時，bench 依 ADR 0003 回 3，代表未判定。本項仍清理本輪建立的盒子，不寫紀錄檔；清理成功時不印 `[FAIL]`，整項 exit 3。預期輸出包含以下各行（清理的狀態行照常穿插，最後一行為 `echo rc=$?`）：
       輸出類型：動態示例；壓力與等待時間依本輪，未判定、結束碼與清理條件固定。
@@ -1055,20 +1055,20 @@ prereq-ok
       清理失敗優先：即使 bench 未判定，仍印清理失敗診斷並以 exit 1 結束；bench 回 1（有效量測超標或量測失敗）也維持功能失敗、exit 1。300 ms 判準、PSI 門檻 2.00、不重試與不刪樣本均不變；未判定須等主機閒置後另行重跑，不算通過或退化。
     - 驗收方式（測試機、開發機分開）：先在測試機執行 5.1 並記下 `record=` 印出的路徑，把該紀錄檔複製回開發機，再在開發機發佈。維護者本人可省略標記；agent 在 realbox 或 publish 任一處加自己的名稱標記。
       ```bash
-      just verify realbox --allow-real-box 5.1; echo rc=$?
+      just test realbox --allow-real-box 5.1; echo rc=$?
       ```
       ```bash
-      just verify publish --comment-tag '[claude]' <複製回開發機的紀錄檔>; echo rc=$?
+      just test publish --comment-tag '[claude]' <複製回開發機的紀錄檔>; echo rc=$?
       ```
   - [ ] 5.2 開終端即在盒內 fish，主觀無明顯延遲；一次呼叫依序備份、建盒、首次初始化、套用、確認新視窗、還原。套用期間收到 SIGINT／SIGTERM／SIGHUP 時先停止本輪子行程群組，再自行還原、清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理成功時回 130／143／129，還原或清理失敗時回 1、保留備份，單獨跑 5.2.3 重試還原。
     - 人工查核依 [M3 人類驗收清單](m3-human-review.md) 分別執行 5.2.1、5.2.2，在盒子仍存在時檢查 host herdr 隔離及完成 [VM 遠端實機證據](m3-human-review.md#vm-遠端實機證據)，最後以 5.2.3 還原。隔離人工查核需要已執行的 host herdr，VM 遠端查核需要盒內的 SSH 客戶端與 `ssh-keygen`、可用的遠端 SSH 與 herdr。兩項人工結果初始均為待驗，條件不足時各自維持待驗。
-    - 完整的 `just verify realbox --allow-real-box 5.2` 在建盒、備份與 setup 套用前先檢查桌面（#529）：以 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=LockedHint --value` 查詢呼叫者的 session，查詢有 timeout。成功回 `yes` 時，stderr 印 `[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed, unlock and re-run`，exit 3；不建盒、不建立備份、不改設定。成功回 `no` 時維持原流程；有呼叫者 session 時，loginctl 缺少、查詢失敗（即使 stdout 是 `yes`）、空值或非 yes/no 時，stderr 印 `[WARN] item 5.2: cannot determine session lock state; proceeding` 並繼續，但仍須通過 display 檢查。此方法只偵測 logind 的 LockedHint；未向 logind 回報的鎖定方式無法偵測，也無法保證檢查後桌面不再鎖定。
+    - 完整的 `just test realbox --allow-real-box 5.2` 在建盒、備份與 setup 套用前先檢查桌面（#529）：以 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=LockedHint --value` 查詢呼叫者的 session，查詢有 timeout。成功回 `yes` 時，stderr 印 `[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed, unlock and re-run`，exit 3；不建盒、不建立備份、不改設定。成功回 `no` 時維持原流程；有呼叫者 session 時，loginctl 缺少、查詢失敗（即使 stdout 是 `yes`）、空值或非 yes/no 時，stderr 印 `[WARN] item 5.2: cannot determine session lock state; proceeding` 並繼續，但仍須通過 display 檢查。此方法只偵測 logind 的 LockedHint；未向 logind 回報的鎖定方式無法偵測，也無法保證檢查後桌面不再鎖定。
     - session active 檢查（#1112）：鎖定檢查之後，另以有 timeout 的 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=Active --property=State` 查詢；回報 `Active` 不是 `yes` 或 `State` 不是 `active`（例如被 GDM greeter 切走、`Active=no State=online`，但 `LockedHint=no`）時，stderr 印 `[INCONCLUSIVE] item 5.2: graphical session <id> is not active (Active=... State=...); switch back to it and re-run`，exit 3，不建盒、不備份、不改設定；5.2.2 與 5.2.3 在開窗前同樣檢查（5.2.3 的磁碟還原仍先完成）。鎖定優先：已鎖定時仍印既有鎖定訊息。查詢失敗或無 Active／State 值時不阻擋（沿用既有警告後繼續的行為）。沒有呼叫者 session 的分支本來就要求 `Active=yes`。5.3 不使用此桌面 preflight，行為不變。
     - 沒有 `XDG_SESSION_ID` 且 `self` 查不到 yes/no 時（#545），改以有 timeout 的 `loginctl list-sessions --no-legend --no-pager` 列出 session，只查 `id -u` 對應使用者的 session，再以 `show-session` 取得 `User`、`Type`、`Active`、`LockedHint`。所有查詢成功且至少一個 session 的 User 是目前 uid、Type 是 wayland／x11、Active=yes、LockedHint=no，才繼續；其他使用者的 session 不算。列表或任一同使用者 session 查詢失敗（即使有看似有效的 stdout）、找不到合格 session、鎖定或未知狀態都印 `[INCONCLUSIVE] item 5.2: cannot confirm an unlocked graphical session for this user; unlock the desktop and re-run`，exit 3，不建盒、不備份、不改設定。有一個合格 session 即可，不判斷使用者實際看的是哪個；LockedHint 仍依桌面回報，沒有回報鎖定時無法偵測。
     - 首次初始化（#691）：assemble 成功後、setup 與 apply 開窗前，以 `just box enter --box dev -- true </dev/null` 完成首次啟動；`XDG_DATA_HOME` 與 `XDG_CACHE_HOME` 分別沿用本輪備份目錄的 `data`／`cache`，不覆寫使用者的 distrobox config。stderr 先印 `phase=first-start`，再由真實 enter.sh 印首次啟動通知、log 路徑、進度與完成訊息。enter 預設初始化期限 900 秒（可由 WORKTOOL_INIT_TIMEOUT 調整），外層 verify_run 另有 1800 秒整體上限，因此不依賴 distrobox-enter 無期限的初始化迴圈。失敗一律 rc=1；完整 5.2 與獨立 5.2.2 都先還原設定，再清理盒子與本輪 HOME，此時尚未開窗。成功後才開始原本的 10 秒新 shell 搜尋；期限仍有穩定非 fish shell 回 1，沒有候選或候選已消失回 3。
     - assemble 暫存目錄（#562）：5.2 以 `TMPDIR=<本輪 5.2 備份目錄>/assemble-tmp` 執行 assemble，展開後的 manifest 留在該目錄；成功清理時隨備份目錄一起移除，清理失敗時隨備份目錄保留，供 5.2.3 重試。
     - display 檢查：`WAYLAND_DISPLAY` 的絕對路徑或 `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` 必須是可讀寫 Unix socket；若不可用，再檢查 X11。本機 `DISPLAY`（`:N[.screen]`、`unix:N[.screen]`、`unix/:N[.screen]`）須有 `/tmp/.X11-unix/XN` socket；非本機 X11 若有 `xdpyinfo`，以 timeout 包住 `xdpyinfo -display "$DISPLAY"`，回非零即不可用。沒有 xdpyinfo 時無法確認非本機 X11，印 warning 後繼續。兩種 display 都不可用時，stderr 印 `[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed, re-run from its graphical session`，exit 3，同樣不建盒、不備份、不改設定。本機 socket 檢查不驗證協定握手或 X11 授權；後續原有視窗證據仍須通過。exit 3 代表未判定，須回到解鎖的圖形桌面重跑，不算通過或產品失敗。獨立 5.2.1 與 5.3 維持原入口行為；5.2.2 與 5.2.3 開窗前也檢查桌面，但還原磁碟檔案不因鎖定而受阻。
-    - 中斷後先關閉本輪開啟的視窗，再還原檔案並自動確認還原後的新視窗；清理期間忽略 SIGINT／SIGTERM／SIGHUP。確認失敗仍還原磁碟檔案、清理本輪盒子並保留備份，之後用 `just verify realbox --allow-real-box 5.2.3` 重試。逾時、鎖定或沒有圖形 session 是 rc=3（未判定）；中斷清理未完成時回 1。
+    - 中斷後先關閉本輪開啟的視窗，再還原檔案並自動確認還原後的新視窗；清理期間忽略 SIGINT／SIGTERM／SIGHUP。確認失敗仍還原磁碟檔案、清理本輪盒子並保留備份，之後用 `just test realbox --allow-real-box 5.2.3` 重試。逾時、鎖定或沒有圖形 session 是 rc=3（未判定）；中斷清理未完成時回 1。
     - 真實 Ghostty 新視窗的快取是產品行為，與上述 realbox 呼叫分開：setup 寫入的受管 `command` 只帶 `enter.sh`、distrobox 路徑及盒名，不帶 `XDG_CACHE_HOME`。從已執行的 Ghostty 開新視窗時，wrapper 沿用 Ghostty 的環境，不會繼承 realbox 對 assemble 的暫時環境。依 [enter.sh](../script/box/enter.sh) 的 `_first_launch`／`_init_notice`／`_first_init`，若 Docker 的 `State.StartedAt` 顯示盒子從未啟動，就建立或截斷 Ghostty 環境下 `${XDG_CACHE_HOME:-~/.cache}/worktool/<盒名>-init.log`，再寫入啟動及初始化輸出；預設盒名的路徑是 `~/.cache/worktool/dev-init.log`。盒子已啟動過則不走這段初始化 log 寫入。本驗收先在隔離 cache 完成初始化，正常 apply 新視窗不再寫真實 init log；若盒子被外部重建，真實新視窗仍可能改動它；5.2.1 將此檔納入備份，5.2.3 逐 byte 還原，原本不存在時刪除，並納入 `restore-files-ok` 核對。產品行為不變；執行驗收時的 `XDG_CACHE_HOME` 必須與 Ghostty 的環境一致。
     - 備份集合（PR #157 說明的第 5 節）：`$XDG_CONFIG_HOME/ghostty/config`（Ghostty legacy config）、`$XDG_CONFIG_HOME/ghostty/config.ghostty`、`$XDG_CONFIG_HOME/worktool/config`（狀態檔）、`$XDG_CONFIG_HOME/distrobox/distrobox.conf`、`${XDG_CACHE_HOME:-~/.cache}/worktool/<盒名>-init.log`（manifest 預設盒名為 dev）；init log 原本不存在時記為 `absent-file`；另以 `absent-directories` 記錄五個受管檔案各自原本不存在的完整上層目錄鏈，例如 `~/missing/config/ghostty` 與 `${XDG_CACHE_HOME:-~/.cache}/worktool`，各自一路記錄到第一個既有祖先前的所有缺失目錄（#589、#626）。`XDG_CONFIG_HOME` 未設時用 `~/.config`，不包含 `~/.config/herdr`。集合來源是 [config_backup_paths.sh](../script/verify/config_backup_paths.sh) 的 `CFGBK_NAMES`；3.x 的 `herdr-config=intact` 是不得改動使用者檔案的判準，不代表它列入 5.2 備份。
     - 歷史備份中的 `tmux-conf` 若採第 2 版格式且通過路徑與完整性驗證，仍可透過獨立使用的 `lib/config_backup.sh` 還原，目標是使用者的 `~/.tmux.conf`。Setup 維持該檔原樣，驗收 5.2 只備份上列五個檔案。
@@ -1082,9 +1082,9 @@ prereq-ok
       還原先印 `restore-rc=0`、`restore-files-ok=1`，接著自動重新載入還原後的 Ghostty 設定並開窗，印 `ghostty-reload=1`、`ghostty-new-window=1`，自動尋找新 host shell。成功依序印 `restore-window-evidence: pid=<PID> comm=<shell> host=mnt:[<host>] window=mnt:[<host>] enter=absent`、`restore-window-ok=1`、`restore-ok=1`、`blocks=<執行前的區塊總數>`、`leftover-dirs=0`、`dev-gone=1`、`backup-removed=1`、`cleanup-rc=0`。還原判準是內容與執行前基準逐 byte 相同（含原本不存在的檔案），Ghostty 的既有受管區塊已在 5.2.1 拒絕，其他設定檔的既有受管區塊不算失敗；`blocks` 只報告區塊數，讀取失敗仍回非零。兩個 Ghostty 檔共用目錄，還原先移掉原本不存在的檔案，再還原目錄，避免 sibling 阻擋移除。所有受管檔案還原後，五個受管檔案原本不存在的上層目錄鏈依正規化路徑反向排序（`LC_ALL=C sort -zru`）去重，由最深層往上以 `rmdir` 移除；只移除空目錄，非空目錄保留，還原 fail closed，回非零並保留備份供重試（#589、#626）。`leftover-dirs=N` 計算這些記錄與 manifest 的原本不存在受管設定目錄中仍存在的路徑（含被換成 symlink 的路徑），共用路徑只計一次，N 非零就失敗。還原失敗保留備份。`restore-files-ok=1` 只代表磁碟檔案已還原；reload 證據未通過時印 `restore-window-ok=0`、`restore-ok=0`，回非零，不印 `backup-removed=1`。
     - 驗收方式
       ```bash
-      just verify realbox --allow-real-box 5.2; echo rc=$?
+      just test realbox --allow-real-box 5.2; echo rc=$?
       # 中斷時的還原手段：
-      just verify realbox --allow-real-box 5.2.3; echo rc=$?
+      just test realbox --allow-real-box 5.2.3; echo rc=$?
       ```
       預期 `rc=0`。5.2 套用與 5.2.3 還原均可使用非 tty stdin，自動重新載入、開窗並尋找新 shell。找不到新視窗或開窗逾時回 rc=3，仍保留還原能力；尋找新 shell 以未判定回 rc=3 時，stderr 一律說明原因：`[WARN] Ghostty new shell timed out; acceptance inconclusive`（搜尋期限內沒有新 shell）、`[WARN] window ownership undetermined; acceptance inconclusive`（所有權探測無法判定）、`[WARN] Ghostty new shell not confirmed at deadline; acceptance inconclusive`（期限時最後的非 fish 候選無法確認，含探測失敗）、`[WARN] process snapshot failed before the window deadline; window ownership undetermined; acceptance inconclusive`（期限前的 `timeout -s KILL 1 ps` 行程快照失敗或逾時）、`[WARN] window search retry pause failed; Ghostty new shell not confirmed; acceptance inconclusive`（輪間的 `sleep 0.1` 失敗）。完整 5.2 仍會還原磁碟檔案並清理本輪盒子，還原確認未通過時保留備份。5.2.3 先還原磁碟檔案；備份沒有 `processes-before` 時不執行視窗檢查，不要求視窗專用工具。備份有 `processes-before` 但缺少視窗工具時，印 `restore-files-ok=1`、`restore-window-ok=0`、`restore-ok=0`，並說明 `config restored, but the window check could not run`；清理本輪盒子後保留備份，回 rc=3 供補齊工具後重試。共用執行保護機制仍需要 `mktemp`，此依賴不屬於視窗檢查。沒有備份時 5.2.3 的 stdout 只印 `no-backup=1`；備份路徑不存在與可能原因的說明以 `[INFO]` 寫到 stderr。備份使用帶 uid 的專屬目錄，既有目錄或 symlink 都拒絕；套用僅信任已發布 manifest，重新校驗 checksum 後才建盒。所有權沿用 5.1 的「assemble 前確認不存在、執行後確認存在」證據；assemble 嘗試紀錄不代表所有權，中斷也須在子行程停止後確認，清理會判斷盒是否真的消失。
       自動化機制（Linux GTK Ghostty 1.3.1）：先以 `gapplication action com.mitchellh.ghostty reload-config` 呼叫執行中應用的 action，再以 `ghostty +new-window --working-directory=<本輪專屬目錄>` 請它開窗。依據 [Ghostty v1.3.1 GTK application 原始碼](https://github.com/ghostty-org/ghostty/blob/v1.3.1/src/apprt/gtk/class/application.zig) 的 `initActions`、`actionReloadConfig` 與 `actionNewWindow`：前者註冊 reload-config，後兩者執行 reload 與解析 working-directory。依據 [Ghostty v1.3.1 的 +new-window 原始碼與 help](https://github.com/ghostty-org/ghostty/blob/v1.3.1/src/cli/new_window.zig)，視窗設定僅支援 working-directory、command、title，不使用 `--env`。依據 [distrobox-enter 1.8.2.5](https://github.com/89luca89/distrobox/blob/1.8.2.5/distrobox-enter)，預設將工作目錄傳入 engine exec，家目錄外的路徑加上 `/run/host` 前綴；以盒內 fish 的 `/proc/<pid>/cwd` 核對本輪專屬目錄。此處原始碼核對與 Docker stub 測試不等於桌面實測；維護者已回報桌面版本為 Ghostty 1.3.1，尚缺修正後的 5.2 桌面執行證據，因此不得宣稱已滿足「以實測版本為準」。不對 Ghostty 行程發送訊號。IPC 成功只代表請求已送出，最終仍須通過新 shell 的客觀證據。
@@ -1222,17 +1222,17 @@ prereq-ok
     - create 成功後，沿用 5.1／5.2 的 `guard_box_id` 所有權確認路徑，將容器 ID 記入 scratch 的 `created-box` 才取得刪盒權。清理前重新查詢 ID；ID 不同、盒子不存在、查詢失敗或輸出無法解析時，不呼叫 `distrobox rm`，印出原因與 `decoy-cleanup-rc=1`，保留 scratch 與所有權證據供人工檢查。仍有「確認 ID 相同」到「按名稱執行 `distrobox rm -f dev`」之間的競態窗口；distrobox 此入口無法按 ID 刪除，執行驗收時應避免其他操作同時建立或替換同名盒。
     - 拒絕套用後的還原也遵守 5.2 的目錄 mtime 與 inode 判準：所有既有上層目錄 mtime 不變；與備份相同的檔案、symlink 及其目標保持原 inode。`restore-files-ok=1`／`restore-ok=1` 包含目錄 mtime 核對，不能只以內容相同判定成功；其他程式同時改動目錄的已知限制同 5.2。
     - 清理本輪 decoy 時輸出的 `box-state` 中，`home` 與 `herdr` 分別是本輪盒 HOME 與其 `.config/herdr` 的存在旗標。通過時印出 `box-state after-cleanup: home=0 herdr=0`；既有 dev 的保留由 `dev-untouched=1` 與 `still-there=dev` 確認。
-    - 預期看到資訊：`preexisting=dev`、`51-rc=1`；備份摘要同 5.2（`backup-covers=5/5`），`revalidate=1` 後套用拒絕，印 `52-rc=1`。接著還原依序印 `restore-rc=0`、`restore-files-ok=1`、`restore-ok=1`、`blocks=<執行前的區塊總數>`、`leftover-dirs=0`、`dev-untouched=1`、`backup-removed=1`、`cleanup-rc=0`，最後確認既有盒仍在，印 `still-there=dev`；本項最後只清除自己建的 decoy。通過且 decoy 清理成功後，印 `record=<路徑> run=m3-53-<UTC 時間>-<pid> head=<SHA>` 並寫出紀錄檔（#1102，格式見 5.1「紀錄檔與發佈」），內容為本項自己印出的 `preexisting`、`51-rc`、`52-rc`、`still-there`、`decoy-cleanup-rc` 行；5.3 在測試機上不需要 `gh`，由開發機以 `just verify publish` 發佈。
+    - 預期看到資訊：`preexisting=dev`、`51-rc=1`；備份摘要同 5.2（`backup-covers=5/5`），`revalidate=1` 後套用拒絕，印 `52-rc=1`。接著還原依序印 `restore-rc=0`、`restore-files-ok=1`、`restore-ok=1`、`blocks=<執行前的區塊總數>`、`leftover-dirs=0`、`dev-untouched=1`、`backup-removed=1`、`cleanup-rc=0`，最後確認既有盒仍在，印 `still-there=dev`；本項最後只清除自己建的 decoy。通過且 decoy 清理成功後，印 `record=<路徑> run=m3-53-<UTC 時間>-<pid> head=<SHA>` 並寫出紀錄檔（#1102，格式見 5.1「紀錄檔與發佈」），內容為本項自己印出的 `preexisting`、`51-rc`、`52-rc`、`still-there`、`decoy-cleanup-rc` 行；5.3 在測試機上不需要 `gh`，由開發機以 `just test publish` 發佈。
       輸出類型：動態示例；路徑、識別碼與實測數值依本輪，明列的順序、狀態與結束碼為固定判準。
     - 驗收方式
       ```bash
-      just verify realbox --allow-real-box 5.3; echo rc=$?
+      just test realbox --allow-real-box 5.3; echo rc=$?
       ```
-      預期 `rc=0` 並印 `record=` 行，紀錄檔複製回開發機後以 `just verify publish <紀錄檔>` 發佈；本項最初就遇到既有 dev 時直接拒絕，不取得所有權。
+      預期 `rc=0` 並印 `record=` 行，紀錄檔複製回開發機後以 `just test publish <紀錄檔>` 發佈；本項最初就遇到既有 dev 時直接拒絕，不取得所有權。
   - [ ] 5.4 自動完成 assemble／bench × SIGINT／SIGTERM／SIGHUP 實機中斷矩陣，不需要人按鍵。每格在獨立 session／行程群組啟動原有 5.1；內層 5.1 以 `--record-dir <該格證據目錄>/records` 執行；`--comment-tag` 只寫進外層矩陣紀錄，不轉發給內層。assemble 以 distrobox list 觀察盒子出現，查詢返回後及送訊號前都再次確認 capture 尚無 `phase=first-start` 或 `phase=bench`（若已進入首次初始化或 bench 或送訊號前無法讀取 phase 證據就判失敗，不送該格指定的訊號，改以 TERM 收尾），bench 格先完成首次初始化與既有 quiet-wait，初始化進度與 `phase=first-start` 不算 bench 事件；bench 以實際 `[INFO] psi before enter run ...` 或 `[INFO] enter: ... done` 診斷行決定時點。觀察 deadline 為 1800 秒，中斷後須在 180 秒內完成，逾時即失敗並停止本輪 session；deadline 只限制等待，絕不依 sleep 或經過時間送出訊號。每格先拒絕既有同名盒，5.1 保持只刪本輪盒與 #511／#516 的 XDG 隔離。
     - 通過的格必須回 130／143／129，捕捉到 `cleanup-rc=0`、`box-state after-cleanup: home=0 herdr=0`、`host-state after-cleanup: new=0`，再次查詢確認盒已移除、獨立 HOME 不存在，並確認該 session 無仍能執行的子行程。移除盒子前，若盒內預設 herdr socket 存在，先對已確認屬於本輪的盒子執行 `herdr server stop` 並等待 socket 消失；停止失敗時該格失敗。不需要 GitHub（#1102，取代舊的 `gh issue view --json comments` 留言集合比對）：每格的內層 5.1 寫入該格自己的 `<證據目錄>/records`，通過的格要求該目錄沒有任何完整的 `*.record` 檔，且 capture 沒有 `^record=` 行。紀錄檔只在量測完成且清理成功後才寫，所以被中斷的 5.1 留下完整紀錄，就代表它走過了訊號本應中止的位置，該格判失敗。這個檢查不讀 GitHub，因此不受其他使用者同時留言影響；語意是「中斷的內層 5.1 沒有產出紀錄」，而不再是「#22 留言集合不變」。
     - bench 格的內層 5.1 因主機忙碌回 3 時（含尚未出現可中斷事件就結束），依 ADR 0003 分類為未判定；仍須通過上述全部清理、盒子／HOME／session 與無紀錄檢查。該格印 `interrupt bench <signal>: INCONCLUSIVE (rc=3; cleanup-rc=0; host too busy, re-run when idle)`，原始 5.1 輸出送到 stderr，不印該格 FAIL 或 PASS，繼續其餘格。任何格或清理真正失敗仍優先 exit 1；沒有失敗但至少一格未判定時，移除本輪證據目錄後印 `interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)`、exit 3，代表「未判定、請在閒置時重跑」。只有六格全部通過才印 `interrupt-matrix: PASS (6/6)`、exit 0。
-      `just verify realbox --allow-real-box 5.4` 與 5.1 相同，保留 exit 3、不加印 `[FAIL] item 5.4 failed`；無項目或指定多項目的 realbox 遇到未判定即停止後續項目。`just verify all` 不執行或彙整 realbox（須在實機明確 opt-in），其 PASS 只涵蓋非實機組，不能代替 5.4 的結果；5.4 未判定須另行重跑實機入口。
+      `just test realbox --allow-real-box 5.4` 與 5.1 相同，保留 exit 3、不加印 `[FAIL] item 5.4 failed`；無項目或指定多項目的 realbox 遇到未判定即停止後續項目。`just test accept-all` 不執行或彙整 realbox（須在實機明確 opt-in），其 PASS 只涵蓋非實機組，不能代替 5.4 的結果；5.4 未判定須另行重跑實機入口。
     - 外層收尾等待逾時（rc=124）或停止 session 失敗（包含 cell 失敗後重試仍失敗）時 exit 1，保留本輪證據目錄，不印矩陣 PASS／INCONCLUSIVE。目錄中的 `cleanup.pid` 紀錄本輪擁有的子行程（session leader）的 PID；寫入成功時 stderr 印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=<目錄>/cleanup.pid; pid=<PID>`。若無法寫入紀錄，stderr 保留 `[ERROR] interrupt cleanup: cannot write PID record (pid=<PID>)` 錯誤，並改印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=missing; pid=<PID>`，人工復原指引也不要求檢查缺失的 `cleanup.pid`。兩種情況都會印 `[ERROR] interrupt cleanup: surviving processes in owned session <PID>:`、每個仍可執行行程的 `[ERROR] interrupt cleanup: surviving process: pid=<PID> ppid=<PPID> pgid=<PGID> sid=<SID> stat=<狀態>`，以及 `[ERROR] interrupt cleanup: manual recovery:` 指引。先檢查 capture 與成功寫入的 PID 紀錄；紀錄缺失時參考 stderr 的 PID 與行程清單，確認所有權並排除 PID 重用，再對仍存活的本輪行程群組送 TERM；確認全部停止後才手動刪除證據目錄。即使逾時後已無存活行程，也保留資料供檢查；行程清單是當下快照。正常收尾仍刪除證據目錄。
     - 剩餘非原子窗口：外部 5.1 的 phase marker 寫入與 supervisor 的檢查、送訊號無法原子化。assemble 在送訊號後立即再讀 capture；若此時出現 `phase=first-start`、`phase=bench` 或讀取失敗，無法確定切換與訊號的先後，保守回報 `signal-phase=unknown` 並判該格失敗，絕不列為 assemble PASS；這也可能拒絕實際仍打在 assemble 的訊號，須重跑。送訊號前已看到 bench 時不印指定訊號的 `signal-phase`。`signal-phase=assemble` 只代表前後觀察均未見首次初始化或 bench，不是原子同步的保證；marker 尚未寫入或在訊號後檢查完成才變更的窗口仍存在。bench 格的事件判定與內層 rc=3 分類不變。
     - stdout 成功輸出如下（每格逐行比對；`<ms>` 是實測的非負整數）。每格送訊號後印出 `signal-phase`（訊號前後觀察一致的 assemble／bench 階段）與 `signal-after-ms`（從子行程啟動到送訊號的毫秒數，以 Bash `EPOCHREALTIME` wall clock 計算），緊鄰結果行；成功刪除證據目錄後仍保留這些 stdout 欄位。任一格失敗即停止、回 1，印該格 `FAIL (rc=...; cleanup-rc=...; evidence=...)` 與 `interrupt-matrix: FAIL`；子行程啟動前失敗（既有同名盒被拒或盒狀態查詢失敗、證據目錄或 capture 建立失敗）也印 `interrupt <phase> <signal>: FAIL (<reason>)` 與 `interrupt-matrix: FAIL`，不啟動 5.1。原始 5.1 輸出送到 stderr，本輪證據與尚存的盒／HOME 保留供檢查。不宣稱涵蓋每行指令間的中斷，也不替代人類 Ctrl-C 主觀體驗。
@@ -1254,12 +1254,12 @@ prereq-ok
       interrupt-matrix: PASS (6/6)
       ```
     - 矩陣紀錄（#1095、#1102）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都寫一個機器產生的紀錄檔（格式見 5.1「紀錄檔與發佈」，標題 `M3 5.4 interrupt matrix`，run id 為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`），text 區塊為本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`herdr`、`host-new`、`record` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），內容與 stdout 逐字相同，並印 `interrupt-matrix-record: record=<路徑> run=<run id> head=<SHA>`。
-      PASS 與 INCONCLUSIVE 的矩陣在清理成功之後才寫紀錄；寫出失敗一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄檔寫出之後才印。FAIL 的矩陣同樣寫紀錄（證據目錄照常保留），紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不寫紀錄。紀錄檔複製回開發機後以 `just verify publish <紀錄檔>` 發佈與讀回驗證；測試機不需要 `gh`。成功收尾仍刪除證據目錄，逐格原始結果改由這個紀錄檔保存。
+      PASS 與 INCONCLUSIVE 的矩陣在清理成功之後才寫紀錄；寫出失敗一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄檔寫出之後才印。FAIL 的矩陣同樣寫紀錄（證據目錄照常保留），紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不寫紀錄。紀錄檔複製回開發機後以 `just test publish <紀錄檔>` 發佈與讀回驗證；測試機不需要 `gh`。成功收尾仍刪除證據目錄，逐格原始結果改由這個紀錄檔保存。
     - 驗收方式：
       ```bash
-      just verify realbox --allow-real-box 5.4; echo rc=$?
+      just test realbox --allow-real-box 5.4; echo rc=$?
       ```
-      預期 `rc=0`，且 `interrupt-matrix-record:` 行的 `record=` 路徑即本輪 5.4 的紀錄檔；複製回開發機後執行 `just verify publish <紀錄檔>`，其 `publish: posted=1` 的留言即本輪 5.4 的外部紀錄。無參數的 realbox 現在依序執行 5.1–5.4。
+      預期 `rc=0`，且 `interrupt-matrix-record:` 行的 `record=` 路徑即本輪 5.4 的紀錄檔；複製回開發機後執行 `just test publish <紀錄檔>`，其 `publish: posted=1` 的留言即本輪 5.4 的外部紀錄。無參數的 realbox 現在依序執行 5.1–5.4。
 
   realbox 監督的命令收到中斷後，若停止行程群組失敗，或停止函式回報成功但群組仍有存活成員，會回報 `configuration restore refused`、exit 1，並嘗試以 KILL 清除存活成員；即使補救成功，也不會進入會改動設定的還原或清理。保留本輪備份、scratch 與診斷中的 `wt-verify-guard.*` 目錄，供人工確認行程已停止後再復原。停止成功時，原有訊號退出碼、容器清理與還原流程維持不變。驗證：`test/unit/verify_realbox_spec.bats` 的 `5.2: failed group stop after real TERM refuses config restore and kills survivors`，`5.2: surviving group after successful stop report refuses config restore`，以及既有 realbox／verify_run 中斷案例。
 

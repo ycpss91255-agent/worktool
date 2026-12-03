@@ -149,14 +149,14 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
    例外的規則(base ADR-00000011 §1:頂層 docker recipe 這個「特例」正是讓模型難教、
    難擴充的原因;重複 recipe 名在 `just` 是硬錯誤,`mod?` 是唯一免衝突的機制,
    ADR-00000010)。
-2. **namespace 以動作命名**:`test`(所有 CI 檢查,**含 lint**)、`box`(盒子
-   生命週期)與 `verify`(驗收檢查)是使用者入口。開發者與 agent 工具由 `dev` 的巢狀 `mod?` 提供，路徑相對於宣告它的 module 檔案。**不用** `ci` / `cd` 這類描述機制、不描述動作的名字(base
+2. **namespace 以動作命名**:`test`(所有 CI 檢查,**含 lint**,以及驗收指令)與 `box`(盒子
+   生命週期)是使用者入口。開發者與 agent 工具由 `dev` 的巢狀 `mod?` 提供，路徑相對於宣告它的 module 檔案。**不用** `ci` / `cd` 這類描述機制、不描述動作的名字(base
    ADR-00000011 §2:使用者想的是「跑測試」,不是「跑 CI」);lint 不是 `test` 的頂層
    同儕,而是 `just test lint`。
 3. **min -> max:裸指令跑最大範圍,子 recipe / 選項只收窄**。`just test` 跑 CI 會跑的
    **全部**(lint、unit、matrix、integration、system、acceptance、system-real,依序,遇到第一個
    失敗即停);`just test unit` 只跑單元層;`just box assemble --dry-run` 只印指令、
-   不執行(base ADR-00000011 §3)。`just verify` 例外：裸指令只列檢查，不執行驗收。
+   不執行(base ADR-00000011 §3)。
 4. **justfile 是薄轉發器**:每個 recipe 就是把 `*args` **原樣**傳給對應腳本的一行
    (`just` 不吃 `--flag` 與 `VAR=VALUE`,這正是 base ADR-00000005 捨棄 make 的原因)。
    **所有**參數驗證、usage 文字、選項清單與 `--help` 都住在腳本;justfile **不印**
@@ -165,12 +165,12 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
    `just box assemble --bogus` 得到的是 `assemble.sh` 自己的
    `assemble.sh: unknown option '--bogus' (see --help)`(exit 2、什麼都不跑)。
 5. **每個 module 都有自己的 `default`**;`test`、`box` 另有
-   `help`(alias `h`),`job` 有 `help`,而 `verify`、`dev`、`agent`、`worktree` 由裸指令列出動詞,
+   `help`(alias `h`),`job` 有 `help`,而 `dev`、`agent`、`worktree` 由裸指令列出動詞,
    各動詞的 `--help` 轉發給腳本。module 以 `set working-directory` 讓 recipe
    一律在 repo 根目錄執行:`script/<ns>/` 與 `.agents/script/` 用 `'../..'`,
    `.agents/script/worktree/` 用 `'../../..'`(`just` 預設以 module 檔所在目錄為 cwd)。
    每個 namespace 的完整 recipe 清單一律由 `just --list <ns>` 顯示，
-   `<ns>` 是完整 module 路徑，例如 job 的路徑是 `dev job`。`box`、`verify`、`dev`、`agent`、`worktree`、`job` 的裸
+   `<ns>` 是完整 module 路徑，例如 job 的路徑是 `dev job`。`box`、`dev`、`agent`、`worktree`、`job` 的裸
    `just <ns>` 也列出動詞;`test` 例外,裸 `just test` 會跑 CI 的全部步驟。
    `just <ns> help`(`test`、`box`、`job` 有)顯示腳本選項。
    recipe 層級的 `--help` 由 recipe 原樣轉發給腳本
@@ -181,9 +181,8 @@ namespaces, generic tooling, min->max coverage」(零特例、以動作命名、
 **root `justfile`**(就是這個形狀,沒有別的 recipe;`justfile.ci` 不存在):
 
 ```just
-mod? test 'script/test/justfile.test' # Self-tests in Docker; just --list test lists its recipes.
+mod? test 'script/test/justfile.test' # Self-tests in Docker and acceptance checks; just --list test lists its recipes.
 mod? box 'script/box/justfile.box' # Dev box lifecycle; just --list box lists its recipes.
-mod? verify 'script/verify/justfile.verify' # Acceptance checks; just --list verify lists its recipes.
 mod? dev '.agents/script/justfile.dev' # Developer tools; just --list dev lists its recipes.
 
 # Default: list the namespaces.
@@ -223,8 +222,9 @@ recipe 原文,也是 `just` 執行時回顯的那一行):
 | `just box enter [args]` | `./script/box/enter.sh "$@"` |
 | `just box help` / `just box h` | 依序呼叫 assemble、bench、setup、status、enter 的 `--help` |
 
-**namespace `verify`**：裸 `just verify` 列出可用檢查；`just verify ui [args]` 轉發至
-`./script/verify/ui.sh "$@"`，`just verify diagram [args]` 轉發至 `./script/verify/diagram.sh "$@"`。
+**驗收 recipes** 由 `just --list test` 列出。各 recipe 將參數原樣轉發給 `script/verify/` 下的腳本。
+`just test accept-all` 依序執行非實機驗收。測試機直接執行 `just test realbox`，開發機直接執行
+`just test publish`。這些驗收動詞須個別選用。
 
 **當時的腳本佈局範例**(module 檔與它轉發的腳本住在同一個 `script/<ns>/`;`script/ci/` 不再
 存在,`script/selfcheck.sh` 與 `script/assemble.sh` 搬進 namespace 目錄):
@@ -277,7 +277,7 @@ as the task runner」),M1 建骨架時直接沿用了 `justfile` + `justfile.ci`
    `just test unit --shard I/N` 分片(check 名稱 `test-unit I/N (<runner>)`),由
    `test-unit-verdict` 對所有分片的聯集套用整層規則(#831,ADR-0016)。matrix 以 `just test <tier>` 執行(tier 為 lint /
    unit / matrix / integration / system / acceptance),real job 以 `just test system-real`
-   執行。`verify-all` 只在貼有 `milestone-gate` 標籤的 PR 以 `just verify all` 執行
+   執行。`verify-all` 只在貼有 `milestone-gate` 標籤的 PR 以 `just test accept-all` 執行
    非實機驗收(不傳 `--allow-real-box`,第 5 節留給實機驗收),兩種架構全部成功才通過
    `ci-passed`。普通 PR 與 main push 不要求 `verify-all`,其餘必要 gate 仍須全部成功。
    只改 PR 說明、標題或標籤的事件走 meta 路徑:跳過測試 tier,改要求同一 head sha

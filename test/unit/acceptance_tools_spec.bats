@@ -79,7 +79,7 @@ ACCEPTANCE_UNANNOTATED_TOOLS=(docker just git bash sh distrobox ghostty awk grep
         [[ "${dev_tools}" == *"\`${tool}\`"* || " ${ACCEPTANCE_UNANNOTATED_TOOLS[*]} " == *" ${tool} "* ]] \
             || { echo "publish.sh requires ${tool}, which the dev-machine tool list does not name" >&2; return 1; }
     done
-    [[ "${dev_tools}" == *"\`gh\`(已登入"* && "${dev_tools}" == *'just verify publish'* ]]
+    [[ "${dev_tools}" == *"\`gh\`(已登入"* && "${dev_tools}" == *'just test publish'* ]]
 }
 
 @test "the tool derivation follows an item's call closure and fails closed (#771)" {
