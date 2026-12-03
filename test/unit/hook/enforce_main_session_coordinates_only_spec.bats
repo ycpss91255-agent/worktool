@@ -73,6 +73,15 @@ _edit() {
     done
 }
 
+@test "main session permits developer commands without treating them as tests" {
+    local command
+    for command in 'just dev job wait gates --max-seconds 540' \
+        'just dev worktree prune-merged' 'just dev agent codex -- exec hello'; do
+        _check "${command}"
+        assert_success
+    done
+}
+
 @test "main session delegates verify execution including namespaces and leading options" {
     local command
     for command in 'just verify all' 'just verify realbox box 5.1' \
