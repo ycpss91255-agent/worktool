@@ -20,7 +20,7 @@
 
 1. 在測試 VM 以 5.2.1、5.2.2 建好 dev 盒。準備一台與測試 VM 不同且可從盒內 SSH 連線的遠端主機，其 herdr 0.9.5 server 已執行，並有一個僅在該遠端存在的測試 agent。記下遠端 SSH alias、herdr session 名稱及 agent 名稱。
 2. 確認盒內 `~/.ssh` 尚未建立或為盒 HOME 內的私有實體目錄。若已連結或掛載 host 的 SSH 設定，此 VM 結果維持待驗，改用 SSH 設定獨立的測試盒。在盒內以 `mkdir -p -m 700 ~/.ssh` 準備 SSH 目錄，再用 `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_m3_vm` 建立本輪專用金鑰。將公鑰交給遠端管理者授權。盒內 SSH alias 將 `IdentityFile` 指向這把金鑰，使用 `IdentitiesOnly yes`，並依遠端提供的指紋確認 SSH 主機金鑰。盒內以 `ssh <alias> true` 確認能使用專用金鑰登入遠端。
-3. 同一盒內執行 `herdr machine add <alias> --remote-session <session> --label <label>`，再以 `herdr machine status --json` 確認該 label 為 `reachable`。執行 `herdr --machine <label> agent list`，確認出現預先記下的遠端測試 agent。確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock` 並啟動盒內 server（若尚未啟動），再以盒內的 `herdr agent list` 確認該 agent 只出現在遠端結果。
+3. 在同一盒內先確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`。路徑未確認時，維持待驗並停在此步。確認後執行 `herdr machine add <alias> --remote-session <session> --label <label>`，再以 `herdr machine status --json` 確認該 label 為 `reachable`。執行 `herdr --machine <label> agent list`，確認出現預先記下的遠端測試 agent。若盒內 server 尚未啟動，先啟動它，再以盒內的 `herdr agent list` 確認該 agent 只出現在遠端結果。
 4. 保存可供複查的輸出與結束碼並填寫下列欄位。完成後撤銷遠端對專用公鑰的授權，並依 5.2.3 還原 VM 上的盒子與設定。CI sibling 替身與 VM 分別提供證據；實際安裝的 `herdr-machine` 輔助指令另待 [#1191](https://github.com/ycpss91255/worktool/issues/1191) 補驗。
 
 - 測試日期（UTC）、checkout SHA、VM 與遠端識別：待填。
