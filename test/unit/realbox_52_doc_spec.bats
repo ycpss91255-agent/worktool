@@ -30,7 +30,7 @@ case "$1" in
         # catching up; answer it as a running box, not the StartedAt value.
         if [[ "$*" == *'.State.Running'* ]]; then printf 'true\n'
         else printf '0001-01-01T00:00:00Z\n'; fi ;;
-    start) mkdir -p "${XDG_CACHE_HOME%/cache}/box-home/.cache/tmux" ;;
+    start) mkdir -p "${XDG_CACHE_HOME%/cache}/box-home/.config/herdr" ;;
     logs) printf 'container_setup_done\n' ;;
     *) exec "${FAKE_STATE_DIR}/docker" "$@" ;;
 esac
@@ -69,7 +69,7 @@ _assert_52_doc() {
 _compare_52_doc() {
     local expected section output="$2" stderr="$3"
     section="$(sed -n '/^  - \[ \] 5\.2 開終端/,/^  - \[ \] 5\.3 /p' "$1")"
-    [[ "${section}" == *'box-state before-cleanup: home=1 tmux=1'* ]] || return 1
+    [[ "${section}" == *'box-state before-cleanup: home=1 herdr=1'* ]] || return 1
     expected="$(_52_doc_stream "$1" stdout)"
     assert_equal "$(printf '%s\n' "${output}" | _normalize_52_doc)" \
         "$(printf '%s\n' "${expected}" | _normalize_52_doc)" || return 1
@@ -94,7 +94,7 @@ _compare_52_doc() {
     sed '/^      ````text stdout$/a\      unexpected=1' "${doc}" >"${mutant}"
     run _compare_52_doc "${mutant}" "${DOC_52_OUTPUT}" "${DOC_52_STDERR}"
     assert_failure
-    sed 's/box-state before-cleanup: home=1 tmux=1/box-state before-cleanup: home=1 tmux=0/g' "${doc}" >"${mutant}"
+    sed 's/box-state before-cleanup: home=1 herdr=1/box-state before-cleanup: home=1 herdr=0/g' "${doc}" >"${mutant}"
     run _compare_52_doc "${mutant}" "${DOC_52_OUTPUT}" "${DOC_52_STDERR}"
     assert_failure
     run _compare_52_doc "${doc}" "${DOC_52_OUTPUT}"$'\nunexpected=1' "${DOC_52_STDERR}"

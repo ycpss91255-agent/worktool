@@ -250,7 +250,7 @@ _system_real_block() {
         printf '%s\n' 'ok 12 ghostty chain: the managed block pins gtk-single-instance = false (no D-Bus false positive)'
         diagnostic_lines chain "${_marker}" >/dev/null
         diagnostic_in_box chain 'mnt:[1234]' ca83e9d035cd >/dev/null
-        printf '%s\n' "ok 13 ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no tmux)"
+        printf '%s\n' "ok 13 ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no herdr)"
         diagnostic_lines hang-ready "${_ready}" >/dev/null
         diagnostic_hang 45 45 124 >/dev/null
         printf '%s\n' 'ok 14 ghostty chain: a command that has STARTED inside the box and never ends FAILS within its budget instead of hanging'
@@ -816,8 +816,8 @@ EOF
     PATH="${BIN}:${PATH}" run "${COPY_GATE}" 2.3
     assert_success
     assert_line 'ok 1 preflight: a real ghostty is on PATH and reports its version'
-    assert_line '# chain: inbox-ok fish=4.2.1 ctrenv=/run/.containerenv mntns=mnt:[1234] tmux=no host=ca83e9d035cd'
-    assert_line "ok 13 ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no tmux)"
+    assert_line '# chain: inbox-ok fish=4.2.1 ctrenv=/run/.containerenv mntns=mnt:[1234] herdr=no host=ca83e9d035cd'
+    assert_line "ok 13 ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no herdr)"
     assert_line '# single-instance: COMMAND_FINISHED=no'
 }
 
@@ -900,10 +900,10 @@ EOF
     assert_output --partial 'printed no line meeting the documented criterion ^# single-instance: RUNNING_COMMANDS=2$'
 }
 
-@test "degenerate: plausible-but-wrong criterion values fail 2.3 (tmux=yes, FORWARDED_STARTED=no, COMMAND_FINISHED=yes)" {
+@test "degenerate: plausible-but-wrong criterion values fail 2.3 (herdr=yes, FORWARDED_STARTED=no, COMMAND_FINISHED=yes)" {
     _stub_ci_tools
     _write_tier_blocks
-    sed -i -e 's/tmux=no/tmux=yes/' \
+    sed -i -e 's/herdr=no/herdr=yes/' \
         -e 's/FORWARDED_STARTED=yes/FORWARDED_STARTED=no/' \
         -e 's/COMMAND_FINISHED=no/COMMAND_FINISHED=yes/' "${SYS_BLOCK}"
     _stub_just_blocks 0 0

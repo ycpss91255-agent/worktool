@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load "${BATS_TEST_DIRNAME}/../helper/common"
+load "${BATS_TEST_DIRNAME}/../helper/realbox_herdr_failure"
 load "${BATS_TEST_DIRNAME}/../helper/interrupt_load"
 bats_require_minimum_version 1.5.0
 
@@ -202,8 +203,38 @@ STUB
     done
 }
 
+@test "5.4: every unsafe or unsuccessful herdr stop fails the cell" {
+    _matrix_response_clock
+    _herdr_failure_fixture "${REALBOX}" "${MATRIX_STATE}/bin"
+    local failure
+    for failure in exec timeout identity symlink regular; do
+        printf "# herdr stop failure: %s\n" "${failure}" >&3
+        HERDR_STOP_FAILURE="${failure}" run "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_output --partial "cannot confirm the owned herdr server stopped"
+        assert_line --partial "interrupt assemble INT: FAIL ("
+        assert_line "interrupt-matrix: FAIL"
+    done
+}
+
 @test "5.4: all six event-driven interrupts pass with nonzero interrupted assemble" {
     _matrix_response_clock
+    export MATRIX_HERDR_SOCKET=1 DBX_CONTAINER_MANAGER=docker
+    cat >"${MATRIX_STATE}/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+read -r home <"${MATRIX_STATE}/home"
+socket="${home}/.config/herdr/herdr.sock"
+[[ "$1" == exec && "$2" == --user && "$3" == "$(id -u):$(id -g)" && "$4" == 0000 ]]
+[[ "${*:5}" == "env -u HERDR_SESSION -u HERDR_ENV HERDR_SOCKET_PATH=${socket} herdr server stop" ]]
+[[ -S "${socket}" && -s "${MATRIX_STATE}/boxes" ]]
+(
+    cd "${socket%/*}"
+    node -e 'require("net").connect("herdr.sock").resume()'
+)
+printf '%s\n' "${home}" >>"${MATRIX_STATE}/stopped-herdr"
+STUB
+    chmod +x "${MATRIX_STATE}/bin/docker"
     run --separate-stderr "${REALBOX}" --allow-real-box 5.4
     assert_success
     local phase signal code line actual='' expected=''
@@ -211,7 +242,7 @@ STUB
         for signal in INT TERM HUP; do
             assert_line --regexp "^interrupt ${phase} ${signal}: signal-phase=${phase} signal-after-ms=[0-9]+$"
             case "${signal}" in INT) code=130 ;; TERM) code=143 ;; HUP) code=129 ;; esac
-            expected+="interrupt ${phase} ${signal}: rc=${code} cleanup-rc=0 box-gone=1 home=0 tmux=0 host-new=0 record=0 PASS"$'\n'
+            expected+="interrupt ${phase} ${signal}: rc=${code} cleanup-rc=0 box-gone=1 home=0 herdr=0 host-new=0 record=0 PASS"$'\n'
         done
     done
     expected+='interrupt-matrix: PASS (6/6)'
@@ -221,6 +252,13 @@ STUB
             || actual+="${line}"$'\n'
     done
     assert_equal "${actual%$'\n'}" "${expected}"
+    for phase in assemble bench; do
+        for signal in INT TERM HUP; do
+            run grep -Ec "/${phase}-${signal}/" "${MATRIX_STATE}/stopped-herdr"
+            assert_success
+            assert_output 1
+        done
+    done
     for signal in INT TERM HUP; do
         run awk -v cell="/bench-${signal}" 'index($1, cell) { print $2 }' "${MATRIX_STATE}/phases"
         assert_output $'first-start-begin\nfirst-start-end\nbench'
@@ -498,7 +536,7 @@ STUB
             [ -s "${MATRIX_STATE}/boxes" ]
             local box_home
             read -r box_home <"${MATRIX_STATE}/home"
-            [ -d "${box_home}/.cache/tmux" ]
+            [ -d "${box_home}/.config/herdr" ]
         done
     done
 }

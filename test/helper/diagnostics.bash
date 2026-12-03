@@ -1,12 +1,12 @@
 # Shared system evidence interface. Formats are also embedded in the fish
 # payloads; consumers supply observations, never shell source to evaluate.
-CHAIN_MARKER_FORMAT='inbox-ok fish=%s ctrenv=%s mntns=%s tmux=%s host=%s\n'
+CHAIN_MARKER_FORMAT='inbox-ok fish=%s ctrenv=%s mntns=%s herdr=%s host=%s\n'
 HANG_READY_FORMAT='hang-ready fish=%s host=%s\n'
 
 diagnostic_chain_marker() {
     awk -v fmt="${CHAIN_MARKER_FORMAT}" -v fish="$1" -v ctrenv="$2" \
-        -v mntns="$3" -v tmux="$4" -v host="$5" \
-        'BEGIN {printf fmt, fish, ctrenv, mntns, tmux, host}'
+        -v mntns="$3" -v herdr="$4" -v host="$5" \
+        'BEGIN {printf fmt, fish, ctrenv, mntns, herdr, host}'
 }
 
 diagnostic_ready_marker() {

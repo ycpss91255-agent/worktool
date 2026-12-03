@@ -82,7 +82,7 @@ _normalize_realbox_doc_output() {
         s/head=[0-9a-f]{40}$/head=<sha>/;
         s/^record=[^ ]+ /record=<path> /;
         s/^(host-state baseline: present=)[0-9]+/\1<n>/;
-        s/^(box-state before-cleanup: home=)[01]( tmux=)[01]$/\1<n>\2<n>/;
+        s/^(box-state before-cleanup: home=)[01]( herdr=)[01]$/\1<n>\2<n>/;
         s/(min=|median=|max=)[0-9]+([.][0-9]+)?/\1<n>/g;
         s/median [0-9]+([.][0-9]+)? ms/median <n> ms/g'
 }
@@ -115,7 +115,7 @@ _assert_realbox_doc_streams() {
         /^      ````$/ && block { exit }
         block { sub(/^      /, ""); print }' <<<"${section}")"
     [[ -n "${expected}" ]] || return 1
-    [[ "${expected}" == *"box-state before-cleanup: home=1 tmux=1"* ]] || return 1
+    [[ "${expected}" == *"box-state before-cleanup: home=1 herdr=1"* ]] || return 1
     run --separate-stderr just verify realbox --allow-real-box 5.1
     if ! assert_success; then printf '%s\n' "${stderr}"; return 1; fi
     actual="${output}"$'\nrc=0'
@@ -137,7 +137,7 @@ _assert_realbox_doc_streams() {
 @test "acceptance 5.1 comparison rejects stub cleanup state in the real host block (#666)" {
     _prepare_realbox_doc_stubs
     local doc="${BATS_TEST_TMPDIR}/acceptance.md"
-    sed 's/box-state before-cleanup: home=1 tmux=1/box-state before-cleanup: home=0 tmux=0/' \
+    sed 's/box-state before-cleanup: home=1 herdr=1/box-state before-cleanup: home=0 herdr=0/' \
         "${REPO_ROOT}/doc/acceptance.md" >"${doc}"
     run _assert_realbox_doc_streams "${doc}"
     assert_failure

@@ -42,7 +42,7 @@
 #     question - one verdict line, or two placeholder `ok` lines, would
 #     otherwise certify evidence that is almost entirely absent. What is
 #     missing, extra or repeated is named on stderr.
-#   - A criterion the document states as a VALUE (`tmux=no`,
+#   - A criterion the document states as a VALUE (`herdr=no`,
 #     `FORWARDED_STARTED=yes`, `COMMAND_FINISHED=no`) is pinned literally; a
 #     MEASUREMENT (a container id, a fish version, an elapsed time, a delay
 #     in ms) is matched by shape only, because the document says in so many
@@ -152,7 +152,7 @@ INTEGRATION_CASES=(
 SYSTEM_REAL_CASES=(
     "ghostty chain cold start (#434): setup-written command reports continuous first-init progress and enters fish"
     "ghostty chain: the managed block pins gtk-single-instance = false (no D-Bus false positive)"
-    "ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no tmux)"
+    "ghostty chain: a real window runs the managed block's command and leaves a marker INSIDE the box (fish, the box's mount namespace, no herdr)"
     "ghostty chain: a command that has STARTED inside the box and never ends FAILS within its budget instead of hanging"
     "ghostty chain: with gtk-single-instance on, a forwarded launch exits 0 while the command it asked for has not begun yet (the false positive the guard prevents)"
     "ghostty chain (#175): the absolute distrobox path just box setup writes enters the box from a desktop session's PATH"
@@ -160,7 +160,7 @@ SYSTEM_REAL_CASES=(
 
 # The diagnostic criteria doc/acceptance.md publishes for each tier, as
 # anchored extended regexes; each must be matched by exactly one line of the
-# tier's block. The values the document names as judgements (`tmux=no`,
+# tier's block. The values the document names as judgements (`herdr=no`,
 # `FORWARDED_STARTED=yes`, `FORWARDED_AFTER_RETURN=yes`,
 # `COMMAND_FINISHED=no`, and the 124 the hang case is cut by) are literal;
 # the values the document explicitly calls per-run measurements (`host=`,
@@ -177,7 +177,7 @@ SYSTEM_REAL_CASES=(
 INTEGRATION_CRITERIA=()
 SYSTEM_REAL_CRITERIA=(
     '^# chain-cold: changing progress updates=([2-9]|[1-9][0-9]+); setup command entered fish in dev$'
-    '^# chain: inbox-ok fish=[0-9]+\.[0-9]+[^ ]* ctrenv=(/run/\.containerenv|/\.dockerenv) mntns=mnt:\[[0-9]+\] tmux=no host=.+$'
+    '^# chain: inbox-ok fish=[0-9]+\.[0-9]+[^ ]* ctrenv=(/run/\.containerenv|/\.dockerenv) mntns=mnt:\[[0-9]+\] herdr=no host=.+$'
     '^# chain-in-box: marker mntns=mnt:\[[0-9]+\] == dev container; host=[^[:space:]]+ == docker inspect dev hostname$'
     '^# hang-ready: hang-ready fish=[0-9]+\.[0-9]+.* host=.+$'
     '^# hang: in-box command started, then timed out after [0-9]+s \(budget [0-9]+s, status 124\)$'
@@ -191,7 +191,7 @@ SYSTEM_REAL_CRITERIA=(
     '^# single-instance: RUNNING_COMMANDS=2$'
     '^# single-instance: PRIMARY_WRAPPER_ALIVE=yes$'
     '^# single-instance: COMMAND_FINISHED=no$'
-    '^# chain-desktop-path: inbox-ok fish=[0-9]+\.[0-9]+[^ ]* ctrenv=(/run/\.containerenv|/\.dockerenv) mntns=mnt:\[[0-9]+\] tmux=no host=.+$'
+    '^# chain-desktop-path: inbox-ok fish=[0-9]+\.[0-9]+[^ ]* ctrenv=(/run/\.containerenv|/\.dockerenv) mntns=mnt:\[[0-9]+\] herdr=no host=.+$'
 )
 
 # Lines whose ORDER the document turns into a judgement. The hang case only

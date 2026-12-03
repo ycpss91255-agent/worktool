@@ -12,7 +12,26 @@ if [[ "${phase}" == assemble ]]; then
     manifest="$(mktemp)"
     cat box/dev.ini >"${manifest}"
     box_home="${*: -1}"
-    mkdir -p "${box_home}/.cache/tmux"
+    mkdir -p "${box_home}/.config/herdr"
+    if [[ "${MATRIX_HERDR_SOCKET:-0}" == 1 ]]; then
+        (
+            cd "${box_home}/.config/herdr"
+            setsid node -e '
+                const server = require("net").createServer(client => {
+                    client.end();
+                    server.close();
+                });
+                const timeout = setTimeout(() => server.close(), 15_000);
+                server.on("close", () => clearTimeout(timeout));
+                server.listen("herdr.sock");
+            ' </dev/null >/dev/null 2>&1 3>&- &
+            for _ in {1..50}; do
+                [[ ! -S herdr.sock ]] || exit 0
+                sleep 0.02
+            done
+            exit 1
+        )
+    fi
     printf '%s\n' "${box_home}" >"${MATRIX_STATE}/home"
     if [[ "${TMPDIR}" == */assemble-INT/* || "${TMPDIR}" == */assemble-TERM/* || "${TMPDIR}" == */assemble-HUP/* ]]; then
         trap 'exit 130' INT
