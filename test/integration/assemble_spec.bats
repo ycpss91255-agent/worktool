@@ -31,6 +31,7 @@ setup() {
     MOCKBIN="${BATS_TEST_TMPDIR}/bin"
     export RECORD="${BATS_TEST_TMPDIR}/distrobox.args"
     export ENV_RECORD="${BATS_TEST_TMPDIR}/distrobox.home"
+    export MOUNT_RECORD="${BATS_TEST_TMPDIR}/distrobox.mounts"
     mkdir -p "${MOCKBIN}"
     # Record-only stub: write each arg on its OWN line (per-arg, not $*), so a
     # path containing spaces or shell metachars stays a single recorded token.
@@ -40,6 +41,7 @@ setup() {
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"${RECORD}"
 printf '%s\n' "${DBX_CONTAINER_CUSTOM_HOME-<unset>}" >"${ENV_RECORD}"
+printf '%s\n' "${WORKTOOL_HERDR_MOUNTS-}" >"${MOUNT_RECORD}"
 exit "${FAKE_DBX_RC:-0}"
 EOF
     chmod +x "${MOCKBIN}/distrobox"
@@ -545,5 +547,15 @@ _OWN_OUT='home=/srv/new\nlink=~/.aws\nlink=~/.aws\nhome.source=user\n   \nfuture
     assert_failure 1
     assert_output --partial "unsupported host Herdr config root: ${XDG_CONFIG_HOME}"
     assert [ ! -e "${RECORD}" ]
+    assert [ ! -e "${HOME}/.config/herdr" ]
+}
+
+@test "#1187: a custom manifest does not receive the shipped mount flags or create a mount point" {
+    local custom="${BATS_TEST_TMPDIR}/custom.ini"
+    printf '[dev]\nimage=ubuntu:26.04\n' >"${custom}"
+    run "${ASSEMBLE}" --file "${custom}"
+    assert_success
+    run cat "${MOUNT_RECORD}"
+    assert_output ''
     assert [ ! -e "${HOME}/.config/herdr" ]
 }
