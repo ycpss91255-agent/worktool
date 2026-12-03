@@ -27,8 +27,8 @@
 
 ## 3. worktool 不做的事
 
-- **不管 user config。** `~/.ssh`、金鑰、token 等 worktool 不寫、不進 repo。依 ADR 0002 決策 3，#199 以 symlink 從 host HOME 帶入預設的 `.gitconfig`、`.gnupg`、`.config/gh`（預設不含 `.ssh`，ADR-0026 決策 4、#1130；可在狀態檔明確選用 `link=.ssh`）及狀態檔 `link=` 指定的有效項目，不複製或修改 host 那份。herdr 設定在獨立盒 HOME 下由 #1137 交付按項目共享，盒 HOME 的 `.config/herdr` 為真實目錄，保有自己的 socket、sessions 與 machine 設定。`link=` 拒絕整個目錄、socket 與 sessions。見 [herdr 設定共享](manifest.md#herdr-設定共享)。來源不存在、盒內同名項目非預期連結，或盒子 HOME／項目的父目錄不安全時會跳過。
-  - 驗證：`test/integration/assemble_spec.bats`（建立連結與既有項目保留）；`test/unit/link_spec.bats`（既有檔案與外來連結不覆蓋）。herdr 共享的驗證由 #1137 交付。
+- **不管 user config。** `~/.ssh`、金鑰、token 等 worktool 不寫、不進 repo。依 ADR 0002 決策 3，#199 以 symlink 從 host HOME 帶入預設的 `.gitconfig`、`.gnupg`、`.config/gh`（預設不含 `.ssh`，ADR-0026 決策 4、#1130；可在狀態檔明確選用 `link=.ssh`）及狀態檔 `link=` 指定的有效項目，不複製或修改 host 那份。來源不存在、盒內同名項目非預期連結，或盒子 HOME／項目的父目錄不安全時會跳過。待 #1137 交付後，獨立盒 HOME 將以個別連結共享 herdr 設定，`.config/herdr` 將是存放盒內 socket、sessions 與 machine 設定的真實目錄，`link=` 將拒絕連結整個目錄、socket 與 sessions。見 [herdr 設定共享](manifest.md#herdr-設定共享)。
+  - 驗證：`test/integration/assemble_spec.bats`（建立連結與既有項目保留）；`test/unit/link_spec.bats`（既有檔案與外來連結不覆蓋）。herdr 設定共享與連結限制待驗（#1137）。
 - **不在 host 用 apt 裝 CLI／TUI 工具。** CLI／TUI 工具一律裝在盒內，盒子清單只有 `box/dev.ini` 一份。
   - 驗證：待驗（尚無檢查「沒有任何腳本在 host 呼叫 apt」的測試）。盒內安裝的部分由 `test/system/real_assemble_spec.bats` 檢查：真實 distrobox 送到容器管理器的建立容器的請求帶有清單裡的套件。
 - **不寫 host shell 設定。** host 與盒子互不干擾：用非 ghostty 開的終端拿到的是 worktool 沒碰過的 host shell。`just box setup` 只寫 worktool 自己的狀態檔與終端設定裡標記的受管區塊（見 [`enter.md`](enter.md)）。盒子使用獨立 HOME 是這條的機制（#196、[ADR 0002](adr/0002-box-owns-its-home.md)）；ADR 0002 也寫明 `--home` 不是隔離，盒內仍能以絕對路徑讀寫 host HOME。

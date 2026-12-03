@@ -390,6 +390,9 @@ link: /home/me/dev-box/.aws -> /home/me/.aws (missing source)
 link: /home/me/dev-box/.config/gh -> /home/me/.config/gh (not linked yet; run: just box assemble)
 ```
 
+若盒內仍有舊版預設建立的 `.ssh` 連結，且目前未以 `link=.ssh` 選用，status
+會另外回報第五種狀態 `old default link, no longer managed`。
+
 預設略過 host 的 `~/.ssh`（#1130）。依 #1137 規劃，herdr 設定按項目共享，盒內 socket、
 sessions 與 machine 設定留在盒子自己的目錄。見 [共享規則](manifest.md#herdr-設定共享)。
 

@@ -34,7 +34,6 @@ Ghostty 受管命令使用已 quote 的 wrapper 與 distrobox 絕對路徑,見�
 `HERDR_SOCKET_PATH` 指向盒子 HOME 的 socket，兩道環境清除避免轉送 host pane 的設定。
 遠端 SSH 與本機 socket 的隔離邊界見 [進盒文件](doc/enter.md)。
 
-
 [![架構圖](doc/diagram/architecture.drawio.svg)](https://app.diagrams.net/?url=https://raw.githubusercontent.com/ycpss91255/worktool/main/doc/diagram/architecture.drawio.svg)
 
 ### 流程

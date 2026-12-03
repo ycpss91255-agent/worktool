@@ -64,7 +64,7 @@ worktool/
 │   │   ├── log_spec.bats
 │   │   ├── manifest_spec.bats    清單驗證與欄位擷取
 │   │   ├── assemble_spec.bats    assemble 指令組裝(dry-run)+ CLI(--help / 未知選項 exit 2)
-│   │   ├── setup_spec.bats       setup.sh:預設 + 每行 log、user 覆蓋、區塊只寫一次且冪等、沒有多工器決策且保護 host herdr 設定（#1134）、--auto-enter no 移除並回報、--dry-run 不寫、CLI、ghostty 執行檔偵測與 distrobox 絕對路徑(#175)(暫時 HOME)
+│   │   ├── setup_spec.bats       setup.sh:預設 + 每行 log、user 覆蓋、區塊只寫一次且冪等、沒有多工器決策、--auto-enter no 移除並回報、--dry-run 不寫、CLI、ghostty 執行檔偵測與 distrobox 絕對路徑(#175)(暫時 HOME)
 │   │   ├── enter_spec.bats       enter.sh:首次啟動偵測、進度行持續產生、host log、逾時 / 失敗 exit 1 並印 log 最後 20 行與復原方式、成功 / 失敗 / SIGINT / SIGTERM 後沒有遺留背景行程、TTY 原地覆寫、CLI(假 docker / distrobox,#180)
 │   │   ├── status_spec.bats      status.sh:設定檔與來源、受管區塊 present / absent、distrobox 是否還跑得起來(#175)、無設定檔時的預設報告、CLI(暫時 HOME)
 │   │   ├── test_sh_spec.bats     test.sh host 端 CLI:--help、未知選項、無旗標的執行順序與遇錯即停(假 docker 記錄呼叫)
@@ -107,7 +107,7 @@ worktool/
 │   ├── integration/     整合測試(bats):元件協作,在 Docker 內跑
 │   │   ├── smoke_spec.bats
 │   │   ├── assemble_spec.bats    以 mock distrobox 驗證 assemble 接線
-│   │   ├── setup_spec.bats       setup -> status 來回(暫時 HOME):直接進盒且不啟動多工器、--auto-enter no、--dry-run、log 與報告一致、受管 command 在桌面式縮減 PATH 下可執行(#175)
+│   │   ├── setup_spec.bats       setup -> status 來回(暫時 HOME):直接進盒且不啟動多工器、保護 host herdr 設定（#1134）、--auto-enter no、--dry-run、log 與報告一致、受管 command 在桌面式縮減 PATH 下可執行(#175)
 │   │   └── enter_spec.bats       首次進盒端到端:just box enter 經過 enter.sh 顯示進度;setup 寫出的 ghostty command 直接進盒且不啟動多工器(假 docker / distrobox,#180)
 │   ├── system/          系統測試(bats):真實 distrobox 端到端,分兩組
 │   │   ├── real_assemble_spec.bats  shim 組:真實 distrobox 1.8.2.5 + 假容器管理器(不需 DinD)
@@ -462,7 +462,7 @@ user config 以 symlink 從 host 帶入;解析、記錄與連結規則見
     入口 `script/test/system-real-entry.sh` 起巢狀 dockerd)內,以同一鎖定版 distrobox
     與**真實 docker 引擎**把交付的 `box/dev.ini` 建成真正的 `dev` 盒
     (`ubuntu:26.04`),斷言 `distrobox enter dev -- rg --version` / `fzf --version`
-    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出映像釘選版本、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
+    / `fish --version` 成功(fish 是 M3 #160 加的 auto-enter 前提,設定留 M5)、盒內 `herdr --version` 印出映像釘選版本、盒內 `command -v tmux` 找不到舊版多工器（#1128 移除套件的回歸檢查）、以 `fish -c exit` 量的進盒延遲 gate 達標、第二次 assemble 冪等、
     `distrobox rm -f dev` 清理乾淨;慢(約 2-3 分鐘)。
     測試建立的容器/映像/volume 都在巢狀 daemon 內、隨 runner 銷毀,host daemon
     只留下 runner 映像 `worktool-system-real:local` 與建置快取(見
