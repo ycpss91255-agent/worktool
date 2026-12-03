@@ -1024,8 +1024,8 @@ _52_search_pause() {
 }
 
 _52_find_window() {
-    # Reserve one second of the ten-second search budget for the final bounded probe.
-    local mode="$1" _52_DEADLINE=$((SECONDS + 9)) _52_ROWS apply_root rc nonfish=''
+    # Reserve one second of the search budget for the final bounded probe.
+    local mode="$1" _52_DEADLINE=$((SECONDS + 19)) _52_ROWS apply_root rc nonfish=''
     local -A _52_PARENTS=() _52_COMMS=()
     while (( SECONDS < _52_DEADLINE )); do
         if ! _52_process_snapshot; then
@@ -1171,7 +1171,7 @@ _52_session_members() {
 
 _52_stop_window() {
     local root="$1" signal deadline current rc checked=0 sent='' seen=''
-    local _52_DEADLINE=${_52_DEADLINE:-$((SECONDS + 4))}
+    local _52_DEADLINE=${_52_DEADLINE:-$((SECONDS + 10))}
     for signal in HUP TERM KILL; do
         (( SECONDS < _52_DEADLINE )) || break
         rc=0
@@ -1272,7 +1272,8 @@ _52_close_window() {
     # Stop starting retries one second before the shared deadline. A sweep
     # interrupted by that deadline before it checked every row returns 1 and
     # keeps evidence.
-    local _52_DEADLINE=$((SECONDS + 4)) rc scanned=0 retry_until=$((SECONDS + 3))
+    local _52_DEADLINE=$((SECONDS + 10)) rc scanned=0
+    local retry_until=$((_52_DEADLINE - 1))
     while (( SECONDS < retry_until )); do
         rc=0
         _52_sweep_window || rc=$?

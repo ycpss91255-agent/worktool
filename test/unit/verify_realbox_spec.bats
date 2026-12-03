@@ -4274,7 +4274,7 @@ log_warn() {
 STUB
 }
 
-@test "#663: a crowded process scan ends the shell search within ten seconds" {
+@test "#663: a crowded process scan ends the shell search within twenty seconds" {
     _crowded_window_tools
     run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
     local started ended
@@ -4283,7 +4283,7 @@ STUB
     assert_output --partial 'new shell timed out'
     assert [ -f "${STATE}/search-finished" ]
     read -r ended <"${STATE}/search-finished"
-    assert_equal "$((ended - started))" 9
+    assert_equal "$((ended - started))" 19
 }
 
 @test "#663: a queued owned window appearing after timeout is closed by the final sweep" {
@@ -4300,7 +4300,7 @@ if [[ "$*" == '-e -o pid=,ppid=,comm=' && -f "${FAKE_STATE_DIR}/window-directory
     fi
     read -r queued <"${FAKE_STATE_DIR}/queued-at"
     export FAKE_NO_WINDOW=1
-    if (( $(<"${FAKE_STATE_DIR}/clock") - queued >= 11 )); then
+    if (( $(<"${FAKE_STATE_DIR}/clock") - queued >= 21 )); then
         export FAKE_NO_WINDOW=0
         printf 'late-window-visible\n' >"${FAKE_STATE_DIR}/late-visible"
     fi
@@ -4640,7 +4640,7 @@ STUB
         printf '0\n' >"${STATE}/clock"
         FAKE_NO_WINDOW=1 run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
         assert_failure 3
-        assert_equal "$(cat "${STATE}/clock")" 13
+        assert_equal "$(cat "${STATE}/clock")" 29
         refute_output --partial 'cannot inventory owned window'
         refute_output --partial 'keeping ownership evidence'
         [ ! -d "$(cat "${STATE}/window-directory")" ]
@@ -4740,7 +4740,7 @@ STUB
     chmod +x "${STUBS}/sleep"
 }
 
-@test "#663: late sweep escalation respects the shared four-second deadline" {
+@test "#663: late sweep escalation respects the shared cleanup deadline" {
     _auto_window_tools
     local delay=0
     if [[ "${WORKTOOL_STRESS:-}" == 1 ]]; then delay=3.2; fi
@@ -4760,7 +4760,7 @@ STUB
 set -euo pipefail
 if [[ "$*" == '-e -o pid=,ppid=,comm=' && -f "${FAKE_STATE_DIR}/window-directory" ]]; then
     read -r now <"${FAKE_STATE_DIR}/clock"
-    if (( now < 2 )); then
+    if (( now < 8 )); then
         printf '1 0 init\n900 1 ghostty\n'
         exit 0
     fi
@@ -4774,7 +4774,7 @@ printf '%s\n' "$*" >>"${FAKE_STATE_DIR}/closed"
 STUB
     run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
     assert_failure 1
-    assert_equal "$(cat "${STATE}/clock")" 4
+    assert_equal "$(cat "${STATE}/clock")" 10
     assert_equal "$(cat "${STATE}/closed")" $'-HUP -- -4240\n-TERM -- -4240'
     [ -f "$(cat "${STATE}/window-directory")/before" ]
     [ -f "$(_backup_dir)/manifest" ]
@@ -4817,8 +4817,8 @@ _712_deadline_tools() {
 set -euo pipefail
 if [[ "$*" == /proc/4240/cwd ]]; then
     read -r now <"${FAKE_STATE_DIR}/clock"
-    if (( now > 0 && now < 9 )); then
-        printf '9\n' >"${FAKE_STATE_DIR}/clock"
+    if (( now > 0 && now < 19 )); then
+        printf '19\n' >"${FAKE_STATE_DIR}/clock"
         exit "${FAKE_DEADLINE_RC}"
     fi
 fi
@@ -5731,4 +5731,53 @@ _output_record() {
         run env PATH="$(_path_without "${_p}")" "${REALBOX}" --allow-real-box 5.3
         refute_output --partial "${_p} not found on PATH"
     done
+}
+
+@test "#1203: apply finds a Ghostty window that appears after fifteen seconds" {
+    _auto_window_tools
+    _control_window_clock
+    _realbox_quiet 5.2.1
+    cp "${STUBS}/ps" "${STATE}/delayed-ps"
+    cat >"${STUBS}/ps" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == '-e -o pid=,ppid=,comm=' && -f "${FAKE_STATE_DIR}/window-directory" ]]; then
+    read -r now <"${FAKE_STATE_DIR}/clock"
+    if (( now < 15 )); then
+        printf '1 0 init\n900 1 ghostty\n'
+        exit 0
+    fi
+fi
+exec "${FAKE_STATE_DIR}/delayed-ps" "$@"
+STUB
+
+    run "${REALBOX}" --allow-real-box 5.2.2 </dev/null
+    assert_success
+    assert_line --partial 'window-evidence: pid=4242 comm=fish'
+    assert_equal "$(cat "${STATE}/closed")" '-HUP -- -4240'
+}
+
+@test "#1203: restore confirms its owned session is empty after a cleanup delay" {
+    _auto_window_tools
+    _control_window_clock
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    rm "${STATE}/closed"
+    cp "${STUBS}/kill" "${STATE}/restore-kill"
+    cat >"${STUBS}/kill" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+read -r now <"${FAKE_STATE_DIR}/clock"
+printf '%s\n' "$((now + 6))" >"${FAKE_STATE_DIR}/clock"
+exec "${FAKE_STATE_DIR}/restore-kill" "$@"
+STUB
+
+    run "${REALBOX}" --allow-real-box 5.2.3 </dev/null
+    assert_success
+    assert_line --partial 'restore-window-evidence: pid=4344'
+    assert_line 'restore-window-ok=1'
+    assert_line 'cleanup-rc=0'
+    assert_line 'backup-removed=1'
+    assert_equal "$(cat "${STATE}/closed")" '-HUP -- -4240'
+    [ ! -d "$(_backup_dir)" ]
 }
