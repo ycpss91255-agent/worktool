@@ -351,3 +351,54 @@ STUB
     [ ! -e "${HOME}/.local/share/applications" ]
     [ ! -e "${HOME}/.local/share/icons/distrobox" ]
 }
+
+@test "#1208: realbox 5.1 assembles the default dev box with isolated config" {
+    export REAL_JUST REAL_DISTROBOX FAKE_STATE_DIR
+    REAL_JUST="$(command -v just)"
+    REAL_DISTROBOX="$(command -v distrobox)"
+    FAKE_STATE_DIR="${BATS_TEST_TMPDIR}/realbox"
+    mkdir -p "${FAKE_STATE_DIR}/bin"
+    touch "${FAKE_STATE_DIR}/boxes"
+    local _tool
+    for _tool in just distrobox; do
+        ln -s "${REPO_ROOT}/test/unit/fixture/realbox_tool.sh" "${FAKE_STATE_DIR}/bin/${_tool}"
+    done
+
+    # Run the real recipes and pinned distrobox on the assemble path.
+    # Simulate listing, first enter, timing and removal after create.
+    cat >"${SHIMBIN}/just" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1 $2" == 'box assemble' ]]; then
+    "${REAL_JUST}" "$@"
+    printf 'dev\n' >"${FAKE_STATE_DIR}/boxes"
+else
+    exec "${FAKE_STATE_DIR}/bin/just" "$@"
+fi
+SHIM
+    cat >"${SHIMBIN}/distrobox" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+    list|rm) exec "${FAKE_STATE_DIR}/bin/distrobox" "$@" ;;
+    *) exec "${REAL_DISTROBOX}" "$@" ;;
+esac
+SHIM
+    chmod +x "${SHIMBIN}/just" "${SHIMBIN}/distrobox"
+
+    cd "${REPO_ROOT}"
+    unset XDG_CONFIG_HOME
+    export TMPDIR="${BATS_TEST_TMPDIR}"
+    run env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${REPO_ROOT}" \
+        "${REAL_JUST}" test realbox --allow-real-box 5.1
+    assert_success
+    assert_line 'cleanup-rc=0'
+    assert [ ! -e "${HOME}/.config/worktool/config" ]
+
+    _load_argv "$(_argv_file_of create)"
+    local _root="${HOME}/.config/herdr" _i
+    for _root in "${_root}" "/run/host${_root}"; do
+        _i="$(_index_of "type=tmpfs,\"destination=${_root}\",tmpfs-mode=0755")"
+        assert_equal "${ARGV[$((_i - 1))]}" "--mount"
+    done
+}
