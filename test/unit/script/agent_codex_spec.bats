@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# just agent codex runs Codex inside a docker container (#1163): host needs only
+# just dev agent codex runs Codex inside a docker container (#1163): host needs only
 # docker, git and just. docker is a PATH stub that records every call.
 load "${BATS_TEST_DIRNAME}/../../helper/common"
 
@@ -41,10 +41,10 @@ STUB
 
 _run_agent() {
     run env "$@" PATH="${BIN}:${PATH}" \
-        just -f "${REPO_ROOT}/justfile" agent codex -- exec hello
+        just -f "${REPO_ROOT}/justfile" dev agent codex -- exec hello
 }
 
-@test "just agent codex builds the agent image from dockerfile/Dockerfile.agent" {
+@test "just dev agent codex builds the agent image from dockerfile/Dockerfile.agent" {
     _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
     assert_success
     run grep -Fx 'CALL build' "${LOG}"
@@ -53,7 +53,7 @@ _run_agent() {
     assert_success
 }
 
-@test "just agent codex needs no codex binary on the host and runs it in docker run" {
+@test "just dev agent codex needs no codex binary on the host and runs it in docker run" {
     _run_agent CODEX_HOME="${BATS_TEST_TMPDIR}/ch"
     assert_success
     run grep -Fx 'CALL run' "${LOG}"
@@ -194,7 +194,7 @@ STUB
 }
 
 @test "codex.sh --help documents the container launch" {
-    run "${REPO_ROOT}/script/agent/codex.sh" --help
+    run just -f "${REPO_ROOT}/justfile" dev agent codex --help
     assert_success
     assert_output --partial 'docker'
 }

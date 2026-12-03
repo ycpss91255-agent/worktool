@@ -1231,6 +1231,12 @@ _changed_hook_path_map() {
 .agents/hook/lib/ready_table.awk|test/unit/hook/enforce_milestone_ready_evidence_spec.bats
 .agents/hook/enforce_milestone_gate_approval.sh|test/unit/hook/enforce_milestone_ready_evidence_spec.bats
 .agents/script/job.sh|test/unit/script/job_spec.bats
+.agents/script/justfile.dev|test/unit/justfile_spec.bats
+.agents/script/justfile.dev|test/unit/script/job_spec.bats
+.agents/script/justfile.dev|test/unit/script/agent_codex_spec.bats
+script/agent/justfile.agent|test/unit/justfile_spec.bats
+script/agent/justfile.agent|test/unit/script/agent_codex_spec.bats
+script/agent/codex.sh|test/unit/script/agent_codex_spec.bats
 .agents/script/justfile.job|test/unit/script/job_spec.bats
 .agents/script/justfile.job|test/unit/justfile_spec.bats
 .agents/script/network/wait-ubuntu-dns.sh|test/unit/script/wait_ubuntu_dns_spec.bats
