@@ -32,6 +32,7 @@ worktool 的主痛點是重建成本高（#200 定案 2）：換機、重灌、h
 測試（每一條都是可查的檔名與案例名）：
 
 - `test/unit/setup_spec.bats` 的「the ghostty block is written exactly once and a re-run is idempotent (unchanged)」：同樣的選項跑第二次，exit 0、印出 `unchanged:`、檔案內容與第一次逐字相同、受管區塊仍只有一個。
+- `test/unit/setup_spec.bats` 的「#1131: setup migrates a legacy distrobox.conf block in place and reports unchanged on repeat」：遷移舊區塊後重跑，回報 `unchanged:`。
 - `test/unit/managed_block_spec.bats` 的「re-running setup on two managed blocks gives the same refusal and writes nothing」：ghostty config 與 distrobox.conf 已有雙區塊時，同樣選項連跑兩次都 exit 1、拒絕輸出相同；原檔逐位元組不變，不寫狀態檔或另一個受管檔。
 - `test/unit/setup_spec.bats` 的「a stored user choice persists across runs; a default key is recomputed」：第二次不帶選項重跑，沿用第一次記錄的使用者選擇。
 - `test/unit/setup_spec.bats` 的「--auto-enter no with nothing managed says so」：ghostty 沒有受管區塊時執行移除，印出 `nothing to remove`，也不建立 ghostty 設定檔。這是移除之後再跑一次會落入的狀態，但本案例不是真的連跑兩次。
@@ -43,6 +44,5 @@ worktool 的主痛點是重建成本高（#200 定案 2）：換機、重灌、h
 
 - `just box assemble` 重跑時，worktool 自己沒有說 unchanged：盒子已存在的訊息來自上游 distrobox，狀態檔即使內容相同也照樣印 `recorded box home`。待補一個由 worktool 判斷並印出 unchanged 的行為與測試。
 - `just box assemble` 沒有「同樣的選項連跑兩次，狀態檔逐字相同」的案例（上面的案例只從預先寫好的檔案改寫一次）。待補。
-- `just box setup --tmux host` 的 `~/.tmux.conf` 區塊沒有連跑兩次、印出 unchanged 的案例（上面的 unchanged 案例只涵蓋 ghostty 設定檔）。待補。
 - `just box setup` 的狀態檔沒有「連跑兩次內容逐字相同」的案例。待補。
 - 尚未落地的使用者動作（M4 的 host install script、#199 的 user config 連結、之後的模組安裝）在實作時各自補上重跑案例。待補。
