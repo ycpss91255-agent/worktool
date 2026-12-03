@@ -1,4 +1,4 @@
-# Dockerfile.agent - container that runs Codex for `just agent codex` (#1163)
+# Dockerfile.agent - container that runs Codex for `just dev agent codex` (#1163)
 #
 # The host only needs docker, git and just (ADR 0011); everything Codex and
 # the repo hooks need lives here: bash, git, gh (Codex's own account, #1164) and jq (the hooks parse

@@ -137,7 +137,7 @@ const withStdout = (value, stdout) => {
 // successful failure handoff reads the failed run before the canned repair.
 const playJobResults = (role, prompt) => {
   const steps = [...prompt.matchAll(/`([^`]+)`/g)].map(match => match[1])
-  const start = steps.findIndex(cmd => cmd.includes('just job start') &&
+  const start = steps.findIndex(cmd => cmd.includes('just dev job start') &&
     (!role.startsWith('ci:') || cmd.includes('--watch --fail-fast') !== (process.env.PL_JOB_KIND === 'local')))
   if (start < 0) throw new Error('fixture: missing job start')
   let stdout = ''
@@ -149,7 +149,7 @@ const playJobResults = (role, prompt) => {
         break
       } catch (e) {
         ran.push({ cmd, rc: e.status })
-        if (e.status === 124 && cmd.includes('just job wait') && attempt < 5) continue
+        if (e.status === 124 && cmd.includes('just dev job wait') && attempt < 5) continue
         return { state: 'red', sha: 'abc', detail: `job rc ${e.status}` }
       }
     }

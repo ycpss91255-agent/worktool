@@ -247,16 +247,16 @@ _implementer_payload() {
     local cmd
     local WORKTOOL_AGENT_ROLE=pr-loop
     export WORKTOOL_AGENT_ROLE
-    for cmd in 'just test changed' 'just test' 'just test unit' 'just verify all' 'just verify realbox' 'just box assemble' 'just box bench' '.agents/script/job.sh wait gates' 'just job wait gates' 'just job start gates -- just test changed' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
+    for cmd in 'just test changed' 'just test' 'just test unit' 'just verify all' 'just verify realbox' 'just box assemble' 'just box bench' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'just dev job start gates -- just test changed' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
         _check "$cmd" true 600000
         assert_failure 2
     done
-    for cmd in 'just test lint' 'just test unit test/unit/script/job_spec.bats' 'just box assemble --dry-run' 'just job start lint -- just test lint' 'just job status gates'; do
+    for cmd in 'just test lint' 'just test unit test/unit/script/job_spec.bats' 'just box assemble --dry-run' 'just dev job start lint -- just test lint' 'just dev job status gates'; do
         _check "$cmd" null 600000
         assert_success
     done
     unset WORKTOOL_AGENT_ROLE
-    for cmd in 'just verify all' 'just verify realbox' 'just test' 'just test unit' '.agents/script/job.sh wait gates' 'just job wait gates' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
+    for cmd in 'just verify all' 'just verify realbox' 'just test' 'just test unit' '.agents/script/job.sh wait gates' 'just dev job wait gates' 'sleep 1' 'timeout 1800 gh pr checks 541 -R ycpss91255/worktool --watch'; do
         _check "$cmd" null 600000
         assert_success
     done
@@ -276,15 +276,15 @@ _implementer_payload() {
 }
 
 @test "job start detaches standalone gates but pr-loop rejects forbidden payloads" {
-    _check 'just job start gate -- just test changed'
+    _check 'just dev job start gate -- just test changed'
     assert_success
     local WORKTOOL_AGENT_ROLE=pr-loop
     export WORKTOOL_AGENT_ROLE
     local launcher payload
-    for launcher in 'just job' '.agents/script/job.sh' 'bash .agents/script/job.sh'; do
+    for launcher in 'just dev job' '.agents/script/job.sh' 'bash .agents/script/job.sh'; do
         for payload in 'just test changed' 'just test unit' 'just verify all' \
-            'just box assemble' 'just job wait gate' 'sleep 1' \
-            'timeout 1800 just test changed' 'just job start nested -- just test changed'; do
+            'just box assemble' 'just dev job wait gate' 'sleep 1' \
+            'timeout 1800 just test changed' 'just dev job start nested -- just test changed'; do
             _check "$launcher start gate -- $payload" true 600000
             assert_failure 2
             assert_output --partial 'pr-loop: delegate'
@@ -317,17 +317,17 @@ _implementer_payload() {
         for wrapper in "$cmd" "env A=1 $cmd" "bash -c '$cmd'" "sh -c 'true; $cmd'"; do
             _check "$wrapper" null 600000
             assert_failure 2
-            _check "just job start g -- $wrapper" null 600000
+            _check "just dev job start g -- $wrapper" null 600000
             assert_failure 2
         done
     done
-    for cmd in "just job start g -- bash -c 'just test lint'" \
-        "just job start g -- env A=1 just test unit test/unit/workflow_spec.bats"; do
+    for cmd in "just dev job start g -- bash -c 'just test lint'" \
+        "just dev job start g -- env A=1 just test unit test/unit/workflow_spec.bats"; do
         _check "$cmd" null 600000
         assert_success
     done
     unset WORKTOOL_AGENT_ROLE
-    _check "just job start g -- bash -c 'just test changed'" null 600000
+    _check "just dev job start g -- bash -c 'just test changed'" null 600000
     assert_success
 }
 
@@ -346,7 +346,7 @@ _implementer_payload() {
     export WORKTOOL_AGENT_ROLE
     local args cmd
     for args in '--lint' '--unit test/unit/workflow_spec.bats' '--help'; do
-        for cmd in "script/test/test.sh $args" "just job start g -- env A=1 script/test/test.sh $args"; do
+        for cmd in "script/test/test.sh $args" "just dev job start g -- env A=1 script/test/test.sh $args"; do
             _check "$cmd" null 600000
             assert_success
         done
@@ -364,7 +364,7 @@ _implementer_payload() {
     for gate in --build --guards; do
         _check "script/test/test.sh --lint $gate" null 600000
         assert_failure 2
-        _check "just job start g -- bash -c 'script/test/test.sh --lint $gate'" null 600000
+        _check "just dev job start g -- bash -c 'script/test/test.sh --lint $gate'" null 600000
         assert_failure 2
     done
 }

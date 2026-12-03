@@ -1,8 +1,16 @@
 # Build the table from just's public JSON interface, including every loaded mod.
+def relative_source:
+    .source | ltrimstr($root + "/") | split("/") |
+    reduce .[] as $part ([];
+        if $part == ".." then .[:-1]
+        elif $part == "." then .
+        else . + [$part] end) |
+    join("/");
+
 def default_kind:
     if .first != "default" or .recipes.default == null then "missing"
     elif .recipes.default.dependencies != [] then "unknown"
-    elif (.source | ltrimstr($root + "/")) as $source |
+    elif relative_source as $source |
          .recipes.default.body as $body |
          (["@just --justfile '", [["call", "source_file"]], "' --list"]) as $self |
          (["@just --justfile " + $source + " --list"]) as $literal |
@@ -11,16 +19,21 @@ def default_kind:
     elif .recipes.default.body == [["./script/test/test.sh"]] then "all"
     else "unknown" end;
 
+def modules($prefix):
+    .modules | to_entries[] |
+    ($prefix + [.key]) as $path |
+    {path: $path, module: .value}, (.value | modules($path));
+
 def module_contract:
-    .modules | to_entries | map(
-        .key as $ns | .value as $m |
-        ($m.source | ltrimstr($root + "/") | split("/") | .[:-1] | join("/") + "/") as $dir |
-        {ns: $ns, dir: $dir, cwd: $m.settings.working_directory,
+    [modules([]) |
+        .path as $path | .module as $m |
+        ($m | relative_source | split("/") | .[:-1] | join("/") + "/") as $dir |
+        {ns: $path[-1], path: ($path | join(" ")), dir: $dir, cwd: $m.settings.working_directory,
          default: ($m | default_kind), help: ($m.recipes.help != null),
-         alias: ($m.aliases.h.target == "help")});
+         alias: ($m.aliases.h.target == "help")}];
 
 def table_row:
-    "| `\(.ns)` | `\(.dir)` | " +
+    "| `\(.path)` | `\(.dir)` | " +
     (if .default == "all" then "跑全部 CI 步驟" elif .default == "list" then "列出動詞" else .default end) +
     " | " + (if .help then
         if .alias then "`help`（alias `h`）" else "`help`（無 alias `h`）" end
@@ -46,7 +59,8 @@ module_contract as $modules |
 ([$modules[] | table_row] | sort) as $actual |
 ([$structure | split("| 命名空間 |")[1] | split("\n\n")[0] | split("\n")[] |
     select(startswith("| `"))] | sort) as $documented |
-if $actual != $documented then error("namespace rules: structure table differs from modules")
+if $actual != $documented then
+    error("namespace rules: missing rows \($actual - $documented); extra rows \($documented - $actual)")
 else
     (design_contract // error("namespace rules: cannot parse design rule 5")) as $policy |
     if $policy.defaults and

@@ -147,7 +147,7 @@ const LOCAL_TEST_RULES = A.gates
 const PUSH_HISTORY_RULES = `Never rewrite pushed commits: no rebase, amend, reset, or force push of pushed history. The only exception is the commit-email remedy from #234: rewrite pushed commits only to fix a non-noreply author, then push with --force-with-lease. Only add new commits; sync with ${BASE} by merging.`
 const PR_BODY_RULES = 'Never write commit lists, head SHAs, push status or workflow-will-take-over lines in the human-written PR body (including equivalent prose such as 尚未推送 or 由 workflow 接手). The workflow alone owns the machine section between <!-- pr-loop:auto:start --> and <!-- pr-loop:auto:end -->. Never create empty metadata-only commits; fix PR text with gh pr edit --body-file instead, preserving the machine section.'
 const COMMON_GUARDRAILS = `
-Repo: ${REPO_DIR} (branch main is protected: ci-passed required, merge only via PR). Work ONLY inside ${WT}; never touch another checkout or worktree. Rules: ${PR_BODY_RULES} one issue = one PR, one thing; TDD (tests FIRST, show RED then GREEN in your report); tests run ONLY in Docker via the just interface (${GATES}) - never bats on the host, never install anything on the host. ${LOCAL_TEST_RULES} ${PUSH_HISTORY_RULES} Commits/code/comments English; issue/PR/docs zh-TW; NO emoji; no new "# shellcheck disable"; functions < 50 lines; every user action goes through just (thin forwarder recipe; the SCRIPT owns --help/validation, parses the whole command line before serving help, "unknown option '<x>' (see --help)" exit 2 - copy script/box/assemble.sh + script/box/justfile.box). All gh calls pass --repo ${REPO}. Long gates run only through the job interface (just job start, then foreground just job wait --max-seconds 540 calls) in the stage that owns them; never as one long foreground call, never with Monitor or background tool calls. Review notes, round evidence and coordination notes go to PR comments or the gitignored .agents/state/. Never commit these notes into the repo. doc/evidence/ is only for acceptance evidence. Never merge a PR. End the final paragraph of every commit message with Refs: #${A.issue}. For multiple issues, use one Refs: #<issue> line per issue.`
+Repo: ${REPO_DIR} (branch main is protected: ci-passed required, merge only via PR). Work ONLY inside ${WT}; never touch another checkout or worktree. Rules: ${PR_BODY_RULES} one issue = one PR, one thing; TDD (tests FIRST, show RED then GREEN in your report); tests run ONLY in Docker via the just interface (${GATES}) - never bats on the host, never install anything on the host. ${LOCAL_TEST_RULES} ${PUSH_HISTORY_RULES} Commits/code/comments English; issue/PR/docs zh-TW; NO emoji; no new "# shellcheck disable"; functions < 50 lines; every user action goes through just (thin forwarder recipe; the SCRIPT owns --help/validation, parses the whole command line before serving help, "unknown option '<x>' (see --help)" exit 2 - copy script/box/assemble.sh + script/box/justfile.box). All gh calls pass --repo ${REPO}. Long gates run only through the job interface (just dev job start, then foreground just dev job wait --max-seconds 540 calls) in the stage that owns them; never as one long foreground call, never with Monitor or background tool calls. Review notes, round evidence and coordination notes go to PR comments or the gitignored .agents/state/. Never commit these notes into the repo. doc/evidence/ is only for acceptance evidence. Never merge a PR. End the final paragraph of every commit message with Refs: #${A.issue}. For multiple issues, use one Refs: #<issue> line per issue.`
 const SKILL_LOAD = {
   claude: 'Before planning or editing, use the Skill tool to load the tdd skill first and follow it.',
   codex: 'Before planning or editing, read .agents/skills/tdd/SKILL.md first and follow it.',
@@ -223,11 +223,11 @@ const nextJobName = (stage) => `${A.runTag}-${stage}-${++jobCounter}`
 const jobInstructions = (stage, commands, checkFailure = false) => `In ${WT}, without WORKTOOL_AGENT_ROLE set, run these as foreground Bash calls:
 ${commands.map(cmd => {
   const name = nextJobName(stage)
-  const wait = `just job wait ${sq(name)} --max-seconds 540`
+  const wait = `just dev job wait ${sq(name)} --max-seconds 540`
   const result = checkFailure
     ? `(rc=0; ${wait} || rc=$?; if [ "$rc" -eq 1 ]; then printf '%s\\n' CI_CHECK_FAILED; else exit "$rc"; fi)`
     : wait
-  return `\`cd ${sq(WT)} && just job start ${sq(name)} -- ${cmd}\` then \`cd ${sq(WT)} && ${result}\``
+  return `\`cd ${sq(WT)} && just dev job start ${sq(name)} -- ${cmd}\` then \`cd ${sq(WT)} && ${result}\``
 }).join('\n')}
 Set Bash tool timeout: 600000 for every start and wait call. Make at most 6 wait calls per job, each as a separate foreground Bash call. A wait exit 124 means still running: re-wait with the same job name and --max-seconds 540. Do not restart the job. job.sh wait prints only a result and log tail or failure section. Never poll status, tail -f, read whole logs, use Monitor or background tool calls. If start fails or ${checkFailure ? 'the wait wrapper' : 'wait'} exits anything other than 0 or 124, stop immediately and return state red with only the failure summary. After the sixth running result, return red with exhausted rc 124 and the job name. ${checkFailure ? 'Always run the entire wait wrapper, including on rc 124 retries. The wait wrapper emits CI_CHECK_FAILED for checks rc 1 and exits 0 only to hand off control: this is not green. On that marker, immediately enter the failed-check log reading and TDD repair flow below. Without the marker, exit 0 means checks passed.' : 'Return green only when every wait exits 0.'} `
 const gateStage = (stage) => agent(`${jobInstructions(`pr-loop-${A.issue}-${stage}`, GATE_COMMANDS)} Only collect gates; never edit, commit or push.`, {
@@ -598,7 +598,7 @@ Return its stdout verbatim in evidence, even when it contains errors. Do not inf
 
 // Probe the branch before choosing fresh implementation or resume.
 const prepared = await agent(`${IMPLEMENTER === 'codex' ? CODEX_RULES : GUARDRAILS}
-Run this script blocking in the foreground; return stdout verbatim in state. Only recreate the named worktree if absent; never alter another worktree, implement, push or rewrite history. Check just job help in the target worktree before choosing any next stage:
+Run this script blocking in the foreground; return stdout verbatim in state. Only recreate the named worktree if absent; never alter another worktree, implement, push or rewrite history. Check just dev job help in the target worktree before choosing any next stage:
 \`cd ${sq(REPO_DIR)} && {
 if git show-ref --verify --quiet ${sq(`refs/heads/${A.branch}`)}; then
   if [ ! -e ${sq(WT)} ]; then
@@ -616,7 +616,7 @@ if git show-ref --verify --quiet ${sq(`refs/heads/${A.branch}`)}; then
   cd ${sq(WT)} &&
   [ "$(git rev-parse --path-format=absolute --git-common-dir)" = "$common" ] &&
   [ "$(git branch --show-current)" = ${sq(A.branch)} ] || exit 1
-  if ! just job help >/dev/null 2>&1; then printf missing-job; exit 0; fi
+  if ! just dev job help >/dev/null 2>&1; then printf missing-job; exit 0; fi
   status=$(git status --porcelain) || exit 1
   previous_rc=0
   ${IMPLEMENTER === 'codex' ? `if [ -e ${sq(`${SCRATCH}/implement.rc`)} ]; then
@@ -643,7 +643,7 @@ else
   probe=$(mktemp -d) || exit 1
   trap 'rm -rf -- "$probe"' EXIT
   git archive ${sq(`origin/${BASE}`)} | tar -x -C "$probe" || exit 1
-  if ! (cd "$probe" && just job help) >/dev/null 2>&1; then
+  if ! (cd "$probe" && just dev job help) >/dev/null 2>&1; then
     printf missing-job; exit 0
   fi
   rm -rf -- "$probe" || exit 1

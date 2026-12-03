@@ -113,8 +113,8 @@ teardown() {
     assert_failure 1
     assert_output --partial 'failed (exit 1)'
 }
-@test "bare just job lists the shared runner actions" {
-    run just -f "${REPO_ROOT}/justfile" job
+@test "bare just dev job lists the shared runner actions" {
+    run just -f "${REPO_ROOT}/justfile" dev job
     assert_success
     assert_output --partial 'start'
     assert_output --partial 'wait'

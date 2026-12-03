@@ -398,9 +398,11 @@ _pl_job_results() {
     mkdir -p "${root}/src" "${root}/worktree/n" "${root}/bin"
     cat > "${root}/bin/just" <<'SH'
 #!/bin/sh
-case "$2" in
+[ "$1" = dev ] && [ "$2" = job ] || exit 1
+case "$3" in
     start) exit "${PL_JOB_START_RC:-0}" ;;
     wait) exit "${PL_JOB_WAIT_RC:-0}" ;;
+    *) exit 1 ;;
 esac
 SH
     printf '#!/bin/sh\nprintf "failed run log\\n"\n' > "${root}/bin/gh"
@@ -433,7 +435,7 @@ SH
         assert_success
         run jq -e --argjson rc "${rc}" '.error == null and .result.ciState == "red" and
             ([.ran[] | select(.cmd | startswith("gh run view "))] | length == 0) and
-            ([.ran[] | select(.cmd | contains("just job wait"))] | length == (if $rc == 124 then 6 else 1 end))' <<<"${output}"
+            ([.ran[] | select(.cmd | contains("just dev job wait"))] | length == (if $rc == 124 then 6 else 1 end))' <<<"${output}"
         assert_success
     done
 
@@ -2880,16 +2882,28 @@ _scratch_assert_isolated() {
 }
 
 # Resume probes run against real branches/worktrees; CI/review are agent stand-ins.
+_pl_resume_job_fixture() {
+    local src="$1" body="$2"
+    mkdir -p "${src}/.agents/script"
+    printf "mod dev '.agents/script/justfile.dev'\n" >"${src}/justfile"
+    printf "mod job 'justfile.job'\n" >"${src}/.agents/script/justfile.dev"
+    printf 'help:\n    @%s\n' "$body" >"${src}/.agents/script/justfile.job"
+}
+
 _pl_resume_setup() {
     local root="${BATS_TEST_TMPDIR}"
     git init -q --bare "${root}/remote"
     git init -q "${root}/src"
     git -C "${root}/src" config user.name Tester
     git -C "${root}/src" config user.email '1+tester@users.noreply.github.com'
-    printf 'job *args:\n    @printf "job help\\n"\n' > "${root}/src/justfile"
-    mkdir -p "${root}/src/.agents/script"
-    printf '# job module\n' > "${root}/src/.agents/script/justfile.job"
-    git -C "${root}/src" add justfile .agents/script/justfile.job
+    if [[ "${1:-}" == legacy ]]; then
+        mkdir -p "${root}/src/.agents/script"
+        printf "mod job '.agents/script/justfile.job'\n" >"${root}/src/justfile"
+        printf 'help:\n    @printf "job help\\n"\n' >"${root}/src/.agents/script/justfile.job"
+    else
+        _pl_resume_job_fixture "${root}/src" 'printf "job help\n"'
+    fi
+    git -C "${root}/src" add justfile .agents/script/
     git -C "${root}/src" commit -qm initial --allow-empty
     git -C "${root}/src" branch -M main
     git -C "${root}/src" remote add origin "${root}/remote"
@@ -3892,7 +3906,7 @@ _pl_retry_run() {
     assert_success
     run jq -e '.error == null and .result.ciState == "green" and
         (.calls[] | select(.role | startswith("gates:")) | .effort == "low" and
-          (.prompt | contains("just job start") and contains("just job wait") and contains("-- just test lint`") and
+          (.prompt | contains("just dev job start") and contains("just dev job wait") and contains("-- just test lint`") and
             contains("--diff-filter=ACMR") and (contains("test changed") | not))) and
         ([.calls[].role] | index("gates:Implement") < index("publish:Implement"))' <<<"${output}"
     assert_success
@@ -3913,7 +3927,7 @@ _pl_retry_run() {
     run _pl_run '{"implementer":"claude"}'
     assert_success
     run jq -e '.calls[] | select(.role | startswith("ci:")) | .effort == "low" and
-        (.prompt | contains("just job start") and contains("just job wait") and
+        (.prompt | contains("just dev job start") and contains("just dev job wait") and
             contains("timeout 1800 gh pr checks 7 --repo o/r --watch --fail-fast") and
             (contains("Then run `timeout 1800") | not))' <<<"${output}"
     assert_success
@@ -3937,7 +3951,7 @@ _pl_retry_run() {
     run _pl_retry_run false
     assert_success
     run jq -e '.calls[] | select(.role | startswith("implement-wait:")) | .effort == "low" and
-        (.prompt | contains("just job start") and contains("-- sleep 30") and contains("just job wait"))' <<<"${output}"
+        (.prompt | contains("just dev job start") and contains("-- sleep 30") and contains("just dev job wait"))' <<<"${output}"
     assert_success
 }
 
@@ -3977,13 +3991,13 @@ _pl_retry_run() {
         ([.calls[].role] | any(startswith("implement-wait:"))) and
         ([.calls[].role] | any(startswith("gates:"))) and
         ([.calls[].role] | any(startswith("ci:"))) and
-        ([.calls[].prompt | scan("just job start \u0027([^\u0027]+)\u0027") | .[0]] as $names |
+        ([.calls[].prompt | scan("just dev job start \u0027([^\u0027]+)\u0027") | .[0]] as $names |
          ($names | length > 4) and (($names | length) == ($names | unique | length)) and
-         ($names == [$replay.calls[].prompt | scan("just job start \u0027([^\u0027]+)\u0027") | .[0]]) and
+         ($names == [$replay.calls[].prompt | scan("just dev job start \u0027([^\u0027]+)\u0027") | .[0]]) and
          all($names[]; startswith("test-run-")) and
          ([$names[] | capture("-(?<n>[0-9]+)$").n | tonumber] == [range(1; ($names | length) + 1)]) and
          ($fresh.error == null) and
-         ([$fresh.calls[].prompt | scan("just job start \u0027([^\u0027]+)\u0027") | .[0]] as $new |
+         ([$fresh.calls[].prompt | scan("just dev job start \u0027([^\u0027]+)\u0027") | .[0]] as $new |
           ($new | length) == ($names | length) and all($new[]; startswith("run-two-")) and
           (($names + $new | unique | length) == ($names + $new | length))))' <<<"${first}"
     assert_success
@@ -4106,7 +4120,7 @@ SH
     assert_success
     json="$output"
     jq -er '.calls[] | select(.role == "gates:Light") | .prompt |
-        [match("just job start \u0027[^\u0027]*\u0027 -- (.*?)` then"; "gm").captures[0].string] | join(" && ")' \
+        [match("just dev job start \u0027[^\u0027]*\u0027 -- (.*?)` then"; "gm").captures[0].string] | join(" && ")' \
         <<<"$json" > "${root}/gates.sh"
     run bash -c 'cd "$1" && PATH="$1/bin:$PATH" GATE_LOG="$1/calls" bash gates.sh' _ "${root}"
     assert_success
@@ -4137,7 +4151,7 @@ test unit test/unit/pending.bats'
     done
 }
 
-@test "pr-loop prepare blocks a base without just job before implementation (#552)" {
+@test "pr-loop prepare blocks a base without just dev job before implementation (#552)" {
     _pl_resume_setup
     local root="${BATS_TEST_TMPDIR}" json
     rm "${root}/worktree/n/justfile"
@@ -4150,7 +4164,7 @@ test unit test/unit/pending.bats'
     assert_success
     git -C "${root}/src" worktree remove --force "${root}/worktree/n"
     git -C "${root}/src" branch -D b
-    git -C "${root}/src" rm justfile .agents/script/justfile.job
+    git -C "${root}/src" rm justfile .agents/script/justfile.{dev,job}
     git -C "${root}/src" commit -qm 'Remove job interface'
     git -C "${root}/src" push -q origin main
     run _pl_resume_run '{"implementer":"claude"}'
@@ -4160,12 +4174,32 @@ test unit test/unit/pending.bats'
     assert_success
 }
 
+@test "pr-loop prepare blocks a base with only the legacy job entry" {
+    _pl_resume_setup legacy
+    local root="${BATS_TEST_TMPDIR}"
+    git -C "${root}/src" worktree remove "${root}/worktree/n"
+    git -C "${root}/src" branch -D b
+    run just --justfile "${root}/src/justfile" job help
+    assert_success
+    assert_output "job help"
+
+    run _pl_resume_run '{"implementer":"claude"}'
+    assert_success
+    local result="$output"
+    run jq -c '.result.blockingLeft' <<<"$result"
+    assert_success
+    assert_output '["base 分支缺少 job 模組，先同步 main"]'
+    run jq -e '[.calls[].role | test("^(implement|gates|gate-fix):")] | any | not' <<<"$result"
+    assert_success
+    assert [ ! -e "${root}/worktree/n" ]
+}
+
 @test "pr-loop prepare recovers after syncing a base missing job without manual cleanup (#552)" {
     _pl_resume_setup
     local root="${BATS_TEST_TMPDIR}" json
     git -C "${root}/src" worktree remove "${root}/worktree/n"
     git -C "${root}/src" branch -D b
-    git -C "${root}/src" rm justfile .agents/script/justfile.job
+    git -C "${root}/src" rm justfile .agents/script/justfile.{dev,job}
     git -C "${root}/src" commit -qm 'Remove job interface'
     git -C "${root}/src" push -q origin main
     run _pl_resume_run '{"implementer":"claude","runTag":"missing-base"}'
@@ -4173,10 +4207,8 @@ test unit test/unit/pending.bats'
     run jq -e '.result.blockingLeft == ["base 分支缺少 job 模組，先同步 main"] and
         ([.calls[].role | test("^(implement|gates|gate-fix):")] | any | not)' <<<"$output"
     assert_success
-    printf 'job *args:\n    @printf "job help\\n"\n' > "${root}/src/justfile"
-    mkdir -p "${root}/src/.agents/script"
-    printf '# job module\n' > "${root}/src/.agents/script/justfile.job"
-    git -C "${root}/src" add justfile .agents/script/justfile.job
+    _pl_resume_job_fixture "${root}/src" 'printf "job help\n"'
+    git -C "${root}/src" add justfile .agents/script/justfile.{dev,job}
     git -C "${root}/src" commit -qm 'Restore job interface'
     git -C "${root}/src" push -q origin main
     run _pl_resume_run '{"implementer":"claude","runTag":"synced-base"}'
@@ -4185,7 +4217,7 @@ test unit test/unit/pending.bats'
     run jq -e '.error == null and .result.ciState == "green" and
         ([.calls[].role | startswith("implement:")] | any)' <<<"$json"
     assert_success
-    run just --justfile "${root}/worktree/n/justfile" job help
+    run just --justfile "${root}/worktree/n/justfile" dev job help
     assert_success
 }
 
@@ -4194,8 +4226,8 @@ test unit test/unit/pending.bats'
     local root="${BATS_TEST_TMPDIR}"
     git -C "${root}/src" worktree remove "${root}/worktree/n"
     git -C "${root}/src" branch -D b
-    printf 'job *args:\n    @exit 1\n' > "${root}/src/justfile"
-    git -C "${root}/src" add justfile
+    _pl_resume_job_fixture "${root}/src" 'exit 1'
+    git -C "${root}/src" add .agents/script/justfile.job
     git -C "${root}/src" commit -qm 'Break job help'
     git -C "${root}/src" push -q origin main
     run _pl_resume_run '{"implementer":"claude"}'
@@ -4208,8 +4240,8 @@ test unit test/unit/pending.bats'
     assert [ ! -e "${root}/worktree/n" ]
     run git -C "${root}/src" worktree list --porcelain
     refute_output --partial "${root}/worktree/n"
-    printf 'job *args:\n    @printf "job help\\n"\n' > "${root}/src/justfile"
-    git -C "${root}/src" add justfile
+    _pl_resume_job_fixture "${root}/src" 'printf "job help\n"'
+    git -C "${root}/src" add .agents/script/justfile.job
     git -C "${root}/src" commit -qm 'Repair job help'
     git -C "${root}/src" push -q origin main
     run _pl_resume_run '{"implementer":"claude"}'
@@ -5015,11 +5047,11 @@ _pl_auto_job() {
     cat > "$root/bin/just" <<'SH'
 #!/bin/sh
 set -eu
-[ "$1" = job ]
-case "$2" in
+[ "$1" = dev ] && [ "$2" = job ] || exit 1
+case "$3" in
     start)
-        printf '%s\n' "$3" >> "$AUTO_ROOT/jobs"
-        shift 4
+        printf '%s\n' "$4" >> "$AUTO_ROOT/jobs"
+        shift 5
         rc=0
         "$@" > "$AUTO_ROOT/job-output" 2>/dev/null || rc=$?
         printf '%s\n' "$rc" > "$AUTO_ROOT/job-rc" ;;
@@ -5258,8 +5290,8 @@ _pl_755_fix_run() {
         run _pl_run "${extra}"
         assert_success
         run jq -e '[.calls[] | select(.role | startswith("implement:")) | .prompt] | length > 0 and all(
-            (contains("Gates run BLOCKING in the foreground") | not) and contains("just job start") and
-            contains("just job wait"))' <<<"${output}"
+            (contains("Gates run BLOCKING in the foreground") | not) and contains("just dev job start") and
+            contains("just dev job wait"))' <<<"${output}"
         assert_success
     done
 }
@@ -5271,7 +5303,7 @@ _pl_755_fix_run() {
     run _pl_no_foreground_gates "${json}"
     assert_success
     run jq -e '.calls[] | select(.role == "fix:#7:r1") | .prompt |
-        contains("just job start") and contains("just job wait") and contains("--max-seconds 540") and
+        contains("just dev job start") and contains("just dev job wait") and contains("--max-seconds 540") and
         contains("-- just test unit test/unit/x_spec.bats`")' <<<"${json}"
     assert_success
 }
@@ -5825,7 +5857,7 @@ _pl_804_run() {
             all(contains("test changed") | not)' <<<"$json"
         assert_success
         jq -er '[.calls[] | select(.role | startswith("gates:"))][0] | .prompt |
-            [match("just job start \u0027[^\u0027]*\u0027 -- (.*?)` then"; "gm").captures[0].string] | join(" && ")' \
+            [match("just dev job start \u0027[^\u0027]*\u0027 -- (.*?)` then"; "gm").captures[0].string] | join(" && ")' \
             <<<"$json" > "${root}/gates.sh"
         rm -f "${root}/calls"
         run bash -c 'cd "$1" && PATH="$1/bin:$PATH" GATE_LOG="$1/calls" bash gates.sh' _ "${root}"

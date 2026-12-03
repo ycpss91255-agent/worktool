@@ -1,0 +1,12 @@
+set working-directory := '../..'
+
+# Agent launch in Docker with its own GitHub account token.
+mod? agent '../../script/agent/justfile.agent'
+# Detached agent jobs and compact results.
+mod? job 'justfile.job'
+# Cleanup merged linked worktrees (dry-run by default).
+mod? worktree 'worktree/justfile.worktree'
+
+# List developer tools.
+default:
+    @just --justfile '{{source_file()}}' --list
