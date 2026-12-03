@@ -1397,6 +1397,34 @@ CONFIG
         'any(.result.workspaces[]; .label == $name)' <<<"${output}"
 }
 
+@test "real engine (#1135): the saved machine reports an agent from the sibling process" {
+    _start_box_herdr "${BATS_TEST_TMPDIR}/box-probe"
+    _start_host_herdr
+    _start_remote_herdr
+
+    run _box_remote_herdr machine add ci-sibling --remote-session ci --label ci-remote </dev/null
+    assert_success
+    run _box_remote_herdr --machine ci-remote agent list
+    assert_success
+    jq -e 'any(.result.agents[]; .name == "ci-remote-only-agent")' <<<"${output}"
+
+    local remote_host remote_pid box_pid
+    remote_host="$(_docker exec "${REMOTE_HERDR_CONTAINER}" hostname)"
+    assert_equal "${remote_host}" "${REMOTE_HERDR_NAME}"
+    assert [ "${remote_host}" != "$(hostname)" ]
+    assert [ "${remote_host}" != "$(_docker exec dev hostname)" ]
+
+    # docker top reports PIDs as seen by the runner, so all three PIDs
+    # are compared in the same namespace.
+    remote_pid="$(_docker top "${REMOTE_HERDR_CONTAINER}" -eo pid,args |
+        awk '$2 ~ /(^|\/)herdr$/ && $3 == "--session" && $4 == "ci" && $5 == "server" {print $1}')"
+    [[ "${remote_pid}" =~ ^[0-9]+$ ]] || fail "expected one sibling Herdr PID, got '${remote_pid}'"
+    read -r box_pid <"${BOX_HERDR_PID_FILE}"
+    assert [ "${remote_pid}" != "${box_pid}" ]
+    assert [ "${remote_pid}" != "${HOST_HERDR_PID}" ]
+    diagnostic_lines remote-herdr "hostname=${remote_host}; pid=${remote_pid}; box pid=${box_pid}; runner pid=${HOST_HERDR_PID}"
+}
+
 # --- (f) idempotency: assembling again neither errors nor duplicates ---------
 
 @test "real engine: a second assemble.sh run exits 0 and does not duplicate the dev box" {
