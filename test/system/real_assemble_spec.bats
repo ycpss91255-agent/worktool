@@ -369,7 +369,7 @@ STUB
     cat >"${SHIMBIN}/just" <<'SHIM'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1 $2" == 'box assemble' ]]; then
+if [[ "${1:-} ${2:-}" == 'box assemble' ]]; then
     "${REAL_JUST}" "$@"
     printf 'dev\n' >"${FAKE_STATE_DIR}/boxes"
 else
