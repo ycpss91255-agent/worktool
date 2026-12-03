@@ -5756,3 +5756,28 @@ STUB
     assert_line --partial 'window-evidence: pid=4242 comm=fish'
     assert_equal "$(cat "${STATE}/closed")" '-HUP -- -4240'
 }
+
+@test "#1203: restore confirms its owned session is empty after a cleanup delay" {
+    _auto_window_tools
+    _control_window_clock
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    rm "${STATE}/closed"
+    cp "${STUBS}/kill" "${STATE}/restore-kill"
+    cat >"${STUBS}/kill" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+read -r now <"${FAKE_STATE_DIR}/clock"
+printf '%s\n' "$((now + 6))" >"${FAKE_STATE_DIR}/clock"
+exec "${FAKE_STATE_DIR}/restore-kill" "$@"
+STUB
+
+    run "${REALBOX}" --allow-real-box 5.2.3 </dev/null
+    assert_success
+    assert_line --partial 'restore-window-evidence: pid=4344'
+    assert_line 'restore-window-ok=1'
+    assert_line 'cleanup-rc=0'
+    assert_line 'backup-removed=1'
+    assert_equal "$(cat "${STATE}/closed")" '-HUP -- -4240'
+    [ ! -d "$(_backup_dir)" ]
+}
