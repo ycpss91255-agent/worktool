@@ -1105,7 +1105,7 @@ prereq-ok
       [WARN] manual check: inspect <本輪 window.* 目錄>/before and process cwd/ancestry; confirm the owned window is closed, save evidence, then remove <本輪 window.* 目錄> and retry 5.2.3
       ```
       5.2.3 即使已成功還原設定與確認還原視窗，只要備份內仍有保留的 `window.*` 所有權目錄，就不刪除備份並回非零；須先人工確認該視窗已關閉、保存所需證據並移除對應目錄，才能重跑 5.2.3 完成清理。本輪結束最後印「請維護者自行判斷開窗是否順暢（主觀項目，不影響 rc）。」
-      `box-state` 分別回報盒 HOME 與 `.config/herdr` 是否存在。盒內預設 socket 存在時，5.2.3 先核對本輪所有權並嘗試停止 herdr server。若停止失敗，會在同一個盒子內探測該 socket；只有確認連線遭拒（`ECONNREFUSED`）才會繼續移除盒子，並隨本輪 HOME 清掉殘留 socket。探測無法確認時保留盒子與備份供重試。以下 stdout 以 Docker start stub 建立盒 HOME 與 herdr 目錄作為示例；實際路徑、PID、namespace 與狀態值依本輪而異。
+      `box-state` 分別回報盒 HOME 與 `.config/herdr` 是否存在。盒內預設 socket 存在時，5.2.3 先核對本輪所有權並嘗試停止 herdr server。若停止失敗，會確認該盒子已停止，或在盒內探測該 socket 並確認連線遭拒（`ECONNREFUSED`），才繼續移除盒子，並隨本輪 HOME 清掉殘留 socket。探測無法確認時保留盒子與備份供重試。以下 stdout 以 Docker start stub 建立盒 HOME 與 herdr 目錄作為示例；實際路徑、PID、namespace 與狀態值依本輪而異。
       輸出類型：動態示例；真機識別與數值依本輪，測試替身明列值、狀態順序及結束碼固定。
       ````text stdout
       backup-covers=5/5

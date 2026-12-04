@@ -392,7 +392,7 @@ _drop_owned_box() {
 # Address the confirmed container ID and the run-private default socket.
 # Wait for the socket to disappear before removal can hide a failed stop.
 _stop_owned_herdr() {
-    local dir="$1" allow_stale="${2:-}" home manager id current_id uid gid deadline probe rc=0
+    local dir="$1" allow_stale="${2:-}" home manager id current_id uid gid deadline state probe rc=0
     home="$(_owned_box_home "${dir}")"
     if [[ -f "${dir}/rootless-home" && ( -e "${home}" || -L "${home}" ) ]]; then
         _rootless_home_owned "${dir}" || return 1
@@ -419,6 +419,12 @@ _stop_owned_herdr() {
         env -u HERDR_SESSION -u HERDR_ENV "HERDR_SOCKET_PATH=${socket}" herdr server stop \
         </dev/null >&2; then
         [[ "${allow_stale}" == allow-stale ]] || return 1
+        # An exited container cannot run an exec probe or its herdr server.
+        if state="$(guard_timed "${TIMEOUT_SHORT}" "${manager}" inspect --format '{{.State.Status}}' "${id}" </dev/null)" &&
+            [[ "${state}" == exited || "${state}" == stopped ]]; then
+            log_info "owned box is stopped; removing the herdr socket with the box HOME"
+            return 0
+        fi
         # Probe as the same user in the same container. Ubuntu's perl-base
         # exposes the connect errno without relying on herdr's error wording.
         # Use a relative socket name to stay within the Unix path limit.
