@@ -331,7 +331,7 @@ _prepare_host_herdr_mount() (
             return 1
         fi
         if ! identity="$(stat -c '%d:%i' -- "${path}")" ||
-            ! printf '%s\n' "${identity}" >"${dir}/host-herdr-${name}"; then
+            ! printf '%s\n%s\0' "${identity}" "${path}" >"${dir}/host-herdr-${name}"; then
             rmdir -- "${path}" || log_warn "could not remove ${path}"
             guard_fail "cannot record ownership of ${path}"
             return 1
@@ -340,20 +340,29 @@ _prepare_host_herdr_mount() (
 )
 
 _cleanup_host_herdr_dir() {
-    local marker="$1/host-herdr-$2" path="${HOME%/}/.config" identity
+    local marker="$1/host-herdr-$2" path="${HOME%/}/.config" identity recorded recorded_path
     [[ -e "${marker}" || -L "${marker}" ]] || return 0
     if [[ "$2" == herdr ]]; then path+=/herdr; fi
+    if [[ ! -f "${marker}" || -L "${marker}" ]] ||
+        ! { IFS= read -r recorded && IFS= read -r -d '' recorded_path; } <"${marker}" ||
+        [[ "${recorded_path}" != "${path}" ]]; then
+        guard_fail "cannot verify the original host Herdr path from ${marker}"
+        return 1
+    fi
     if [[ -e "${path}" || -L "${path}" ]]; then
-        if [[ ! -f "${marker}" || -L "${marker}" ||
-            ! -d "${path}" || -L "${path}" ]] ||
+        if [[ ! -d "${path}" || -L "${path}" ]] ||
             ! identity="$(stat -c '%d:%i' -- "${path}")" ||
-            [[ "${identity}" != "$(<"${marker}")" ]]; then
+            [[ "${identity}" != "${recorded}" ]]; then
             guard_fail "cannot confirm ownership of host Herdr directory: ${path}"
             return 1
         fi
         rmdir -- "${path}" || { guard_fail "cannot remove host Herdr directory: ${path}"; return 1; }
     fi
     rm -f -- "${marker}"
+}
+
+_cleanup_host_herdr_mount() {
+    _cleanup_host_herdr_dir "$1" herdr && _cleanup_host_herdr_dir "$1" config
 }
 
 # Keep the actual assemble result even when supervision returns a signal.
@@ -684,11 +693,7 @@ _51_cleanup() {
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _owned_box_home_cleanup "${_51_W}" || _crc=1
         _host_state_cleanup "${_51_W}" || _crc=1
-        if _cleanup_host_herdr_dir "${_51_W}" herdr; then
-            _cleanup_host_herdr_dir "${_51_W}" config || _crc=1
-        else
-            _crc=1
-        fi
+        _cleanup_host_herdr_mount "${_51_W}" || _crc=1
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         rm -rf -- "${_51_W}" || _crc=1
@@ -1621,9 +1626,7 @@ _52_step3_restore() {
     printf 'restore-rc=%s\n' "${_rrc}"
     [[ "${_rrc}" -eq 0 ]] \
         || { guard_fail "just box setup --auto-enter no exited ${_rrc}"; _rc=1; }
-    _cleanup_host_herdr_dir "${CFGBK_B}" herdr || _rc=1
-    cfgbk_restore_all || _rc=1
-    _cleanup_host_herdr_dir "${CFGBK_B}" config || _rc=1
+    cfgbk_restore_all _cleanup_host_herdr_mount "${CFGBK_B}" || _rc=1
     if [[ "${_rc}" -eq 0 ]]; then printf 'restore-files-ok=1\n'; else printf 'restore-files-ok=0\n'; fi
     if [[ "${_rc}" -eq 0 ]]; then
         _52_report_restore_window || _rc=$?

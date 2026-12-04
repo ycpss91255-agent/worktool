@@ -52,6 +52,7 @@ cfgbk_label_of() {
 
 # Both Ghostty files share a directory. Remove newly created files before
 # restoring either absent directory, so the sibling cannot obstruct rmdir.
+# An optional cleanup command runs before the parent directory mtime restore.
 cfgbk_restore_all() {
     local _n _s _p _rc=0
     cfgbk_restore_preflight || return 1
@@ -65,6 +66,7 @@ cfgbk_restore_all() {
     for _n in "${CFGBK_NAMES[@]}"; do
         cfgbk_restore_one "${_n}" || _rc=1
     done
+    if [[ "$#" -gt 0 ]]; then "$@" || return 1; fi
     cfgbk_restore_dirs || _rc=1
     return "${_rc}"
 }
