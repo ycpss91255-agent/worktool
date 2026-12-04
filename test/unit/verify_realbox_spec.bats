@@ -545,7 +545,7 @@ setup() {
     _prepare_realbox_tools
 }
 
-@test "5.2: missing Ghostty refuses every step before backups or config writes" {
+@test "5.2: missing Ghostty refuses the full chain, backup and apply before writes" {
     local _path="${BATS_TEST_TMPDIR}/no-ghostty" _tool _item
     mkdir -p "${_path}"
     for _tool in bash dirname awk distrobox just timeout grep cut sort mkdir find cmp sha256sum cp mv rm readlink id rmdir cat ps; do
@@ -555,7 +555,7 @@ setup() {
     printf 'set -g status off\n' >"${HOME}/.tmux.conf"
     printf 'font-size = 14\n' >"${HOME}/.config/ghostty/config.ghostty"
     cp -a "${HOME}" "${STATE}/baseline-home"
-    for _item in 5.2 5.2.1 5.2.2 5.2.3; do
+    for _item in 5.2 5.2.1 5.2.2; do
         run env PATH="${_path}" "${REALBOX}" --allow-real-box "${_item}"
         assert_failure 3
         assert_output --partial '[UNAVAILABLE] realbox.sh: ghostty not found on PATH'
@@ -4703,7 +4703,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in gapplication sleep kill; do
+    for tool in ghostty gapplication sleep kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"

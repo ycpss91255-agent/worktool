@@ -193,7 +193,7 @@ Options:
 
 Exit: 0 pass, 1 a check failed, 2 bad command line or missing --allow-real-box,
 3 inconclusive or not runnable here, when any of these holds:
-  - a required tool is unavailable (including 5.2.3's window tools);
+  - a required tool is unavailable;
   - the 5.1 bench reports a busy host;
   - 5.2 needs an unlocked desktop with a usable display;
   - in 5.2, 5.2.2 or 5.2.3, the Ghostty window IPC is unavailable,
@@ -201,6 +201,15 @@ Exit: 0 pass, 1 a check failed, 2 bad command line or missing --allow-real-box,
     or window ownership cannot be determined;
   - a 5.4 bench cell is inconclusive (interrupt-matrix: INCONCLUSIVE).
 Cleanup failure takes precedence over an inconclusive bench (exit 1).
+
+5.2.3 tool preflight:
+  - Disk restore: distrobox just timeout awk sha256sum grep cut readlink cp rm
+    rmdir mkdir id ps find cmp stat touch date, plus mktemp for the run guard.
+    If any is missing, disk restore does not start and applied configs stay in place.
+  - Window verification: ghostty gapplication sleep and external kill (also
+    uses mktemp). This stage runs after disk restore only when the backup has
+    processes-before. A missing window tool leaves verification inconclusive
+    (restore-files-ok=1, restore-window-ok=0).
 EOF
 }
 
@@ -992,7 +1001,7 @@ EOF
 # Request reload through the GTK action before requesting the new window.
 # IPC delivery alone is insufficient: the new shell must pass namespace checks.
 _52_window_require_tools() {
-    guard_require gapplication mktemp sleep || return $?
+    guard_require ghostty gapplication mktemp sleep || return $?
     type -P kill >/dev/null || {
         printf '[UNAVAILABLE] %s: kill not found on PATH (external binary required)\n' "${0##*/}" >&2
         return 3
@@ -1532,7 +1541,7 @@ _52_report_restore_window() {
 }
 
 _52_restore_require_tools() {
-    guard_require ghostty distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id \
+    guard_require distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id \
         ps find cmp stat touch date || return $?
 }
 
