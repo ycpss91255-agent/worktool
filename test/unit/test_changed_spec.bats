@@ -100,6 +100,27 @@ _remove_exact_row() {
         --ci-lint '--ci-unit test/unit/example_spec.bats')"
 }
 
+@test "test.sh --changed defers rootless changes to their dedicated runner and still runs unit specs" {
+    local rootless_dir=test/system/rootless
+    mkdir -p "${TEMP_REPO}/${rootless_dir}"
+    : >"${TEMP_REPO}/${rootless_dir}/example_spec.bats"
+    : >"${TEMP_REPO}/test/unit/example_spec.bats"
+    _commit_baseline
+    printf '# changed\n' >>"${TEMP_REPO}/${rootless_dir}/example_spec.bats"
+    printf '# helper\n' >"${TEMP_REPO}/${rootless_dir}/helper.bash"
+    printf '# changed\n' >>"${TEMP_REPO}/test/unit/example_spec.bats"
+
+    run bash -c 'cd "$1" && ./script/test/test.sh --changed --base main' \
+        _ "${TEMP_REPO}"
+
+    assert_success
+    assert_output --partial "由 rootless 專用入口／CI 驗證：${rootless_dir}/example_spec.bats"
+    assert_output --partial "由 rootless 專用入口／CI 驗證：${rootless_dir}/helper.bash"
+    refute_output --partial '由 CI 的 system 驗證'
+    assert_equal "$(_dispatched)" "$(printf '%s\n' \
+        --ci-lint '--ci-unit test/unit/example_spec.bats')"
+}
+
 @test "test.sh --changed runs a changed matrix spec itself after lint" {
     mkdir -p "${TEMP_REPO}/test/matrix"
     printf '@test "matrix" { true; }\n' \
