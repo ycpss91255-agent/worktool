@@ -557,6 +557,7 @@ _52_cleanup_report() {
     if [[ -f "${CFGBK_B}/manifest" ]]; then
         if ! cfgbk_restore_preflight; then
             printf 'cleanup-rc=1\n'
+            _52_next 5.2.3
             return 1
         fi
         _validated=1
@@ -565,6 +566,9 @@ _52_cleanup_report() {
     _52_step3_restore "${_validated}" || _restore_rc=$?
     [[ "${_rc}" -eq 1 ]] || _rc="${_restore_rc}"
     printf 'cleanup-rc=%s\n' "${_rc}"
+    if [[ "${_rc}" -ne 0 ]]; then
+        _52_next 5.2.3
+    fi
     return "${_rc}"
 }
 
@@ -922,6 +926,7 @@ _52_apply_require_tools() {
 
 _52_step2_apply() {
     _52_FIRST_START_FAILED=0
+    _52_APPLY_STARTED=0
     _52_apply_require_tools || return $?
     cfgbk_paths || return 1
     cfgbk_revalidate || return 1
@@ -942,18 +947,23 @@ _52_step2_apply() {
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
         _just box enter --box "${BOX}" -- true </dev/null \
         || { _52_FIRST_START_FAILED=1; guard_fail "just box enter failed during first start"; return 1; }
+    _52_APPLY_STARTED=1
     guard_timed "${TIMEOUT_SHORT}" ps -e -o pid=,comm= >"${CFGBK_B}/processes-before" \
         || { guard_fail "cannot inventory processes before setup"; return 1; }
     _just box setup --terminal ghostty --auto-enter yes --box "${MANIFEST_BOX}" \
-        || { guard_fail "just box setup failed -- run 5.2.3 to restore"; return 1; }
-    _just box status || { guard_fail "just box status failed -- run 5.2.3 to restore"; return 1; }
+        || { guard_fail "just box setup failed"; return 1; }
+    _just box status || { guard_fail "just box status failed"; return 1; }
     printf 'setup-rc=0\n'
     # The claim no exit code and no `status` line can make: the maintainer's
     # own lines are still in every file this apply just wrote. Checked HERE,
     # before step 3 restores anything, or the restore would hide the damage
     # it was only supposed to undo.
     cfgbk_report_user_content after-apply \
-        || { guard_fail "the apply destroyed user content -- run 5.2.3 to restore it from the backup"; return 1; }
+        || { guard_fail "the apply destroyed user content"; return 1; }
+}
+
+_52_next() {
+    log_warn "Next: just test realbox --allow-real-box $1"
 }
 
 # Keep the backup and applied config on normal return; interrupts must restore.
@@ -968,6 +978,10 @@ _52_apply_only() {
         _cleanup_pop_run || _rc=1
     else
         _cleanup_drop
+        if [[ "${_rc}" -ne 0 && "${_52_APPLY_STARTED}" -eq 1 ]]; then
+            _52_next 5.2.3
+            log_warn "After restore succeeds: just test realbox --allow-real-box 5.2.1"
+        fi
     fi
     return "${_rc}"
 }
@@ -1392,11 +1406,11 @@ _52_auto_window() {
 _52_dev_namespace() {
     local _manager _ns
     _manager="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}")" \
-        || { guard_fail "cannot resolve dev container engine; check distrobox config and re-run 5.2"; return 1; }
+        || { guard_fail "cannot resolve dev container engine; check distrobox config"; return 1; }
     _ns="$(guard_timed "${TIMEOUT_SHORT}" "${_manager}" exec "${BOX}" readlink /proc/self/ns/mnt)" \
-        || { guard_fail "cannot read dev mount namespace; check the container engine and re-run 5.2"; return 1; }
+        || { guard_fail "cannot read dev mount namespace; check the container engine"; return 1; }
     [[ "${_ns}" =~ ^mnt:\[[0-9]+\]$ ]] \
-        || { guard_fail "invalid dev mount namespace; check the running box and re-run 5.2"; return 1; }
+        || { guard_fail "invalid dev mount namespace; check the running box"; return 1; }
     printf '%s\n' "${_ns}"
 }
 
@@ -1518,7 +1532,7 @@ _52_report_restore_window() {
     local rc=0
     _52_window_require_tools || rc=$?
     if [[ "${rc}" -ne 0 ]]; then
-        log_warn "config restored, but the window check could not run; install the missing tools and retry 5.2.3"
+        log_warn "config restored, but the window check could not run; install the missing tools"
         printf 'restore-window-ok=0\n'
         return "${rc}"
     fi
@@ -1587,7 +1601,10 @@ _52_step3_restore() {
     _52_windows_closed || _rc=1
 
     if [[ "${_rc}" -ne 0 ]]; then
-        printf 'backup kept at %s -- fix the errors above and re-run 5.2.3\n' "${CFGBK_B}"
+        printf 'backup kept at %s\n' "${CFGBK_B}"
+        if [[ "${_rc}" -eq 3 ]]; then
+            log_warn "Config files restored and box cleanup completed; restore window verification is pending."
+        fi
         return "${_rc}"
     fi
     # Only claim the backup is gone once the removal actually succeeded.
@@ -1675,7 +1692,7 @@ _52_session_active_or_refuse() {
     done <<<"${_props}"
     [[ -n "${_active}" || -n "${_state}" ]] || return 0
     if [[ "${_active}" != yes || "${_state}" != active ]]; then
-        printf '[INCONCLUSIVE] item 5.2: graphical session %s is not active (Active=%s State=%s); switch back to it and re-run\n' \
+        printf '[INCONCLUSIVE] item 5.2: graphical session %s is not active (Active=%s State=%s)\n' \
             "${_id}" "${_active:-?}" "${_state:-?}" >&2
         return 3
     fi
@@ -1690,14 +1707,14 @@ _52_desktop_preflight() {
     fi
     if [[ -z "${XDG_SESSION_ID:-}" && "${_locked}" != yes && "${_locked}" != no ]]; then
         if ! _52_unlocked_graphical_session; then
-            printf '[INCONCLUSIVE] item 5.2: cannot confirm an unlocked graphical session for this user; unlock the desktop and re-run\n' >&2
+            printf '[INCONCLUSIVE] item 5.2: cannot confirm an unlocked graphical session for this user\n' >&2
             return 3
         fi
         _locked=no
     fi
     case "${_locked}" in
         yes)
-            printf '[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed, unlock and re-run\n' >&2
+            printf '[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed\n' >&2
             return 3
             ;;
         no) ;;
@@ -1705,7 +1722,7 @@ _52_desktop_preflight() {
     esac
     _52_session_active_or_refuse || return $?
     if ! _52_has_display; then
-        printf '[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed, re-run from its graphical session\n' >&2
+        printf '[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed\n' >&2
         return 3
     fi
 }
@@ -1717,7 +1734,12 @@ _52_require_tools() {
 }
 
 item_52() {
-    _52_desktop_preflight || return $?
+    local _rc=0 _crc=0
+    _52_desktop_preflight || {
+        _rc=$?
+        _52_next 5.2
+        return "${_rc}"
+    }
     _52_require_tools || return $?
     cfgbk_paths || return 1
     _52_step1_backup || return $?
@@ -1725,20 +1747,22 @@ item_52() {
     # that undoes anything - the config may already be applied by the time we
     # are interrupted, so it must run on EXIT / INT / TERM / HUP too.
     _cleanup_push 52-restore
-    local _rc=0
     _52_step2_apply || _rc=$?
     if [[ "${_rc}" -eq 0 ]]; then
         _52_confirm_window || _rc=$?
     fi
-    _cleanup_pop_run || {
-        local _crc=$?
-        printf 'incomplete=1 (run 5.2.3 now: it restores the config and removes the box this run created)\n' >&2
+    _cleanup_pop_run || _crc=$?
+    if [[ "${_crc}" -ne 0 ]]; then
+        printf 'incomplete=1\n' >&2
+        log_warn "After restore succeeds: just test realbox --allow-real-box 5.2"
         if [[ "${_crc}" -eq 3 && "${_rc}" -ne 1 ]]; then
             _rc=3
         else
             _rc=1
         fi
-    }
+    elif [[ "${_rc}" -ne 0 ]]; then
+        _52_next 5.2
+    fi
     return "${_rc}"
 }
 
