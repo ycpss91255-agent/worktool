@@ -473,14 +473,14 @@ prereq-ok
     的 #152、#153、#154、#155 分別由 issue #163、#164、#162、#161
     與修復 PR #166、#165、#169、#168 接續，修復 PR 的最後判決需可合併。
     原 PR 的最後判決須為 `blocked`，其 `[claude]` 留言須指向唯一的對應
-    follow-up issue；查詢回傳的已合併修復 PR 中，恰有一個以 `Closes #`
-    指向該 issue（此查詢未分頁，唯一性限於回傳集合），
+    follow-up issue；查詢回傳的已合併修復 PR 中，恰有一個在 fenced code
+    區塊之外以行首 `Closes #` 指向該 issue（此查詢未分頁，唯一性限於回傳集合），
     且須符合上述固定配對。四個 follow-up 與四個修復 PR 各不相同
     （`distinct-follow-ups=4`、`distinct-fix-prs=4`）。留言查詢涵蓋
     所有分頁，判決取自最後一則含判決行的 `[codex]` 留言。
     逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
     合法修復鏈可包含 `blocked`；必要判決為 `blocked` 或 `NOT`、鏈為 `BAD`，
-    或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
+    或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、`jq-failed`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
     輸出類型：固定判準；查詢結果依實際回傳集合，固定配對、唯一性範圍及失敗條件依本項比對。
 - TDD 證據：`just test gate 2.2` 檢查十個 sub-issue PR 描述中
@@ -1072,7 +1072,7 @@ prereq-ok
       ```
   - [ ] 5.2 開終端即在盒內 fish，主觀無明顯延遲；一次呼叫依序備份、建盒、首次初始化、套用、確認新視窗、還原。套用期間收到 SIGINT／SIGTERM／SIGHUP 時先停止本輪子行程群組，再自行還原、清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理成功時回 130／143／129，還原或清理失敗時回 1、保留備份，單獨跑 5.2.3 重試還原。
     - 人工查核依 [M3 人類驗收清單](m3-human-review.md) 分別執行 5.2.1、5.2.2，在盒子仍存在時檢查 host herdr 隔離及完成 [VM 遠端實機證據](m3-human-review.md#vm-遠端實機證據)，最後以 5.2.3 還原。隔離人工查核需要已執行的 host herdr，VM 遠端查核需要盒內的 SSH 客戶端與 `ssh-keygen`、可用的遠端 SSH 與 herdr。兩項人工結果初始均為待驗，條件不足時各自維持待驗。
-    - 5.2.3 磁碟還原前置檢查要求 `distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id ps find cmp stat touch date`，共用執行保護另要求 `mktemp`。缺少其中任何一項會在磁碟還原前回 3，已套用的設定維持套用。磁碟還原成功且備份有 `processes-before` 時，才檢查視窗驗證工具 `ghostty gapplication sleep` 與外部 `kill`，視窗階段也會使用 `mktemp`。缺少視窗專用工具時，磁碟設定已還原，視窗驗證回報未判定。
+    - 5.2.3 磁碟還原前置檢查要求 `distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id ps find cmp stat touch date sleep`，共用執行保護另要求 `mktemp`。缺少其中任何一項會在磁碟還原前回 3，已套用的設定維持套用。磁碟還原成功且備份有 `processes-before` 時，才檢查視窗專用工具 `ghostty gapplication` 與外部 `kill`，視窗階段也會使用 `sleep` 與 `mktemp`。缺少視窗專用工具時，磁碟設定已還原，視窗驗證回報未判定。
     - 完整的 `just test realbox --allow-real-box 5.2` 在建盒、備份與 setup 套用前先檢查桌面（#529）：以 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=LockedHint --value` 查詢呼叫者的 session，查詢有 timeout。成功回 `yes` 時，stderr 印 `[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed`，exit 3；不建盒、不建立備份、不改設定。成功回 `no` 時維持原流程；有呼叫者 session 時，loginctl 缺少、查詢失敗（即使 stdout 是 `yes`）、空值或非 yes/no 時，stderr 印 `[WARN] item 5.2: cannot determine session lock state; proceeding` 並繼續，但仍須通過 display 檢查。此方法只偵測 logind 的 LockedHint；未向 logind 回報的鎖定方式無法偵測，也無法保證檢查後桌面不再鎖定。
     - session active 檢查（#1112）：鎖定檢查之後，另以有 timeout 的 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=Active --property=State` 查詢；回報 `Active` 不是 `yes` 或 `State` 不是 `active`（例如被 GDM greeter 切走、`Active=no State=online`，但 `LockedHint=no`）時，stderr 印 `[INCONCLUSIVE] item 5.2: graphical session <id> is not active (Active=... State=...)`，exit 3；完整 5.2 會印重跑命令，不建盒、不備份、不改設定。5.2.2 與 5.2.3 在開窗前同樣檢查（5.2.3 的磁碟還原仍先完成）。鎖定優先：已鎖定時仍印鎖定訊息。這次查詢失敗或 Active 與 State 皆無值時會靜默繼續。只取得其中一個值也會回 3。下述 fallback 對候選 session 要求 `Active=yes`，不查 `State`。5.3 不使用此桌面 preflight，行為不變。
     - 沒有 `XDG_SESSION_ID` 且 `self` 查不到 yes/no 時（#545），改以有 timeout 的 `loginctl list-sessions --no-legend --no-pager` 列出 session，只查 `id -u` 對應使用者的 session，再以 `show-session` 取得 `User`、`Type`、`Active`、`LockedHint`。所有查詢成功且至少一個 session 的 User 是目前 uid、Type 是 wayland／x11、Active=yes、LockedHint=no，才繼續；其他使用者的 session 不算。列表或任一同使用者 session 查詢失敗（即使有看似有效的 stdout）、找不到合格 session、鎖定或未知狀態都印 `[INCONCLUSIVE] item 5.2: cannot confirm an unlocked graphical session for this user`，exit 3，不建盒、不備份、不改設定。有一個合格 session 即可，不判斷使用者實際看的是哪個；LockedHint 仍依桌面回報，沒有回報鎖定時無法偵測。
@@ -1250,7 +1250,7 @@ prereq-ok
       `just test realbox --allow-real-box 5.4` 與 5.1 相同，保留 exit 3、不加印 `[FAIL] item 5.4 failed`；無項目或指定多項目的 realbox 遇到未判定即停止後續項目。`just test accept-all` 不執行或彙整 realbox（須在實機明確 opt-in），其 PASS 只涵蓋非實機組，不能代替 5.4 的結果；5.4 未判定須另行重跑實機入口。
     - 外層收尾等待逾時（rc=124）或停止 session 失敗（包含 cell 失敗後重試仍失敗）時 exit 1，保留本輪證據目錄，不印矩陣 PASS／INCONCLUSIVE。目錄中的 `cleanup.pid` 紀錄本輪擁有的子行程（session leader）的 PID；寫入成功時 stderr 印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=<目錄>/cleanup.pid; pid=<PID>`。若無法寫入紀錄，stderr 保留 `[ERROR] interrupt cleanup: cannot write PID record (pid=<PID>)` 錯誤，並改印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=missing; pid=<PID>`，人工復原指引也不要求檢查缺失的 `cleanup.pid`。兩種情況都會印 `[ERROR] interrupt cleanup: surviving processes in owned session <PID>:`、每個仍可執行行程的 `[ERROR] interrupt cleanup: surviving process: pid=<PID> ppid=<PPID> pgid=<PGID> sid=<SID> stat=<狀態>`，以及 `[ERROR] interrupt cleanup: manual recovery:` 指引。先檢查 capture 與成功寫入的 PID 紀錄；紀錄缺失時參考 stderr 的 PID 與行程清單，確認所有權並排除 PID 重用，再對仍存活的本輪行程群組送 TERM；確認全部停止後才手動刪除證據目錄。即使逾時後已無存活行程，也保留資料供檢查；行程清單是當下快照。正常收尾仍刪除證據目錄。
     - 剩餘非原子窗口：外部 5.1 的 phase marker 寫入與 supervisor 的檢查、送訊號無法原子化。assemble 在送訊號後立即再讀 capture；若此時出現 `phase=first-start`、`phase=bench` 或讀取失敗，無法確定切換與訊號的先後，保守回報 `signal-phase=unknown` 並判該格失敗，絕不列為 assemble PASS；這也可能拒絕實際仍打在 assemble 的訊號，須以 `just test realbox --allow-real-box 5.4` 重跑整個矩陣。送訊號前已看到 bench 時不印指定訊號的 `signal-phase`。`signal-phase=assemble` 只代表前後觀察均未見首次初始化或 bench，不是原子同步的保證；marker 尚未寫入或在訊號後檢查完成才變更的窗口仍存在。bench 格的事件判定與內層 rc=3 分類不變。
-    - stdout 成功輸出如下（每格逐行比對；`<ms>` 是實測的非負整數）。每格送訊號後印出 `signal-phase`（訊號前後觀察一致的 assemble／bench 階段）與 `signal-after-ms`（從子行程啟動到送訊號的毫秒數，以 Bash `EPOCHREALTIME` wall clock 計算），緊鄰結果行；成功刪除證據目錄後仍保留這些 stdout 欄位。任一格失敗即停止、回 1，印該格 `FAIL (rc=...; cleanup-rc=...; evidence=...)` 與 `interrupt-matrix: FAIL`；單格子行程啟動前失敗（既有同名盒被拒或盒狀態查詢失敗、單格證據目錄或 capture 建立失敗）也印 `interrupt <phase> <signal>: FAIL (<reason>)` 與 `interrupt-matrix: FAIL`，不啟動 5.1。原始 5.1 輸出送到 stderr，本輪證據與尚存的盒／HOME 保留供檢查。不宣稱涵蓋每行指令間的中斷，也不替代人類 Ctrl-C 主觀體驗。
+    - stdout 成功輸出如下（每格逐行比對；`<ms>` 是實測的非負整數）。每格送訊號後印出 `signal-phase`（訊號前後觀察一致的 assemble／bench 階段）與 `signal-after-ms`（從子行程啟動到送訊號的毫秒數，以 Bash `EPOCHREALTIME` wall clock 計算，若時鐘回撥使差值為負則輸出 0），緊鄰結果行；成功刪除證據目錄後仍保留這些 stdout 欄位。任一格失敗即停止、回 1，印該格 `FAIL (rc=...; cleanup-rc=...; evidence=...)` 與 `interrupt-matrix: FAIL`；單格子行程啟動前失敗（既有同名盒被拒或盒狀態查詢失敗、單格證據目錄或 capture 建立失敗）也印 `interrupt <phase> <signal>: FAIL (<reason>)` 與 `interrupt-matrix: FAIL`，不啟動 5.1。原始 5.1 輸出送到 stderr，本輪證據與尚存的盒／HOME 保留供檢查。不宣稱涵蓋每行指令間的中斷，也不替代人類 Ctrl-C 主觀體驗。
     - 矩陣外層證據目錄、紀錄暫存檔或輪詢 FIFO 建立失敗時，在 stderr 印出原因，在 stdout 印 `interrupt-matrix: FAIL`，回 1。此時沒有啟動任何格，也不寫出矩陣紀錄。
       輸出類型：固定判準；六格順序與結束碼固定，路徑及觀察值依本輪代入。
       ```text

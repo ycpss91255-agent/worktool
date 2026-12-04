@@ -382,3 +382,12 @@ flow-wording=1'
     assert_output --partial '逐一開啟三張圖的內嵌圖源'
     assert_output --partial '逐一核對 README 的圖檔與編輯連結'
 }
+
+@test "The human diagram checklist covers the review SHA, edit links, and editable sources" {
+    run grep -F -- '[架構圖](diagram/architecture.drawio.svg)' "${REPO_ROOT}/doc/m3-human-review.md"
+    assert_success
+    assert_output --partial 'SHA'
+    assert_output --partial '編輯連結'
+    assert_output --partial 'draw.io'
+    assert_output --partial '可編輯'
+}

@@ -740,6 +740,22 @@ _assert_missing_herdr_mount_tool() {
     assert_equal "$(_count_calls distrobox)" '0'
 }
 
+@test "#1275: 5.2.3 refuses missing sleep before restoring files or touching the box" {
+    _realbox_quiet 5.2.1
+    printf 'changed config\n' >"$(_ghostty_config)"
+    cp -a "$(_backup_dir)" "${STATE}/baseline-backup"
+
+    run env PATH="$(_path_without sleep)" "${REALBOX}" --allow-real-box 5.2.3
+    assert_failure 3
+    assert_line '[UNAVAILABLE] realbox.sh: sleep not found on PATH'
+    refute_output --partial 'restore-files-ok='
+    assert_equal "$(_count_calls distrobox)" 0
+    assert_equal "$(_count_calls just)" 0
+    assert_equal "$(cat "$(_ghostty_config)")" 'changed config'
+    run diff -r "${STATE}/baseline-backup" "$(_backup_dir)"
+    assert_success
+}
+
 @test "5.3: missing nested item tools refuses before any decoy or backup side effect" {
     local _tool _path
     cp -a "${HOME}" "${STATE}/baseline-home"
@@ -5098,7 +5114,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in ghostty gapplication sleep kill; do
+    for tool in ghostty gapplication kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"
