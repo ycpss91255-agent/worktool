@@ -383,6 +383,7 @@ STUB
     fi' "${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
+    assert_line --partial 'assemble phase no longer confirmed; rerun the matrix: just test realbox --allow-real-box 5.4'
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'signal-phase=assemble'
     refute_output --partial 'record=0 PASS'
