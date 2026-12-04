@@ -65,6 +65,12 @@ case "$1 $2" in
 esac
 EOF
     chmod +x "${BIN}/gh"
+    cat >"${BIN}/date" <<'EOF'
+#!/usr/bin/env bash
+printf '1794276000 2026-11-10T02:30:00Z\n'
+EOF
+    chmod +x "${BIN}/date"
+    export WORKTOOL_AGENT_STATE_DIR="${BATS_TEST_TMPDIR}/state"
     export RUNS GH_CALLS VIEW JQ_BIN
 }
 
@@ -223,6 +229,57 @@ EOF
     WORKTOOL_FULL_RUN_POLL=1 _fr --wait 30
     assert_success
     assert_output --partial "full-run: ${SHA} completed success run=13"
+}
+
+@test "--wait ignores a pre-dispatch failure that appears after an empty listing (#1247)" {
+    _fr --dispatch
+    assert_failure 3
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+if [[ ! -s "${RUNS}" ]]; then
+    printf 'full-serial %s\tcompleted\tfailure\t12\t2026-11-10T02:00:00Z\n' "${SHA}" >"${RUNS}"
+else
+    printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T03:00:00Z\n' "${SHA}" >>"${RUNS}"
+fi
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 5
+    assert_success
+    assert_output "full-run: ${SHA} completed success run=13"
+}
+
+@test "post-dispatch discovery returns none at its deadline and clamps the sleep (#1247)" {
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:00:00Z
+    _fr --dispatch
+    assert_failure 3
+    local real_sleep
+    real_sleep="$(command -v sleep)"
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$1" >>"${BATS_TEST_TMPDIR}/sleeps"
+exec "${real_sleep}" "\$1"
+EOF
+    chmod +x "${BIN}/sleep"
+    WORKTOOL_FULL_RUN_POLL=30 _fr --wait 1
+    assert_failure 1
+    assert_output "full-run: ${SHA} none"
+    run cat "${BATS_TEST_TMPDIR}/sleeps"
+    assert_output 1
+}
+
+@test "--wait without a prior dispatch reports none or settled failure immediately (#1247)" {
+    cat >"${BIN}/sleep" <<'EOF'
+#!/usr/bin/env bash
+exit 99
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 30
+    assert_failure 1
+    assert_output "full-run: ${SHA} none"
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:00:00Z
+    _fr --wait 30
+    assert_failure 1
+    assert_output "full-run: ${SHA} completed failure run=12"
 }
 
 @test "--wait gives up at its deadline and still reports pending (3)" {
