@@ -82,6 +82,11 @@ _compare_52_doc() {
     _prepare_52_doc_tools
     local doc="${REPO_ROOT}/doc/acceptance.md" mutant="${BATS_TEST_TMPDIR}/mutant.md"
     _assert_52_doc "${doc}"
+    run printf '%s\n' "${DOC_52_OUTPUT}"
+    assert_output --partial 'doc/m3-human-review.md'
+    assert_output --partial '手動進盒與 Ghostty 新視窗'
+    assert_output --partial '在本次 checkout 內的 host herdr pane'
+    assert_output --partial '確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`'
     sed '/^      phase=first-start$/d' "${doc}" >"${mutant}"
     run _compare_52_doc "${mutant}" "${DOC_52_OUTPUT}" "${DOC_52_STDERR}"
     assert_failure
