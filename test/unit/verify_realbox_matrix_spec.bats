@@ -403,6 +403,39 @@ STUB
     [ ! -s "${MATRIX_STATE}/boxes" ]
 }
 
+_matrix_expire_before_signal() {
+    export MATRIX_LATE_PHASE="$1"
+    local lib="${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
+    # Advance the supervisor clock after observation succeeds.
+    sed -i '/^    signalled=/a\
+    if [[ "${phase}" == "${MATRIX_LATE_PHASE}" ]]; then\
+        SECONDS="${deadline}"\
+    fi' "${lib}"
+    cat >>"${lib}" <<'STUB'
+
+kill() {
+    if [[ "${1:-}" == -s && "${2:-}" == INT && "${phase:-}" == "${MATRIX_LATE_PHASE}" ]]; then
+        printf 'fixture: delivered %s cell INT\n' "${phase}" >&2
+    fi
+    builtin kill "$@"
+}
+STUB
+    run "${REALBOX}" --allow-real-box 5.4
+    refute_output --partial "fixture: delivered $1 cell INT"
+    assert_failure 1
+    assert_line --partial "interrupt $1 INT: observation deadline exceeded"
+    assert_line 'interrupt-matrix: FAIL'
+    [ ! -s "${MATRIX_STATE}/boxes" ]
+}
+
+@test "#1241: an assemble event expiring before delivery cannot trigger the cell signal" {
+    _matrix_expire_before_signal assemble
+}
+
+@test "#1241: a bench event expiring before delivery cannot trigger the cell signal" {
+    _matrix_expire_before_signal bench
+}
+
 @test "#601: bench observed immediately before signalling refuses the assemble signal" {
     _matrix_response_clock
     sed -i '/^_54_now_ms() {/a\
