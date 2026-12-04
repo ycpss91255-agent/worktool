@@ -179,13 +179,19 @@ case "$1" in
             list)
                 kind=prlist
                 follow=""
+                filter=""
+                previous=""
                 for a in "$@"; do
+                    if [[ "${previous}" == --jq ]]; then
+                        filter="${a}"
+                    fi
                     case "$a" in
                         "Closes #"*" in:body")
                             follow="${a#Closes #}"
                             follow="${follow%% in:body}"
                             ;;
                     esac
+                    previous="${a}"
                 done
                 case "${follow}" in
                     # A different merged, mergeable PR closes the right issue.
@@ -195,6 +201,23 @@ case "$1" in
                     161) out="168" ;;
                     *) out="" ;;
                 esac
+                if [[ -n "${out}" ]]; then
+                    body="Closes #${follow}"
+                    if [[ "${follow}" == 163 && "${FAKE_GH_FENCED_FIX:-0}" == 1 ]]; then
+                        body="$(printf 'Example:\n\n```markdown\n%s\n```\n' "${body}")"
+                    fi
+                    if [[ -z "${filter}" ]]; then
+                        out="$("${FAKE_REAL_JQ}" -cn --argjson number "${out}" --arg body "${body}" '[{number: $number, body: $body}]')"
+                    else
+                        # Model the legacy gojq filter's line anchors.
+                        [[ "${filter}" == ".[] | select(.body | test(\"^Closes #${follow}\\\\b\"; \"m\")) | .number" ]] || exit 3
+                        if ! "${FAKE_REAL_GREP}" -Eq "^Closes #${follow}\b" <<<"${body}"; then
+                            out=""
+                        fi
+                    fi
+                else
+                    [[ -n "${filter}" ]] || out='[]'
+                fi
                 ;;
         esac
         ;;
@@ -882,6 +905,14 @@ STUB
     assert_failure
     assert_line "#152 gh-failed"
     refute_line --partial "fixed-by PR #166"
+    assert_line "rc=1"
+}
+
+@test "6.3: a closing keyword inside fenced code is no-fix-pr" {
+    _stub_all_ok
+    FAKE_GH_FENCED_FIX=1 _run_evidence_item item_6_3
+    assert_failure 1
+    assert_line "#152 no-fix-pr"
     assert_line "rc=1"
 }
 
