@@ -1277,7 +1277,6 @@ _54_require_tools() {
         case "${MATRIX_SECOND_PREFLIGHT}" in
             missing) return 3 ;;
             head) export MATRIX_HEAD_SHA=abcdef0123456789abcdef0123456789abcdef01 ;;
-            signal) kill -TERM "${BASHPID}" ;;
         esac
     fi
     _matrix_require_tools
@@ -1306,8 +1305,15 @@ STUB
 
 @test "#1239 fix: a supervisor signal after a completed matrix prevents publication" {
     _matrix_response_clock
-    _matrix_change_second_preflight signal
-    run "${REALBOX}" --allow-real-box 5.4 5.4
+    local interrupt_lib="${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
+    sed -i 's/^_54_keep_record() {/_matrix_keep_record() {/' "${interrupt_lib}"
+    cat >>"${interrupt_lib}" <<'STUB'
+_54_keep_record() {
+    _matrix_keep_record
+    kill -TERM "${BASHPID}"
+}
+STUB
+    run "${REALBOX}" --allow-real-box 5.4
     assert_failure 143
     assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
     refute_output --partial 'interrupt-matrix:'
