@@ -181,6 +181,36 @@ _fr() {
     assert_output 0
 }
 
+@test "--wait discovers a newly dispatched run behind a missing or stale listing (#1247)" {
+    local previous conclusion expected
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+cp -- "${BATS_TEST_TMPDIR}/done.tsv" "${RUNS}"
+EOF
+    chmod +x "${BIN}/sleep"
+    for previous in none failure; do
+        : >"${RUNS}"
+        if [[ "${previous}" == failure ]]; then
+            _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:00:00Z
+        fi
+        _run "full-serial ${OTHER}" completed success 90 2026-11-10T09:00:00Z
+        cp "${RUNS}" "${BATS_TEST_TMPDIR}/before.tsv"
+        for conclusion in success failure; do
+            expected=0
+            if [[ "${conclusion}" == failure ]]; then expected=1; fi
+            cp "${BATS_TEST_TMPDIR}/before.tsv" "${RUNS}"
+            _fr --dispatch --wait 30
+            assert_failure 3
+            assert_output "full-run: ${SHA} dispatched"
+            cp "${RUNS}" "${BATS_TEST_TMPDIR}/done.tsv"
+            printf 'full-serial %s\tcompleted\t%s\t13\t2026-11-10T03:00:00Z\n' "${SHA}" "${conclusion}" >>"${BATS_TEST_TMPDIR}/done.tsv"
+            _fr --wait 30
+            assert_output "full-run: ${SHA} completed ${conclusion} run=13"
+            assert_equal "${status}" "${expected}"
+        done
+    done
+}
+
 @test "--wait polls a pending run until it settles, bounded by its seconds" {
     _run "full-serial ${SHA}" in_progress "" 13 2026-11-10T03:00:00Z
     printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T03:00:00Z\n' "${SHA}" >"${BATS_TEST_TMPDIR}/done.tsv"
