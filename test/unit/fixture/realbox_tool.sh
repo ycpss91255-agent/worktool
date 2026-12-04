@@ -235,6 +235,9 @@ _fake_just() {
     fi
     case "${_verb}" in
         assemble)
+            if [[ "${FAKE_HOST_HERDR_MOUNT:-0}" == 1 ]]; then
+                mkdir -p -- "${HOME}/.config/herdr" || return 1
+            fi
             _fake_assemble_manifest || return 1
             if [[ "${FAKE_DBX_RECORD_CONFIG:-0}" -eq 1 || "${FAKE_DBX_RECORD_CONTAINER_CONFIG:-0}" -eq 1 ]]; then
                 distrobox assemble create --file box/dev.ini || return 1

@@ -32,6 +32,12 @@ load "${BATS_TEST_DIRNAME}/../helper/realbox_herdr_failure"
 load "${BATS_TEST_DIRNAME}/../helper/interrupt_load"
 
 teardown() {
+    if [[ -n "${HERDR_FIXTURE_PID:-}" ]]; then
+        local rc=0
+        if kill -0 "${HERDR_FIXTURE_PID}" 2>/dev/null; then kill "${HERDR_FIXTURE_PID}"; fi
+        wait "${HERDR_FIXTURE_PID}" || rc=$?
+        [[ "${rc}" -eq 0 || "${rc}" -eq 143 ]] || return 1
+    fi
     interrupt_load_stop
 }
 
@@ -545,7 +551,7 @@ setup() {
     _prepare_realbox_tools
 }
 
-@test "5.2: missing Ghostty refuses every step before backups or config writes" {
+@test "5.2: missing Ghostty refuses the full chain, backup and apply before writes" {
     local _path="${BATS_TEST_TMPDIR}/no-ghostty" _tool _item
     mkdir -p "${_path}"
     for _tool in bash dirname awk distrobox just timeout grep cut sort mkdir find cmp sha256sum cp mv rm readlink id rmdir cat ps; do
@@ -555,7 +561,7 @@ setup() {
     printf 'set -g status off\n' >"${HOME}/.tmux.conf"
     printf 'font-size = 14\n' >"${HOME}/.config/ghostty/config.ghostty"
     cp -a "${HOME}" "${STATE}/baseline-home"
-    for _item in 5.2 5.2.1 5.2.2 5.2.3; do
+    for _item in 5.2 5.2.1 5.2.2; do
         run env PATH="${_path}" "${REALBOX}" --allow-real-box "${_item}"
         assert_failure 3
         assert_output --partial '[UNAVAILABLE] realbox.sh: ghostty not found on PATH'
@@ -677,6 +683,35 @@ _path_without() {
         assert_success
         assert_output ''
     done
+}
+
+_assert_missing_herdr_mount_tool() {
+    local item="$1" tool="$2"
+    run env PATH="$(_path_without "${tool}")" "${REALBOX}" --allow-real-box "${item}"
+    assert_failure 3
+    assert_line "[UNAVAILABLE] realbox.sh: ${tool} not found on PATH"
+    assert_equal "$(_count_calls distrobox)" 0
+    assert_equal "$(_count_calls just)" 0
+    [ ! -e "${HOME}/.config/herdr" ]
+    run find "${TMPDIR}" -mindepth 1 -print
+    assert_success
+    assert_output ''
+}
+
+@test "#1232: 5.1 refuses missing stat before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.1 stat
+}
+
+@test "#1232: 5.1 refuses missing rmdir before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.1 rmdir
+}
+
+@test "#1232: 5.2.2 refuses missing mkdir before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.2.2 mkdir
+}
+
+@test "#1232: 5.2.2 refuses missing rmdir before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.2.2 rmdir
 }
 
 @test "5.2: missing backup or restore tools leaves configs and published backup untouched" {
@@ -2283,6 +2318,111 @@ _apply_rejects_unrestorable_backup() {
     [ -f "$(_backup_dir)/manifest" ]
 }
 
+@test "#1232: 5.1 removes the host Herdr mount point and config root it created" {
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+    [ ! -e "${HOME}/.config" ]
+}
+
+_apply_with_host_herdr_mount() {
+    _realbox_quiet 5.2.1
+    _auto_window_tools
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.2.2
+    assert_success
+    [ -d "${HOME}/.config/herdr" ]
+}
+
+@test "#1232: split 5.2 removes the host Herdr mount point it created" {
+    _apply_with_host_herdr_mount
+    run _restore_input 4242
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+}
+
+@test "#1232: split 5.2 removes a previously absent default config root" {
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    _apply_with_host_herdr_mount
+    run _restore_input 4242
+    assert_success
+    assert_line 'leftover-dirs=0'
+    [ ! -e "${HOME}/.config" ]
+}
+
+@test "#1232: 5.2.3 keeps a nonempty mount and can retry after it is emptied" {
+    _apply_with_host_herdr_mount
+    touch -- "${HOME}/.config/herdr/user-file"
+    run _restore_input 4242
+    assert_failure 1
+    assert_output --partial 'cannot remove host Herdr directory'
+    [ -f "${HOME}/.config/herdr/user-file" ]
+    [ -f "$(_backup_dir)/host-herdr-herdr" ]
+    rm -- "${HOME}/.config/herdr/user-file"
+    run _restore_input 4242
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+    [ ! -e "$(_backup_dir)" ]
+}
+
+@test "#1232: 5.2.3 keeps an empty replacement mount with a different identity" {
+    _apply_with_host_herdr_mount
+    mv -- "${HOME}/.config/herdr" "${STATE}/owned-herdr"
+    mkdir -- "${HOME}/.config/herdr"
+    run _restore_input 4242
+    assert_failure 1
+    assert_output --partial 'cannot confirm ownership of host Herdr directory'
+    [ -d "${HOME}/.config/herdr" ]
+    [ -f "$(_backup_dir)/host-herdr-herdr" ]
+}
+
+@test "#1232: 5.2.3 keeps the host mount when the recorded path disagrees" {
+    _apply_with_host_herdr_mount
+    local mount="${HOME}/.config/herdr" marker
+    marker="$(_backup_dir)/host-herdr-herdr"
+    printf '%s\n%s\0' "$(stat -c '%d:%i' -- "${mount}")" "${mount}-other" >"${marker}"
+    run _restore_input 4242
+    assert_failure 1
+    assert_output --partial 'cannot verify the original host Herdr path'
+    [ -d "${mount}" ]
+    [ -f "${marker}" ]
+}
+
+@test "#1232: 5.1 does not assemble when mount preparation fails" {
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    SHIM_MKDIR_ON='/.config/herdr' SHIM_MKDIR_RC=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_output --partial 'cannot prepare host Herdr mount directory'
+    assert_equal "$(_count_calls 'just box assemble')" 0
+    [ ! -e "${HOME}/.config" ]
+}
+
+@test "#1232: split 5.2 restores HOME mtime after removing the mount point's parent" {
+    local baseline='2001-01-01 01:01:01.123456789 +0000' config="${HOME}/xdg-config"
+    mv -- "${HOME}/.config" "${config}"
+    ln -s -- "${HOME}/.config/herdr" "${config}/herdr"
+    touch -d "${baseline}" -- "${HOME}"
+    XDG_CONFIG_HOME="${config}" _apply_with_host_herdr_mount
+    XDG_CONFIG_HOME="${config}" run _restore_input 4242
+    assert_success
+    assert_line 'leftover-dirs=0'
+    [ ! -e "${HOME}/.config" ]
+    assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
+}
+
+@test "#1232: 5.1 and split 5.2 preserve a pre-existing empty host Herdr directory" {
+    local identity
+    mkdir -- "${HOME}/.config/herdr"
+    identity="$(stat -c '%d:%i' "${HOME}/.config/herdr")"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    assert_equal "$(stat -c '%d:%i' "${HOME}/.config/herdr")" "${identity}"
+    _apply_with_host_herdr_mount
+    run _restore_input 4242
+    assert_success
+    assert_equal "$(stat -c '%d:%i' "${HOME}/.config/herdr")" "${identity}"
+}
+
 @test "5.2.3 happy path prints the documented restore evidence and removes the box it owned" {
     _realbox_quiet 5.2.1
     _realbox_quiet 5.2.2
@@ -2934,6 +3074,167 @@ EOF
     done
 }
 
+_herdr_probe_setup() {
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    HERDR_PROBE_BACKUP="$(_backup_dir)"
+    HERDR_PROBE_DIR="${HERDR_PROBE_BACKUP}/box-home/.config/herdr"
+    mkdir -p "${HERDR_PROBE_DIR}"
+
+    export DBX_CONTAINER_MANAGER=docker HERDR_PROBE_MODE="${1:-normal}"
+    cat >"${STUBS}/docker" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == info ]]; then printf '%s\n' name=seccomp; exit 0; fi
+if [[ "$*" == "inspect --format {{.State.Status}} 0000" ]]; then printf 'running\n'; exit 0; fi
+if [[ "${*: -2}" == 'readlink /proc/self/ns/mnt' ]]; then printf 'mnt:[200]\n'; exit 0; fi
+[[ "$1" == exec && "$2" == --user && "$4" == 0000 ]]
+if [[ "${*: -3}" == 'herdr server stop' ]]; then
+    printf '%s\n' 'herdr server stop failed' >&2
+    exit 1
+fi
+shift 4
+[[ "$1" == perl ]]
+socket="${@: -1}/herdr.sock"
+case "${HERDR_PROBE_MODE}" in
+    symlink)
+        mv -- "${socket}" "${socket}.target"
+        ln -s -- herdr.sock.target "${socket}"
+        ;;
+    regular)
+        rm -- "${socket}"
+        touch "${socket}"
+        ;;
+    missing)
+        printf '%s\n' 127 >"${FAKE_STATE_DIR}/herdr-probe-rc"
+        exit 127
+        ;;
+esac
+rc=0
+LC_ALL=C "$@" || rc=$?
+printf '%s\n' "${rc}" >"${FAKE_STATE_DIR}/herdr-probe-rc"
+if [[ "${HERDR_PROBE_MODE}" == exec-error ]]; then exit 125; fi
+exit "${rc}"
+STUB
+    chmod +x "${STUBS}/docker"
+}
+
+_herdr_probe_stale_socket() {
+    (
+        cd "${HERDR_PROBE_DIR}" || exit 1
+        node -e 'require("net").createServer().listen("herdr.sock", () => process.exit(0))'
+    )
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+_herdr_probe_bind_socket() {
+    (
+        cd "${HERDR_PROBE_DIR}" || exit 1
+        exec perl -MSocket - "$1" "${STATE}/herdr-ready" <<'PERL'
+            my ($type, $ready) = @ARGV;
+            socket(my $sock, AF_UNIX, $type eq "stream" ? SOCK_STREAM : SOCK_DGRAM, 0) or die $!;
+            bind($sock, sockaddr_un("herdr.sock")) or die $!;
+            listen($sock, 1) or die $! if $type eq "stream";
+            open(my $file, ">", $ready) or die $!;
+            close($file) or die $!;
+            sleep 60;
+PERL
+    ) 3>&- &
+    HERDR_FIXTURE_PID=$!
+    local attempt
+    for ((attempt=0; attempt<100; attempt++)); do
+        [[ ! -f "${STATE}/herdr-ready" ]] || return 0
+        kill -0 "${HERDR_FIXTURE_PID}" || return 1
+        sleep 0.02
+    done
+    return 1
+}
+
+_assert_herdr_probe_refused_cleanup() {
+    assert_failure 1
+    assert_output --partial 'cannot confirm the owned herdr server stopped'
+    assert_line 'cleanup-rc=1'
+    refute_output --partial 'dev-gone=1'
+    [ -s "${STATE}/boxes" ]
+    [ -f "${HERDR_PROBE_BACKUP}/created-box" ]
+}
+
+@test "5.2.3: real herdr probe accepts a stale default socket" {
+    _herdr_probe_setup
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    assert_success
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 0
+    assert_line 'restore-files-ok=1'
+    assert_line 'dev-gone=1'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
+    assert_line 'backup-removed=1'
+    [ ! -s "${STATE}/boxes" ]
+    [ ! -e "${HERDR_PROBE_BACKUP}" ]
+}
+
+@test "5.2.3: real herdr probe refuses a live listener after stop fails" {
+    _herdr_probe_setup
+    _herdr_probe_bind_socket stream
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 1
+    refute_output --partial 'connect:'
+    kill -0 "${HERDR_FIXTURE_PID}"
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: real herdr probe refuses a connect error other than connection refused" {
+    _herdr_probe_setup
+    _herdr_probe_bind_socket datagram
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_output --partial 'connect: Protocol wrong type for socket'
+}
+
+@test "5.2.3: real herdr probe refuses a socket replaced with a symlink" {
+    _herdr_probe_setup symlink
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 1
+    [ -L "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: real herdr probe refuses a socket replaced with a regular file" {
+    _herdr_probe_setup regular
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 1
+    [ -f "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: running box is kept when the herdr probe executable is missing" {
+    _herdr_probe_setup missing
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 127
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: running box is kept when exec fails after the real herdr probe prints its marker" {
+    _herdr_probe_setup exec-error
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 0
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
 @test "5.2.3: custom box HOME socket state is checked and removed" {
     _realbox_quiet 5.2.1
     _realbox_quiet 5.2.2
@@ -2948,6 +3249,24 @@ EOF
     assert_line "box-state before-cleanup: home=1 herdr=1"
     assert_line "box-state after-cleanup: home=0 herdr=0"
     [ ! -e "${_home}" ]
+}
+
+@test "5.2.3: a stopped owned box with a stale default herdr socket can be removed" {
+    local repo copied_realbox
+    repo="$(_repo_copy)"
+    copied_realbox="${repo}/script/verify/realbox.sh"
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.1
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.2
+    _herdr_failure_fixture "${copied_realbox}" "${STUBS}"
+    sed -i '/^exit 2$/i if [[ "$*" == "inspect --format {{.State.Status}} 0000" ]]; then printf "exited\\n"; exit 0; fi' \
+        "${STUBS}/docker"
+
+    REALBOX="${copied_realbox}" HERDR_STOP_FAILURE=exec run _restore_input 4242
+    assert_success
+    assert_line 'dev-gone=1'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
+    assert_line 'backup-removed=1'
+    [ ! -s "${STATE}/boxes" ]
 }
 
 @test "5.2.3: unrelated host file and socket survive while owned HOME is removed" {
@@ -4734,7 +5053,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in gapplication sleep kill; do
+    for tool in ghostty gapplication sleep kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"
@@ -4776,6 +5095,46 @@ STUB
     assert_output 'font-size = 12'
     run find "$(_backup_dir)" -maxdepth 1 -name 'window.*'
     assert_output ''
+}
+
+@test "#1236: missing Ghostty still restores applied configs before window verification is inconclusive" {
+    _auto_window_tools
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    [ -f "$(_backup_dir)/processes-before" ]
+    printf 'changed config\n' >"$(_ghostty_config)"
+
+    local path
+    path="$(_path_without ghostty)"
+    run env PATH="${path}" "${REALBOX}" --allow-real-box 5.2.3
+    assert_line 'cleanup-rc=3'
+    assert_failure 3
+    assert_line 'restore-files-ok=1'
+    assert_line 'restore-window-ok=0'
+    assert_line 'restore-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
+    assert_output --partial 'config restored, but the window check could not run'
+    [ -f "$(_backup_dir)/manifest" ]
+    run cat "$(_ghostty_config)"
+    assert_output 'font-size = 12'
+}
+
+@test "#1236: the restore window stage returns 3 when Ghostty is missing" {
+    _auto_window_tools
+    local path backup
+    path="$(_path_without ghostty)"
+    backup="$(_backup_dir)"
+    mkdir -p "${backup}"
+    touch "${backup}/processes-before"
+
+    run env PATH="${path}" bash -c "
+        source \"\$1\"
+        CFGBK_B=\"\$2\"
+        _52_report_restore_window
+    " _ "${REALBOX}" "${backup}"
+    assert_failure 3
+    assert_line 'restore-window-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
 }
 
 # Replace only Bash's clock in a private script copy. All deadline arithmetic
