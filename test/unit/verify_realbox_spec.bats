@@ -551,7 +551,7 @@ setup() {
     _prepare_realbox_tools
 }
 
-@test "5.2: missing Ghostty refuses every step before backups or config writes" {
+@test "5.2: missing Ghostty refuses the full chain, backup and apply before writes" {
     local _path="${BATS_TEST_TMPDIR}/no-ghostty" _tool _item
     mkdir -p "${_path}"
     for _tool in bash dirname awk distrobox just timeout grep cut sort mkdir find cmp sha256sum cp mv rm readlink id rmdir cat ps; do
@@ -561,7 +561,7 @@ setup() {
     printf 'set -g status off\n' >"${HOME}/.tmux.conf"
     printf 'font-size = 14\n' >"${HOME}/.config/ghostty/config.ghostty"
     cp -a "${HOME}" "${STATE}/baseline-home"
-    for _item in 5.2 5.2.1 5.2.2 5.2.3; do
+    for _item in 5.2 5.2.1 5.2.2; do
         run env PATH="${_path}" "${REALBOX}" --allow-real-box "${_item}"
         assert_failure 3
         assert_output --partial '[UNAVAILABLE] realbox.sh: ghostty not found on PATH'
@@ -1545,7 +1545,7 @@ STUB
             run "${REALBOX}" --allow-real-box 5.2
         assert_equal "${status}" "3"
         assert_output --partial "[INCONCLUSIVE] item 5.2: graphical session graphical-test is not active"
-        assert_output --partial "switch back to it"
+        assert_output --partial "Next: just test realbox --allow-real-box 5.2"
         [ ! -e "$(_backup_dir)" ]
         run cat "${STATE}/calls.log"
         refute_output --partial "just box assemble"
@@ -1569,6 +1569,10 @@ STUB
     assert_equal "${status}" "3"
     assert_output --partial "[INCONCLUSIVE] item 5.2"
     assert_output --partial "graphical session graphical-test is not active"
+    assert_output --partial "setup-rc=0"
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+    assert_output --partial 'After restore succeeds: just test realbox --allow-real-box 5.2.1'
+    refute_output --partial "switch back to it and re-run"
     refute_output --partial "ghostty-reload=1"
 }
 
@@ -1792,7 +1796,11 @@ STUB
     export FAKE_ENGINE_EXEC_RC=1
     run _window_input 4242
     assert_equal "$(cat "${STATE}/window-rc")" "1"
-    assert_output --partial "cannot read dev mount namespace; check the container engine and re-run 5.2"
+    assert_output --partial "cannot read dev mount namespace; check the container engine"
+    refute_output --partial "and re-run 5.2"
+    assert_line 'cleanup-rc=0'
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2'
+    refute_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
     refute_output --partial "window-evidence: pid=4242"
     assert_output --partial "restore-ok=1"
     assert_output --partial "dev-gone=1"
@@ -1872,6 +1880,16 @@ STUB
     assert_line "backup=$(_backup_dir) ok=1"
     [ -f "$(_backup_dir)/manifest" ]
     [ -f "$(_backup_dir)/distrobox-conf.config" ]
+}
+
+@test "5.2.1 refuses an unsupported Herdr config root before creating a backup" {
+    local config_root="${HOME}/custom-config"
+    mkdir -p "${config_root}"
+    run --separate-stderr env XDG_CONFIG_HOME="${config_root}" "${REALBOX}" --allow-real-box 5.2.1
+    assert_failure 1
+    [[ "${stderr}" == *"unsupported host Herdr config root: ${config_root}"* ]]
+    [[ "${stderr}" == *"${HOME}/.config/herdr"* ]]
+    [ ! -e "$(_backup_dir)" ]
 }
 
 @test "5.2.1: an absent distrobox directory is recorded for removal" {
@@ -2464,7 +2482,8 @@ STUB
     assert_line "setup-rc=0"
     assert_line "user-content after-apply: ghostty=intact config.ghostty=intact distrobox.conf=LOST"
     assert_output --partial "lost content the user had before this run"
-    assert_output --partial "the apply destroyed user content -- run 5.2.3 to restore it from the backup"
+    assert_output --partial "the apply destroyed user content"
+    refute_output --partial "run 5.2.3 to restore"
     # Damage must be detected before restore can hide it; skip the apply window.
     refute_line --partial 'window-evidence: pid=4242 comm=fish'
     assert_line "restore-files-ok=1"
@@ -3154,7 +3173,7 @@ _assert_herdr_probe_refused_cleanup() {
         run _restore_input 4242
     assert_failure 1
     assert_line "box-state after-cleanup: home=1 herdr=0"
-    assert_output --partial 'fix the errors above and re-run 5.2.3'
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
     refute_output --partial 'backup-removed=1'
     [ -d "${_backup}" ]
     [ -f "${_home}/leftover" ]
@@ -3397,6 +3416,18 @@ STUB
     assert_output --partial 'restored type, content, mode or link mismatch'
     refute_line 'backup-removed=1'
     [ -d "$(_backup_dir)" ]
+}
+
+@test "#1235: full 5.2 retries restore verification before repeating the full run" {
+    FAKE_NO_WINDOW=1 run _window_input 4242
+    assert_equal "$(cat "${STATE}/window-rc")" "3"
+    assert_line 'restore-files-ok=1'
+    assert_line 'restore-window-ok=0'
+    assert_line 'dev-gone=1'
+    assert_line 'cleanup-rc=3'
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+    assert_output --partial 'After restore succeeds: just test realbox --allow-real-box 5.2'
+    refute_output --partial 'it restores the config and removes the box'
 }
 
 @test "#471: restore cannot complete before reload evidence" {
@@ -4888,7 +4919,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in gapplication sleep kill; do
+    for tool in ghostty gapplication sleep kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"
@@ -4930,6 +4961,46 @@ STUB
     assert_output 'font-size = 12'
     run find "$(_backup_dir)" -maxdepth 1 -name 'window.*'
     assert_output ''
+}
+
+@test "#1236: missing Ghostty still restores applied configs before window verification is inconclusive" {
+    _auto_window_tools
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    [ -f "$(_backup_dir)/processes-before" ]
+    printf 'changed config\n' >"$(_ghostty_config)"
+
+    local path
+    path="$(_path_without ghostty)"
+    run env PATH="${path}" "${REALBOX}" --allow-real-box 5.2.3
+    assert_line 'cleanup-rc=3'
+    assert_failure 3
+    assert_line 'restore-files-ok=1'
+    assert_line 'restore-window-ok=0'
+    assert_line 'restore-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
+    assert_output --partial 'config restored, but the window check could not run'
+    [ -f "$(_backup_dir)/manifest" ]
+    run cat "$(_ghostty_config)"
+    assert_output 'font-size = 12'
+}
+
+@test "#1236: the restore window stage returns 3 when Ghostty is missing" {
+    _auto_window_tools
+    local path backup
+    path="$(_path_without ghostty)"
+    backup="$(_backup_dir)"
+    mkdir -p "${backup}"
+    touch "${backup}/processes-before"
+
+    run env PATH="${path}" bash -c "
+        source \"\$1\"
+        CFGBK_B=\"\$2\"
+        _52_report_restore_window
+    " _ "${REALBOX}" "${backup}"
+    assert_failure 3
+    assert_line 'restore-window-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
 }
 
 # Replace only Bash's clock in a private script copy. All deadline arithmetic
