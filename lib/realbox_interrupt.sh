@@ -269,7 +269,7 @@ _54_signal() {
     if [[ "${phase}" == assemble ]]; then
         grep -qE '^phase=(first-start|bench)$' "${capture}" || rc=$?
         if [[ "${rc}" -ne 1 ]]; then
-            guard_fail "interrupt ${phase} ${signal}: assemble phase no longer confirmed; retry the cell"
+            guard_fail "interrupt ${phase} ${signal}: assemble phase no longer confirmed; rerun the matrix: just test realbox --allow-real-box 5.4"
             if ! kill -TERM -- "-${_54_PID}" 2>/dev/null; then :; fi
             return 1
         fi
@@ -280,7 +280,7 @@ _54_signal() {
         grep -qE '^phase=(first-start|bench)$' "${capture}" || rc=$?
         if [[ "${rc}" -ne 1 ]]; then
             observed=unknown
-            guard_fail "interrupt ${phase} ${signal}: phase crossed or became unreadable at signal delivery; retry the cell"
+            guard_fail "interrupt ${phase} ${signal}: phase crossed or became unreadable at signal delivery; rerun the matrix: just test realbox --allow-real-box 5.4"
         fi
     fi
     _54_report "interrupt ${phase} ${signal}: signal-phase=${observed} signal-after-ms=$((signalled - started))"
