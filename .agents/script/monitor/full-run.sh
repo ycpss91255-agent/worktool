@@ -16,9 +16,9 @@
 #   --dispatch  when no run of the sha exists or the newest one did not
 #               succeed, start one (`gh workflow run nightly.yml --ref main
 #               -f sha=SHA`) and report pending
-#   --wait N    while the newest run is pending, poll every
-#               WORKTOOL_FULL_RUN_POLL seconds (default 30) for at most N
-#               seconds
+#   --wait N    poll a pending run, or look for a recently dispatched run,
+#               every WORKTOOL_FULL_RUN_POLL seconds (default 30) for at
+#               most N seconds; discovery ends 540 seconds after dispatch
 # Stdout: one line `full-run: <sha> <status> <conclusion> run=<id>`, or
 #         `full-run: <sha> none` when no run of the sha exists.
 # Exit: 0 green, 1 not green (failed, none, or a query failed),
@@ -33,6 +33,7 @@ DISPATCH=0
 WAIT=0
 EXCLUDE=""
 POLL="${WORKTOOL_FULL_RUN_POLL:-30}"
+DISCOVERY_SECONDS=540
 
 _usage() {
     cat <<'EOF'
@@ -43,9 +44,11 @@ Exit 0 when the newest Nightly run titled `full-serial SHA` completed with
 success and both architectures passed full-serial, isolation and checkout SHA
 verification; 1 when it did not (or none exists, or a query failed); 2 on bad
 arguments, including a SHA that is no commit of the repo; 3 while it is
-pending. --dispatch starts a run when none is green or pending; --wait N
-polls a pending run for at most N seconds; --exclude-run ID ignores that
-run (a run asking about its own sha).
+pending. --dispatch starts a run when none is green or pending. --wait N
+polls a pending run or discovers a matching run after a recorded dispatch
+for at most N seconds. Discovery ends 540 seconds after dispatch and
+returns none (1) if no matching run appears. Other non-green results are
+reported immediately. --exclude-run ID ignores a run asking about its own sha.
 EOF
 }
 
@@ -88,6 +91,13 @@ if ! _commit_err="$(gh api "repos/${REPO}/commits/${SHA}" --jq .sha 2>&1 >/dev/n
 fi
 
 TITLE="full-serial ${SHA}"
+NONE="full-run: ${SHA} none"
+STATE_DIR="${WORKTOOL_AGENT_STATE_DIR:-${BASH_SOURCE[0]%/*}/../../state}"
+STATE="${STATE_DIR}/full-run-${REPO/\//:}-${SHA}"
+NOT_BEFORE=""
+PREVIOUS_ID=0
+DISPATCH_ID=0
+discovery_deadline=0
 
 # Print the newest run titled TITLE as `status<TAB>conclusion<TAB>id`, or
 # nothing when there is none. Returns 1 when the query fails.
@@ -97,8 +107,11 @@ _newest() {
         --json displayTitle,status,conclusion,databaseId,createdAt \
         --jq '.[] | [.displayTitle, .status, .conclusion, (.databaseId | tostring), .createdAt] | @tsv')" \
         || return 1
-    awk -F '\t' -v t="${TITLE}" -v x="${EXCLUDE}" '$1 == t && $4 != x' <<<"${_rows}" \
-        | LC_ALL=C sort -t "$(printf '\t')" -k5,5 \
+    LC_ALL=C awk -F '\t' -v t="${TITLE}" -v x="${EXCLUDE}" \
+        -v since="${NOT_BEFORE}" -v previous="${PREVIOUS_ID}" -v dispatched="${DISPATCH_ID}" \
+        '$1 == t && $4 != x &&
+         (since == "" || (dispatched ? $4 >= dispatched : $5 > since && $4 > previous))' <<<"${_rows}" \
+        | LC_ALL=C sort -t "$(printf '\t')" -k5,5 -k4,4n \
         | tail -n 1 \
         | awk -F '\t' '{ print $2 "\t" ($3 == "" ? "none" : $3) "\t" $4 }'
 }
@@ -149,7 +162,7 @@ _judge() {
         return 1
     fi
     if [[ -z "${_row}" ]]; then
-        printf 'full-run: %s none\n' "${SHA}"
+        printf '%s\n' "${NONE}"
         return 1
     fi
     IFS=$'\t' read -r _status _concl _id <<<"${_row}"
@@ -175,17 +188,67 @@ _judge() {
     return 0
 }
 
+_dispatch() {
+    local _clock _previous=0 _tmp _url _id=0
+    mkdir -p -- "${STATE_DIR}" || return 1
+    _tmp="$(mktemp "${STATE}.XXXXXX")" || return 1
+    if [[ "${line}" == *' run='* ]]; then
+        _previous="${line##*run=}"
+    fi
+    if _clock="$(date -u '+%s %Y-%m-%dT%H:%M:%SZ')" &&
+        _url="$(gh workflow run nightly.yml -R "${REPO}" --ref main -f "sha=${SHA}")"; then
+        # Newer gh prints the created run URL. Older gh leaves stdout empty.
+        if [[ "${_url}" =~ ^https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)$ ]]; then
+            _id="${BASH_REMATCH[1]}"
+        fi
+        if [[ -n "${_url}" ]]; then printf '%s\n' "${_url}" >&2; fi
+        if printf '%s %s %s\n' "${_clock}" "${_previous}" "${_id}" >"${_tmp}" &&
+            mv -f -- "${_tmp}" "${STATE}"; then
+            return 0
+        fi
+    fi
+    rm -f -- "${_tmp}"
+    return 1
+}
+
+if (( ! DISPATCH && 10#${WAIT} > 0 )) && [[ -e "${STATE}" ]]; then
+    now="$(date -u '+%s %Y-%m-%dT%H:%M:%SZ')"
+    if ! read -r started cutoff previous dispatched <"${STATE}" ||
+        [[ ! "${started}" =~ ^[0-9]+$ || ! "${cutoff}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ||
+           ! "${previous}" =~ ^[0-9]+$ || ! "${dispatched}" =~ ^[0-9]+$ ]]; then
+        printf 'full-run: %s query-failed\n' "${SHA}"
+        printf 'full-run.sh: could not read dispatch state for %s\n' "${SHA}" >&2
+        exit 1
+    fi
+    discovery_left=$(( 10#${started} + DISCOVERY_SECONDS - ${now%% *} ))
+    if (( discovery_left > 0 )); then
+        discovery_deadline=$(( SECONDS + discovery_left ))
+        NOT_BEFORE="${cutoff}"
+        PREVIOUS_ID="${previous}"
+        DISPATCH_ID="${dispatched}"
+    fi
+fi
+
 rc=0
 line="$(_judge)" || rc=$?
 if [[ "${DISPATCH}" == 1 && "${rc}" -eq 1 && "${line}" != *query-failed* ]]; then
-    gh workflow run nightly.yml -R "${REPO}" --ref main -f "sha=${SHA}" >&2 \
-        || { printf '%s\n' "${line}"; printf 'full-run.sh: could not dispatch Nightly for %s\n' "${SHA}" >&2; exit 1; }
+    if ! _dispatch; then
+        printf '%s\n' "${line}"
+        printf 'full-run.sh: could not dispatch Nightly or record dispatch state for %s\n' "${SHA}" >&2
+        exit 1
+    fi
     printf 'full-run: %s dispatched\n' "${SHA}"
     exit 3
 fi
-deadline=$(( SECONDS + WAIT ))
-while [[ "${rc}" -eq 3 ]] && (( SECONDS < deadline )); do
-    sleep "${POLL}"
+deadline=$(( SECONDS + 10#${WAIT} ))
+while (( (remaining = deadline - SECONDS) > 0 )); do
+    if [[ "${rc}" -ne 3 ]]; then
+        [[ "${line}" == "${NONE}" ]] || break
+        discovery_left=$(( discovery_deadline - SECONDS ))
+        (( discovery_left > 0 )) || break
+        if (( discovery_left < remaining )); then remaining="${discovery_left}"; fi
+    fi
+    sleep "$(( POLL < remaining ? POLL : remaining ))"
     rc=0
     line="$(_judge)" || rc=$?
 done
