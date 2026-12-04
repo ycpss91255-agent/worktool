@@ -895,6 +895,14 @@ _52_backup_require_tools() {
 _52_step1_backup() {
     _52_backup_require_tools || return $?
     cfgbk_paths || return 1
+    local _config="${XDG_CONFIG_HOME:-${HOME%/}/.config}" _herdr_target
+    # Match the default manifest's Herdr mount check in box/assemble.sh.
+    if [[ "${_config%/}" != "${HOME%/}/.config" ]] &&
+        { ! IFS= read -r -d '' _herdr_target < <(readlink -z -- "${_config}/herdr") ||
+            [[ "${_herdr_target}" != "${HOME%/}/.config/herdr" ]]; }; then
+        guard_fail "unsupported host Herdr config root: ${_config}; expected ${_config%/}/herdr to be an absolute symlink to ${HOME%/}/.config/herdr"
+        return 1
+    fi
     _52_baseline_ghostty || return 1
     # Nothing is applied unless EVERY file `just box setup` can write can be
     # backed up: this item rewrites the maintainer's real configuration, and
