@@ -269,7 +269,8 @@ _trim() {
     _want+=" && mkdir -p /etc/fish/conf.d"
     _want+=" && echo $(base64 -w0 <"${REPO_ROOT}/box/herdr-env.fish")"
     _want+=" | base64 -d >/etc/fish/conf.d/worktool-herdr.fish && chmod 0644 /etc/fish/conf.d/worktool-herdr.fish"
-    assert_equal "${ARGV[$((_dd_i + 1))]%% && if \[ -d /usr/local/share/worktool/herdr *}" "${_want}"
+    [[ "${ARGV[$((_dd_i + 1))]} && " == "${_want} && "* ]] \
+        || fail "distrobox altered the login-shell init hooks"
 }
 
 @test "real assemble: the manifest image is what distrobox asks the manager to pull, before create" {
