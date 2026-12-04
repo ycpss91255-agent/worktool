@@ -4,6 +4,7 @@
 
 - [ ] 在 GitHub README 逐張檢視[架構圖](diagram/architecture.drawio.svg)、[流程圖](diagram/flow.drawio.svg)及 [milestone 圖](diagram/milestone.drawio.svg)：文字可見、沒有「Text is not SVG」；流程圖顯示的階段與連線符合內嵌圖源。
 - [ ] 審閱 #152–#156、#165–#169 的 RED／GREEN 證據內容。自動檢查只驗非空區塊、次序及完整集合；#156 的 RED 是事後 mutation，不代表原始 test-first。
+- [ ] 審閱 3.2 與 3.7 的輸出，確認兩項皆從寫入的 `distrobox.conf` 驗證 `dev` 的七個 `HERDR_*` 均未設定，`other` 的七個均保留原值。見[驗收文件](acceptance.md#自動測試驗收)。
 - [ ] 在 Ghostty 實機判斷開窗是否主觀順暢，並完成以下流程及記錄結果：
   1. 在原本的 host 終端與同一 checkout、工作目錄執行 `just test realbox --allow-real-box 5.2.1`，確認成功與 `backup-covers=5/5`，保存備份位置。
   2. 在同一 host 終端、checkout 與工作目錄執行 `just test realbox --allow-real-box 5.2.2`，確認成功；此步自動檢查新 fish 並清理測試視窗。

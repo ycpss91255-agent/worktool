@@ -754,7 +754,7 @@ prereq-ok
       ```bash
       just test setup 3.2; echo rc=$?
       ```
-      預期 `rc=0`。狀態檔全文逐行比對；受管區塊只在進入目標盒時清除 `HERDR_ENV`、`HERDR_SOCKET_PATH`、`HERDR_SESSION`、`HERDR_WORKSPACE_ID`、`HERDR_TAB_ID`、`HERDR_PANE_ID` 與 `HERDR_BIN_PATH`，並保留區塊外的使用者設定。`~/.config/herdr/config.toml` 僅作為不得被改動的使用者檔案。
+      預期 `rc=0`。狀態檔全文逐行比對。首次寫入與改寫後，各以兩個子 shell 讀入寫出的 `distrobox.conf`，分別傳入 `dev` 與 `other`，並逐一驗證 `HERDR_ENV`、`HERDR_SOCKET_PATH`、`HERDR_SESSION`、`HERDR_WORKSPACE_ID`、`HERDR_TAB_ID`、`HERDR_PANE_ID` 與 `HERDR_BIN_PATH`。`herdr-isolation box=dev` 下七行皆為 `<變數名>=`（未設定）；`herdr-isolation box=other` 下七行皆為 `<變數名>=set:host:<變數名>`（保留原值）。`~/.config/herdr/config.toml` 僅作為不得被改動的使用者檔案。
       第二輪透過 `lib/config.sh` 種下 `home=<H>/dev-box`、`home.source=default` 與 `link=.acceptance-user`，並建立 symlink，再跑 setup；原有 home／link 行不變，status 印 `home: <H>/dev-box (default)` 與 `link: <H>/dev-box/.acceptance-user -> <H>/.acceptance-user (linked)`（PR #228）。盒子預設獨立 HOME 是 `~/dev-box`，建立後固定；使用者設定以連結帶入，不靠共用 host HOME。
   - [ ] 3.3 `--auto-enter no` 移除 Ghostty 受管 command，保留 distrobox.conf 的 `HERDR_*` 隔離區塊（PR #232）
     - 預期看到資訊：`blocks-before=1`、`blocks=0`、`ghostty: <H>/.config/ghostty/config (managed block: absent)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`。`user-content after-write` 與 `after-removal` 都是 `ghostty=intact herdr-config=intact`；沒有 herdr 決策或 herdr 設定移除訊息。
@@ -825,7 +825,7 @@ prereq-ok
       just test setup 3.6; echo rc=$?
       ```
   - [ ] 3.7 distrobox.conf 受管區塊清掉進入 dev 時繼承的 host herdr 變數，保留其他盒子的環境與使用者內容（PR #232、#1131）
-    - 預期看到資訊：`distrobox-blocks=1`、`HERDR_SOCKET_PATH=unset HERDR_PANE_ID=unset`、`HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane`、`user-content after-write: ghostty=intact herdr-config=intact`。
+    - 預期有 `distrobox-blocks=1` 與 `user-content after-write: ghostty=intact herdr-config=intact`，並保留 `distrobox.conf` 區塊外的使用者設定。子 shell 讀入寫出的 `distrobox.conf`，依 3.2 的判準驗證 `dev` 的七個 `HERDR_*` 均未設定，`other` 的七個均保留原值。
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
