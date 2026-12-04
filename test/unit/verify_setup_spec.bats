@@ -1438,7 +1438,7 @@ _degrade_setup_line() {
     local item corruption
     for item in 3.5 3.10; do
         for corruption in omit-line duplicate-line; do
-            _stub_just_setup_writing "${corruption}" 'error: Recipe'
+            _stub_just_setup_writing "${corruption}" '`setup` failed on line '
             run "${VERIFY}" "${item}"
             assert_failure 1
         done
