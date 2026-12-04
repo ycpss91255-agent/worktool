@@ -60,11 +60,19 @@ case "$1 $2" in
             shift
         done
         if [[ -z "${expr}" ]]; then cat -- "${VIEW}"; else "${JQ_BIN}" -r "${expr}" "${VIEW}" || exit 1; fi ;;
-    "workflow run") [[ -z "${FAKE_FLIP:-}" ]] || cp -- "${FAKE_FLIP}" "${RUNS}" ;;
+    "workflow run")
+        [[ -z "${FAKE_FLIP:-}" ]] || cp -- "${FAKE_FLIP}" "${RUNS}"
+        if [[ -n "${FAKE_DISPATCH_URL:-}" ]]; then printf '%s\n' "${FAKE_DISPATCH_URL}"; fi ;;
     *) exit 99 ;;
 esac
 EOF
     chmod +x "${BIN}/gh"
+    cat >"${BIN}/date" <<'EOF'
+#!/usr/bin/env bash
+printf '1794276000 2026-11-10T02:30:00Z\n'
+EOF
+    chmod +x "${BIN}/date"
+    export WORKTOOL_AGENT_STATE_DIR="${BATS_TEST_TMPDIR}/state"
     export RUNS GH_CALLS VIEW JQ_BIN
 }
 
@@ -181,6 +189,36 @@ _fr() {
     assert_output 0
 }
 
+@test "--wait discovers a newly dispatched run behind a missing or stale listing (#1247)" {
+    local previous conclusion expected
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+cp -- "${BATS_TEST_TMPDIR}/done.tsv" "${RUNS}"
+EOF
+    chmod +x "${BIN}/sleep"
+    for previous in none failure; do
+        : >"${RUNS}"
+        if [[ "${previous}" == failure ]]; then
+            _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:00:00Z
+        fi
+        _run "full-serial ${OTHER}" completed success 90 2026-11-10T09:00:00Z
+        cp "${RUNS}" "${BATS_TEST_TMPDIR}/before.tsv"
+        for conclusion in success failure; do
+            expected=0
+            if [[ "${conclusion}" == failure ]]; then expected=1; fi
+            cp "${BATS_TEST_TMPDIR}/before.tsv" "${RUNS}"
+            _fr --dispatch --wait 30
+            assert_failure 3
+            assert_output "full-run: ${SHA} dispatched"
+            cp "${RUNS}" "${BATS_TEST_TMPDIR}/done.tsv"
+            printf 'full-serial %s\tcompleted\t%s\t13\t2026-11-10T03:00:00Z\n' "${SHA}" "${conclusion}" >>"${BATS_TEST_TMPDIR}/done.tsv"
+            _fr --wait 30
+            assert_output "full-run: ${SHA} completed ${conclusion} run=13"
+            assert_equal "${status}" "${expected}"
+        done
+    done
+}
+
 @test "--wait polls a pending run until it settles, bounded by its seconds" {
     _run "full-serial ${SHA}" in_progress "" 13 2026-11-10T03:00:00Z
     printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T03:00:00Z\n' "${SHA}" >"${BATS_TEST_TMPDIR}/done.tsv"
@@ -193,6 +231,86 @@ EOF
     WORKTOOL_FULL_RUN_POLL=1 _fr --wait 30
     assert_success
     assert_output --partial "full-run: ${SHA} completed success run=13"
+}
+
+@test "--wait ignores a pre-dispatch failure that appears after an empty listing (#1247)" {
+    _fr --dispatch
+    assert_failure 3
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+if [[ ! -s "${RUNS}" ]]; then
+    printf 'full-serial %s\tcompleted\tfailure\t12\t2026-11-10T02:00:00Z\n' "${SHA}" >"${RUNS}"
+else
+    printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T03:00:00Z\n' "${SHA}" >>"${RUNS}"
+fi
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 5
+    assert_success
+    assert_output "full-run: ${SHA} completed success run=13"
+}
+
+@test "post-dispatch discovery returns none at its deadline and clamps the sleep (#1247)" {
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:00:00Z
+    _fr --dispatch
+    assert_failure 3
+    local real_sleep
+    real_sleep="$(command -v sleep)"
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$1" >>"${BATS_TEST_TMPDIR}/sleeps"
+exec "${real_sleep}" "\$1"
+EOF
+    chmod +x "${BIN}/sleep"
+    WORKTOOL_FULL_RUN_POLL=30 _fr --wait 1
+    assert_failure 1
+    assert_output "full-run: ${SHA} none"
+    run cat "${BATS_TEST_TMPDIR}/sleeps"
+    assert_output 1
+}
+
+@test "the dispatch run ID excludes an unseen older run created in the same second (#1247)" {
+    FAKE_DISPATCH_URL=https://github.com/owner/repo/actions/runs/13 _fr --dispatch
+    assert_failure 3
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:30:00Z
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T02:30:00Z\n' "${SHA}" >>"${RUNS}"
+printf 'full-serial %s\tcompleted\tfailure\t14\t2026-11-10T02:30:00Z\n' "${SHA}" >>"${RUNS}"
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 5
+    assert_failure 1
+    assert_output "full-run: ${SHA} completed failure run=14"
+}
+
+@test "timestamp-only discovery ignores runs from the ambiguous dispatch second (#1247)" {
+    _fr --dispatch
+    assert_failure 3
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:30:00Z
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T02:30:01Z\n' "${SHA}" >>"${RUNS}"
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 5
+    assert_success
+    assert_output "full-run: ${SHA} completed success run=13"
+}
+
+@test "--wait without a prior dispatch reports none or settled failure immediately (#1247)" {
+    cat >"${BIN}/sleep" <<'EOF'
+#!/usr/bin/env bash
+exit 99
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 30
+    assert_failure 1
+    assert_output "full-run: ${SHA} none"
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:00:00Z
+    _fr --wait 30
+    assert_failure 1
+    assert_output "full-run: ${SHA} completed failure run=12"
 }
 
 @test "--wait gives up at its deadline and still reports pending (3)" {

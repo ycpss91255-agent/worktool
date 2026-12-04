@@ -108,13 +108,17 @@ _54_poll() {
 
 # A deadline limits observation; elapsed time alone never triggers a signal.
 _54_event() {
-    local phase="$1" capture="$2" deadline=$((SECONDS + TIMEOUT_LONG)) rc
+    local phase="$1" capture="$2" deadline="$3" rc remaining
     while ((SECONDS < deadline)); do
         kill -0 "${_54_PID}" 2>/dev/null || return 1
         if [[ "${phase}" == assemble ]]; then
             if grep -qE '^phase=(first-start|bench)$' "${capture}"; then return 1; fi
             rc=0
-            guard_box_exists "${BOX}" "${TIMEOUT_SHORT}" || rc=$?
+            remaining=$((deadline - SECONDS))
+            ((remaining > 0)) || return 1
+            ((remaining <= TIMEOUT_SHORT)) || remaining="${TIMEOUT_SHORT}"
+            guard_box_exists "${BOX}" "${remaining}" || rc=$?
+            ((SECONDS < deadline)) || return 1
             [[ "${rc}" -ne 2 ]] || return 1
             # The box query can outlive assemble; first start is a separate phase.
             if grep -qE '^phase=(first-start|bench)$' "${capture}"; then return 1; fi
@@ -264,15 +268,21 @@ _54_reap() {
 }
 
 _54_signal() {
-    local phase="$1" signal="$2" capture="$3" started="$4" signalled rc=0 observed="$1"
+    local phase="$1" signal="$2" capture="$3" started="$4" deadline="$5"
+    local signalled rc=0 observed="$1"
     signalled="$(_54_now_ms)" || return 1
     if [[ "${phase}" == assemble ]]; then
         grep -qE '^phase=(first-start|bench)$' "${capture}" || rc=$?
         if [[ "${rc}" -ne 1 ]]; then
-            guard_fail "interrupt ${phase} ${signal}: assemble phase no longer confirmed; retry the cell"
+            guard_fail "interrupt ${phase} ${signal}: assemble phase no longer confirmed; rerun the matrix: just test realbox --allow-real-box 5.4"
             if ! kill -TERM -- "-${_54_PID}" 2>/dev/null; then :; fi
             return 1
         fi
+    fi
+    if ((SECONDS >= deadline)); then
+        guard_fail "interrupt ${phase} ${signal}: observation deadline exceeded"
+        if ! kill -TERM -- "-${_54_PID}" 2>/dev/null; then :; fi
+        return 1
     fi
     kill -s "${signal}" -- "-${_54_PID}" || return 1
     if [[ "${phase}" == assemble ]]; then
@@ -280,7 +290,7 @@ _54_signal() {
         grep -qE '^phase=(first-start|bench)$' "${capture}" || rc=$?
         if [[ "${rc}" -ne 1 ]]; then
             observed=unknown
-            guard_fail "interrupt ${phase} ${signal}: phase crossed or became unreadable at signal delivery; retry the cell"
+            guard_fail "interrupt ${phase} ${signal}: phase crossed or became unreadable at signal delivery; rerun the matrix: just test realbox --allow-real-box 5.4"
         fi
     fi
     _54_report "interrupt ${phase} ${signal}: signal-phase=${observed} signal-after-ms=$((signalled - started))"
@@ -329,8 +339,9 @@ _54_cell() {
         bash "${SCRIPT_DIR}/realbox.sh" --allow-real-box --box "${BOX}" \
         --record-dir "${dir}/records" 5.1 >>"${capture}" 2>&1 &
     _54_PID=$!
-    if _54_event "${phase}" "${capture}"; then
-        _54_signal "${phase}" "${signal}" "${capture}" "${started}" || rc=1
+    local deadline=$((SECONDS + TIMEOUT_LONG))
+    if _54_event "${phase}" "${capture}" "${deadline}"; then
+        _54_signal "${phase}" "${signal}" "${capture}" "${started}" "${deadline}" || rc=1
     else
         missed=1
         if ! kill -TERM -- "-${_54_PID}" 2>/dev/null; then :; fi
@@ -368,6 +379,11 @@ _54_record() {
     printf 'interrupt-matrix-record: %s\n' "${out}"
 }
 
+_54_init_fail() {
+    log_error "interrupt matrix initialization: $1"
+    printf 'interrupt-matrix: FAIL\n'
+}
+
 item_54() {
     _54_KEEP_EVIDENCE=0
     _54_RECORD_OK=1
@@ -375,10 +391,13 @@ item_54() {
     _54_require_tools || return $?
     _54_HEAD="$(head_sha "${REPO_ROOT}")" \
         || { guard_fail "cannot read the full HEAD SHA of ${REPO_ROOT}"; return 1; }
-    _54_W="$(mktemp -d "${TMPDIR:-/tmp}/wt-m3-54.XXXXXXXX")" || return 1
+    _54_W="$(mktemp -d "${TMPDIR:-/tmp}/wt-m3-54.XXXXXXXX")" \
+        || { _54_init_fail "cannot create matrix evidence directory under ${TMPDIR:-/tmp}"; return 1; }
     _cleanup_push 54
-    : >"${_54_W}/record.txt" || return 1
-    mkfifo "${_54_W}/poll" || return 1
+    : >"${_54_W}/record.txt" \
+        || { _54_init_fail "cannot initialize matrix record ${_54_W}/record.txt"; return 1; }
+    mkfifo "${_54_W}/poll" \
+        || { _54_init_fail "cannot create matrix polling FIFO ${_54_W}/poll"; return 1; }
     exec {_54_POLL_FD}<>"${_54_W}/poll"
     local phase signal expected rc=0 cell_rc
     for phase in assemble bench; do
