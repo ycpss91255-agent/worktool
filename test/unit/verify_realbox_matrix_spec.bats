@@ -205,17 +205,21 @@ STUB
     done
 }
 
-@test "5.4: every unsafe or unsuccessful herdr stop fails the cell" {
+@test "5.4: every unsafe or unsuccessful herdr stop keeps the box and fails the cell" {
     _matrix_response_clock
     _herdr_failure_fixture "${REALBOX}" "${MATRIX_STATE}/bin"
     local failure
-    for failure in exec timeout identity symlink regular; do
+    for failure in identity exec timeout symlink regular; do
         printf "# herdr stop failure: %s\n" "${failure}" >&3
         HERDR_STOP_FAILURE="${failure}" run "${REALBOX}" --allow-real-box 5.4
         assert_failure 1
         assert_output --partial "cannot confirm the owned herdr server stopped"
-        assert_line --partial "interrupt assemble INT: FAIL ("
+        assert_line --partial "interrupt assemble INT: FAIL (rc=1; cleanup-rc=1;"
         assert_line "interrupt-matrix: FAIL"
+        run grep -F 'distrobox rm' "${MATRIX_STATE}/calls.log"
+        assert_failure 1
+        assert_equal "$(cat "${MATRIX_STATE}/boxes")" dev
+        : >"${MATRIX_STATE}/boxes"
     done
 }
 

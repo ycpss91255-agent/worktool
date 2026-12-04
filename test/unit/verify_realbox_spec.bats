@@ -3068,16 +3068,39 @@ EOF
     done
 }
 
-@test "5.1: every unsafe or unsuccessful herdr stop fails cleanup" {
+@test "5.1: every unsafe or unsuccessful herdr stop keeps the box and fails cleanup" {
     local repo failure
     repo="$(_repo_copy)"
     _herdr_failure_fixture "${repo}/script/verify/realbox.sh" "${STUBS}"
-    for failure in exec timeout identity symlink regular; do
+    for failure in identity exec timeout symlink regular; do
         printf "# herdr stop failure: %s\n" "${failure}" >&3
         HERDR_STOP_FAILURE="${failure}" run "${repo}/script/verify/realbox.sh" --allow-real-box 5.1
         assert_failure 1
         assert_output --partial "cannot confirm the owned herdr server stopped"
+        assert_line 'cleanup-rc=1'
+        assert_equal "$(_count_calls 'distrobox rm')" 0
+        assert_equal "$(cat "${STATE}/boxes")" dev
+        : >"${STATE}/boxes"
     done
+}
+
+@test "5.1: a replacement box after herdr stop is kept and fails cleanup" {
+    local repo script
+    repo="$(_repo_copy)"
+    script="${repo}/script/verify/realbox.sh"
+    sed -i '/^_stop_owned_herdr() {/i\
+_stop_owned_herdr() {\
+    _real_stop_owned_herdr "$@" || return 1\
+    export FAKE_DBX_LIST_OUT="ID | NAME | STATUS | IMAGE\
+deadbeef | dev | Up | ubuntu:24.04"\
+}
+s/^_stop_owned_herdr() {/_real_stop_owned_herdr() {/' "${script}"
+    run "${script}" --allow-real-box 5.1
+    assert_equal "$(_count_calls 'distrobox rm')" 0
+    assert_failure 1
+    assert_line 'cleanup-rc=1'
+    assert_output --partial "ID differs from this run"
+    assert_equal "$(cat "${STATE}/boxes")" dev
 }
 
 @test "5.2.3: every unsafe or unsuccessful herdr stop fails cleanup" {
