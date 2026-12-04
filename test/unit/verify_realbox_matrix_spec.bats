@@ -466,6 +466,7 @@ STUB
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
     assert_line --regexp '^interrupt assemble INT: signal-phase=unknown signal-after-ms=[0-9]+$'
+    assert_line --partial 'phase crossed or became unreadable at signal delivery; rerun the matrix: just test realbox --allow-real-box 5.4'
     assert_line --partial 'interrupt assemble INT: FAIL (rc=130; cleanup-rc=0; evidence='
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'signal-phase=assemble'
