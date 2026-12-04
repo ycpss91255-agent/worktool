@@ -1049,11 +1049,17 @@ _52_step2_apply() {
     # Persist confirmed ownership for step 3, including a fresh invocation.
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
         _assemble_owned_box "${CFGBK_B}" >/dev/null || {
-            # A listed box still needs attention even if its ID could not be recorded.
-            if [[ "${_entry}" == 5.2.2 ]] &&
-                { [[ -e "${CFGBK_B}/created-box" ]] ||
-                    { [[ -e "${CFGBK_B}/assemble-started" ]] && guard_box_exists "${BOX}" "${TIMEOUT_SHORT}"; }; }; then
-                _52_RESTORE_NEEDED=1
+            if [[ "${_entry}" == 5.2.2 ]]; then
+                if [[ -e "${CFGBK_B}/created-box" ]]; then
+                    _52_RESTORE_NEEDED=1
+                elif [[ -e "${CFGBK_B}/assemble-started" ]]; then
+                    # A failed list cannot rule out a partially created box.
+                    local _box_rc=0
+                    guard_box_exists "${BOX}" "${TIMEOUT_SHORT}" || _box_rc=$?
+                    if [[ "${_box_rc}" -eq 0 || "${_box_rc}" -eq 2 ]]; then
+                        _52_RESTORE_NEEDED=1
+                    fi
+                fi
             fi
             return 1
         }
