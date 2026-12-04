@@ -27,19 +27,57 @@ src_value() {
     [[ "${output}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
 }
 
-@test "no file outside the allowlist hardcodes the repo name" {
-    local _repo
-    _repo="$(src_value "${SRC}")"
+scan_repo_name() {
     # Allowlist: the source itself, docs and history (doc/, README.md,
     # AGENTS.md, skill and memory text, workflow header comments) and test
     # inputs (test/). Everything else must read the source.
-    run bash -c 'cd "$1" && grep -rIlF --exclude-dir=.git --exclude-dir=test --exclude-dir=doc \
-        --exclude-dir=memory --exclude-dir=skills --exclude-dir=workflows \
-        --exclude=repo.env --exclude=README.md --exclude=AGENTS.md -- "$2" .' _ "${REPO_ROOT}" "${_repo}"
-    [ -z "${output}" ] || {
+    git -c "safe.directory=$1" -C "$1" grep -IlF -e "$2" -- \
+        ':(exclude,glob)**/test/**' ':(exclude,glob)**/doc/**' \
+        ':(exclude,glob)**/memory/**' ':(exclude,glob)**/skills/**' \
+        ':(exclude,glob)**/workflows/**' ':(exclude,glob)**/repo.env' \
+        ':(exclude,glob)**/README.md' ':(exclude,glob)**/AGENTS.md'
+}
+
+@test "no file outside the allowlist hardcodes the repo name" {
+    local _repo
+    _repo="$(src_value "${SRC}")"
+    run scan_repo_name "${REPO_ROOT}" "${_repo}"
+    if [[ "${status}" -eq 0 ]]; then
         printf 'hardcoded %s in:\n%s\n' "${_repo}" "${output}" >&2
         return 1
-    }
+    fi
+    assert_failure 1
+    assert_output ''
+}
+
+@test "repo-name scan ignores a gitignored state file" {
+    local _checkout="${BATS_TEST_TMPDIR}" _repo
+    _repo="$(src_value "${SRC}")"
+    git -C "${_checkout}" init -q
+    printf '/.agents/state/\n' >"${_checkout}/.gitignore"
+    git -C "${_checkout}" add .gitignore
+    mkdir -p "${_checkout}/.agents/state"
+    printf '%s\n' "${_repo}" >"${_checkout}/.agents/state/handoff"
+    git -C "${_checkout}" check-ignore -q .agents/state/handoff
+
+    run scan_repo_name "${_checkout}" "${_repo}"
+    assert_output ''
+    assert_failure 1
+}
+
+@test "repo-name scan finds a tracked file outside the allowlist" {
+    local _checkout="${BATS_TEST_TMPDIR}" _repo
+    _repo="$(src_value "${SRC}")"
+    git -C "${_checkout}" init -q
+    mkdir -p "${_checkout}/nested/doc"
+    printf '%s\n' "${_repo}" >"${_checkout}/nested/doc/example"
+    touch "${_checkout}/tracked"
+    git -C "${_checkout}" add tracked nested/doc/example
+    printf '%s\n' "${_repo}" >"${_checkout}/tracked"
+
+    run scan_repo_name "${_checkout}" "${_repo}"
+    assert_success
+    assert_output --regexp '^(\./)?tracked$'
 }
 
 @test "literal gh -R/--repo targets in AGENTS.md and skills equal the source" {
