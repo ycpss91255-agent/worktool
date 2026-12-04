@@ -1672,7 +1672,7 @@ _52_step3_restore() {
     local _rc=0 _rrc
     if [[ ! -d "${CFGBK_B}" ]]; then
         printf 'no-backup=1\n'
-        log_info "${CFGBK_B} absent; already restored, or step 1 never ran"
+        log_info "${CFGBK_B} absent; compare this path with the backup path saved from 5.2.1 and retry with the original UID and TMPDIR if they differ"
         return 0
     fi
     if [[ ! -f "${CFGBK_B}/manifest" ]]; then
