@@ -213,6 +213,23 @@ _trim() {
         || fail "distrobox altered the Herdr installer hook: ${ARGV[$((_hook + 1))]}"
 }
 
+@test "#1231: default assemble gives OpenSSH the absolute fish shell path" {
+    cd "${REPO_ROOT}"
+    run just box assemble
+    assert_success
+    _load_argv "$(_argv_file_of create)"
+
+    local _ep_i _i _shell=""
+    _ep_i="$(_index_of --entrypoint)"
+    for _i in "${!ARGV[@]}"; do
+        [[ "${_i}" -lt "${_ep_i}" && "${ARGV[${_i}]}" == --env ]] || continue
+        case "${ARGV[$((_i + 1))]}" in
+            SHELL=*) _shell="${ARGV[$((_i + 1))]}" ;;
+        esac
+    done
+    assert_equal "${_shell}" SHELL=/usr/bin/fish
+}
+
 # Issue #1129 (ADR-0026): herdr keeps its socket in the box HOME's config
 # dir, not in the /tmp the box shares with the host, but a host pane's
 # HERDR_SOCKET_PATH can still reach a box through `distrobox enter`. box/dev.ini
