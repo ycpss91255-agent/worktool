@@ -86,7 +86,7 @@ _compare_52_doc() {
     assert_output --partial 'doc/m3-human-review.md'
     assert_output --partial '手動進盒與 Ghostty 新視窗'
     assert_output --partial '在本次 checkout 內的 host herdr pane'
-    assert_output --partial '確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`'
+    assert_output --partial "確認 \`HERDR_SOCKET_PATH\` 指向盒 HOME 下的 \`.config/herdr/herdr.sock\`"
     sed '/^      phase=first-start$/d' "${doc}" >"${mutant}"
     run _compare_52_doc "${mutant}" "${DOC_52_OUTPUT}" "${DOC_52_STDERR}"
     assert_failure
