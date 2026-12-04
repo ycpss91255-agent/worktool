@@ -962,10 +962,7 @@ STUB
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
     assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
-    local terminal=missing record=missing
-    if [[ "${output}" == *$'\ninterrupt-matrix: FAIL\n'* ]]; then terminal=FAIL; fi
-    if _matrix_record_path "${lines[@]}" >/dev/null; then record=present; fi
-    assert_equal "terminal=${terminal} record=${record}" 'terminal=FAIL record=present'
+    assert_line 'interrupt-matrix: FAIL'
     assert_output --partial 'cannot remove matrix evidence directory'
     refute_output --partial 'interrupt-matrix: PASS'
     _matrix_assert_recorded_cells 'interrupt bench HUP: rc=129 cleanup-rc=0' "${lines[@]}"
@@ -1217,10 +1214,10 @@ exec /bin/rmdir "$@"
 STUB
     chmod +x "${MATRIX_STATE}/bin/rmdir"
 
-    run --separate-stderr "${REALBOX}" --allow-real-box 5.4
+    run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
     assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
-    [[ "${stderr}" == *'fixture: shared guard cleanup failed'* ]]
+    assert_line 'fixture: shared guard cleanup failed'
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'interrupt-matrix: PASS'
 

@@ -1256,13 +1256,13 @@ prereq-ok
       interrupt-matrix-record: record=<路徑> run=m3-54-<UTC 時間>-<pid> head=<40 字元 SHA>
       interrupt-matrix: PASS (6/6)
       ```
-    - <a id="interrupt-matrix-record"></a>矩陣紀錄（#1095、#1102）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都寫一個機器產生的紀錄檔（格式見 5.1「紀錄檔與發佈」，標題 `M3 5.4 interrupt matrix`，run id 為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`），text 區塊為本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`herdr`、`host-new`、`record` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），內容與 stdout 逐字相同，並印 `interrupt-matrix-record: record=<路徑> run=<run id> head=<SHA>`。
-      沒有失敗格的矩陣先執行外層收尾，再寫紀錄。外層收尾失敗時，仍寫出逐格紀錄，在 stderr 印出原因，並印 `interrupt-matrix: FAIL`、exit 1。紀錄檔不證明外層收尾成功，整體結果以終端的 `interrupt-matrix:` 行為準。寫出失敗一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄檔寫出之後才印。FAIL 的矩陣同樣寫紀錄（證據目錄照常保留），紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不寫紀錄。紀錄檔複製回開發機後以 `just test publish <紀錄檔>` 發佈與讀回驗證；測試機不需要 `gh`。成功收尾仍刪除證據目錄，逐格原始結果改由這個紀錄檔保存。
+    - <a id="interrupt-matrix-record"></a>矩陣紀錄（#1095、#1102）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都寫一個機器產生的紀錄檔（格式見 5.1「紀錄檔與發佈」，標題 `M3 5.4 interrupt matrix`，run id 為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`），text 區塊為本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`herdr`、`host-new`、`record` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），逐格原始行與 stdout 逐字相同，並印 `interrupt-matrix-record: record=<路徑> run=<run id> head=<SHA>`。
+      共用 EXIT 清理結束後才寫紀錄並輸出最終判決。紀錄的 text 區塊在逐格原始行後並列終端的 `interrupt-matrix:` 判決行與實際程序結束碼 `exit-code=<數字>`；清理失敗時記為 FAIL 與 `exit-code=1`。紀錄寫出失敗時一律印 `interrupt-matrix: FAIL` 並 exit 1；`interrupt-matrix: PASS (6/6)` 只在紀錄檔寫出之後才印。FAIL 的矩陣同樣寫紀錄（失敗格的證據目錄照常保留）。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不寫紀錄。紀錄檔複製回開發機後以 `just test publish <紀錄檔>` 發佈與讀回驗證；測試機不需要 `gh`。成功收尾仍刪除證據目錄，逐格原始結果改由這個紀錄檔保存。
     - 驗收方式：
       ```bash
       just test realbox --allow-real-box 5.4; echo rc=$?
       ```
-      預期 `rc=0`，且 `interrupt-matrix-record:` 行的 `record=` 路徑即本輪 5.4 的紀錄檔；複製回開發機後執行 `just test publish <紀錄檔>`，其 `publish: posted=1` 的留言即本輪 5.4 的外部紀錄。無參數的 realbox 現在依序執行 5.1–5.4。
+      預期終端並陳 `interrupt-matrix: PASS (6/6)` 與 `rc=0`，且 `interrupt-matrix-record:` 行的 `record=` 路徑即本輪 5.4 的紀錄檔，檔內並列相同判決與 `exit-code=0`；複製回開發機後執行 `just test publish <紀錄檔>`，其 `publish: posted=1` 的留言即本輪 5.4 的外部紀錄。無參數的 realbox 現在依序執行 5.1–5.4。
 
   realbox 監督的命令收到中斷後，若停止行程群組失敗，或停止函式回報成功但群組仍有存活成員，會回報 `configuration restore refused`、exit 1，並嘗試以 KILL 清除存活成員；即使補救成功，也不會進入會改動設定的還原或清理。保留本輪備份、scratch 與診斷中的 `wt-verify-guard.*` 目錄，供人工確認行程已停止後再復原。停止成功時，原有訊號退出碼、容器清理與還原流程維持不變。驗證：`test/unit/verify_realbox_spec.bats` 的 `5.2: failed group stop after real TERM refuses config restore and kills survivors`，`5.2: surviving group after successful stop report refuses config restore`，以及既有 realbox／verify_run 中斷案例。
 
