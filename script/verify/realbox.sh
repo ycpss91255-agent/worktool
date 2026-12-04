@@ -204,10 +204,10 @@ Cleanup failure takes precedence over an inconclusive bench (exit 1).
 
 5.2.3 tool preflight:
   - Disk restore: distrobox just timeout awk sha256sum grep cut readlink cp rm
-    rmdir mkdir id ps find cmp stat touch date, plus mktemp for the run guard.
+    rmdir mkdir id ps find cmp stat touch date sleep, plus mktemp for the run guard.
     If any is missing, disk restore does not start and applied configs stay in place.
-  - Window verification: ghostty gapplication sleep and external kill (also
-    uses mktemp). This stage runs after disk restore only when the backup has
+  - Window verification: ghostty gapplication and external kill (also
+    uses sleep and mktemp). This stage runs after disk restore only when the backup has
     processes-before. A missing window tool leaves verification inconclusive
     (restore-files-ok=1, restore-window-ok=0).
 EOF
@@ -1653,7 +1653,7 @@ _52_report_restore_window() {
 
 _52_restore_require_tools() {
     guard_require distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id \
-        ps find cmp stat touch date || return $?
+        ps find cmp stat touch date sleep || return $?
 }
 
 _52_windows_closed() {
