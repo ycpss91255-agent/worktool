@@ -60,7 +60,9 @@ case "$1 $2" in
             shift
         done
         if [[ -z "${expr}" ]]; then cat -- "${VIEW}"; else "${JQ_BIN}" -r "${expr}" "${VIEW}" || exit 1; fi ;;
-    "workflow run") [[ -z "${FAKE_FLIP:-}" ]] || cp -- "${FAKE_FLIP}" "${RUNS}" ;;
+    "workflow run")
+        [[ -z "${FAKE_FLIP:-}" ]] || cp -- "${FAKE_FLIP}" "${RUNS}"
+        if [[ -n "${FAKE_DISPATCH_URL:-}" ]]; then printf '%s\n' "${FAKE_DISPATCH_URL}"; fi ;;
     *) exit 99 ;;
 esac
 EOF
@@ -265,6 +267,21 @@ EOF
     assert_output "full-run: ${SHA} none"
     run cat "${BATS_TEST_TMPDIR}/sleeps"
     assert_output 1
+}
+
+@test "the dispatch run ID excludes an unseen older run created in the same second (#1247)" {
+    FAKE_DISPATCH_URL=https://github.com/owner/repo/actions/runs/13 _fr --dispatch
+    assert_failure 3
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:30:00Z
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T02:30:00Z\n' "${SHA}" >>"${RUNS}"
+printf 'full-serial %s\tcompleted\tfailure\t14\t2026-11-10T02:30:00Z\n' "${SHA}" >>"${RUNS}"
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 5
+    assert_failure 1
+    assert_output "full-run: ${SHA} completed failure run=14"
 }
 
 @test "--wait without a prior dispatch reports none or settled failure immediately (#1247)" {
