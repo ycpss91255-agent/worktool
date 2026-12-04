@@ -1048,7 +1048,9 @@ _52_step2_apply() {
     # Persist confirmed ownership for step 3, including a fresh invocation.
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
         _assemble_owned_box "${CFGBK_B}" >/dev/null || {
-            if [[ -e "${CFGBK_B}/created-box" ]]; then
+            # A listed box still needs attention even if its ID could not be recorded.
+            if [[ -e "${CFGBK_B}/created-box" ]] ||
+                { [[ -e "${CFGBK_B}/assemble-started" ]] && guard_box_exists "${BOX}" "${TIMEOUT_SHORT}"; }; then
                 _52_RESTORE_NEEDED=1
             fi
             return 1
