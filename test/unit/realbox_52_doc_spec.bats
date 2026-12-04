@@ -116,3 +116,18 @@ _compare_52_doc() {
     run grep -E 'HERDR_SOCKET_PATH.*\.config/herdr/herdr\.sock.*herdr machine add ' <<<"${step}"
     assert_success
 }
+
+@test "#1216: human review explains where each 5.2 entry stops and how to retry" {
+    local entry expected_state guidance
+    while IFS='|' read -r entry expected_state guidance; do
+        run grep -F -- "- \`${entry}\` " "${REPO_ROOT}/doc/m3-human-review.md"
+        assert_output --partial '回 3'
+        assert_output --partial "${expected_state}"
+        assert_output --partial "${guidance}"
+    done <<'CASES'
+5.2|備份、建盒及改設定前|依 `cleanup-rc` 判斷
+5.2.1|只建立備份|補齊工具後重跑 5.2.1
+5.2.2|新盒、已套用的設定及備份均保留|先跑 5.2.3 完成還原，再從 5.2.1 重來
+5.2.3|磁碟設定已還原、本輪盒子已清理、備份保留|排除原因後重跑 5.2.3
+CASES
+}
