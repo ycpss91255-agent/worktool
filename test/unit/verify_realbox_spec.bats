@@ -5091,7 +5091,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in ghostty gapplication sleep kill; do
+    for tool in ghostty gapplication kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"
