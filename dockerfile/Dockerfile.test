@@ -112,6 +112,7 @@ ARG JUST_VERSION
 # util-linux - script provides the PTY for managed terminal failure specs
 # curl    - box/herdr-install.sh downloads with it; test/unit/
 #           herdr_supply_spec.bats runs the installer against a file:// release
+# perl    - verify_realbox_spec.bats runs the actual Unix socket probe
 # hadolint ignore=DL3018
 RUN apk add --no-cache \
         bash \
@@ -122,6 +123,7 @@ RUN apk add --no-cache \
         parallel \
         jq \
         nodejs \
+        perl \
         util-linux
 
 # bats core + extensions (bats-support / bats-assert)

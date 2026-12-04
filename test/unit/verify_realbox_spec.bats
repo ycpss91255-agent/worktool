@@ -32,6 +32,12 @@ load "${BATS_TEST_DIRNAME}/../helper/realbox_herdr_failure"
 load "${BATS_TEST_DIRNAME}/../helper/interrupt_load"
 
 teardown() {
+    if [[ -n "${HERDR_FIXTURE_PID:-}" ]]; then
+        local rc=0
+        if kill -0 "${HERDR_FIXTURE_PID}" 2>/dev/null; then kill "${HERDR_FIXTURE_PID}"; fi
+        wait "${HERDR_FIXTURE_PID}" || rc=$?
+        [[ "${rc}" -eq 0 || "${rc}" -eq 143 ]] || return 1
+    fi
     interrupt_load_stop
 }
 
@@ -2934,6 +2940,167 @@ EOF
     done
 }
 
+_herdr_probe_setup() {
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    HERDR_PROBE_BACKUP="$(_backup_dir)"
+    HERDR_PROBE_DIR="${HERDR_PROBE_BACKUP}/box-home/.config/herdr"
+    mkdir -p "${HERDR_PROBE_DIR}"
+
+    export DBX_CONTAINER_MANAGER=docker HERDR_PROBE_MODE="${1:-normal}"
+    cat >"${STUBS}/docker" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == info ]]; then printf '%s\n' name=seccomp; exit 0; fi
+if [[ "$*" == "inspect --format {{.State.Status}} 0000" ]]; then printf 'running\n'; exit 0; fi
+if [[ "${*: -2}" == 'readlink /proc/self/ns/mnt' ]]; then printf 'mnt:[200]\n'; exit 0; fi
+[[ "$1" == exec && "$2" == --user && "$4" == 0000 ]]
+if [[ "${*: -3}" == 'herdr server stop' ]]; then
+    printf '%s\n' 'herdr server stop failed' >&2
+    exit 1
+fi
+shift 4
+[[ "$1" == perl ]]
+socket="${@: -1}/herdr.sock"
+case "${HERDR_PROBE_MODE}" in
+    symlink)
+        mv -- "${socket}" "${socket}.target"
+        ln -s -- herdr.sock.target "${socket}"
+        ;;
+    regular)
+        rm -- "${socket}"
+        touch "${socket}"
+        ;;
+    missing)
+        printf '%s\n' 127 >"${FAKE_STATE_DIR}/herdr-probe-rc"
+        exit 127
+        ;;
+esac
+rc=0
+LC_ALL=C "$@" || rc=$?
+printf '%s\n' "${rc}" >"${FAKE_STATE_DIR}/herdr-probe-rc"
+if [[ "${HERDR_PROBE_MODE}" == exec-error ]]; then exit 125; fi
+exit "${rc}"
+STUB
+    chmod +x "${STUBS}/docker"
+}
+
+_herdr_probe_stale_socket() {
+    (
+        cd "${HERDR_PROBE_DIR}" || exit 1
+        node -e 'require("net").createServer().listen("herdr.sock", () => process.exit(0))'
+    )
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+_herdr_probe_bind_socket() {
+    (
+        cd "${HERDR_PROBE_DIR}" || exit 1
+        exec perl -MSocket - "$1" "${STATE}/herdr-ready" <<'PERL'
+            my ($type, $ready) = @ARGV;
+            socket(my $sock, AF_UNIX, $type eq "stream" ? SOCK_STREAM : SOCK_DGRAM, 0) or die $!;
+            bind($sock, sockaddr_un("herdr.sock")) or die $!;
+            listen($sock, 1) or die $! if $type eq "stream";
+            open(my $file, ">", $ready) or die $!;
+            close($file) or die $!;
+            sleep 60;
+PERL
+    ) 3>&- &
+    HERDR_FIXTURE_PID=$!
+    local attempt
+    for ((attempt=0; attempt<100; attempt++)); do
+        [[ ! -f "${STATE}/herdr-ready" ]] || return 0
+        kill -0 "${HERDR_FIXTURE_PID}" || return 1
+        sleep 0.02
+    done
+    return 1
+}
+
+_assert_herdr_probe_refused_cleanup() {
+    assert_failure 1
+    assert_output --partial 'cannot confirm the owned herdr server stopped'
+    assert_line 'cleanup-rc=1'
+    refute_output --partial 'dev-gone=1'
+    [ -s "${STATE}/boxes" ]
+    [ -f "${HERDR_PROBE_BACKUP}/created-box" ]
+}
+
+@test "5.2.3: real herdr probe accepts a stale default socket" {
+    _herdr_probe_setup
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    assert_success
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 0
+    assert_line 'restore-files-ok=1'
+    assert_line 'dev-gone=1'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
+    assert_line 'backup-removed=1'
+    [ ! -s "${STATE}/boxes" ]
+    [ ! -e "${HERDR_PROBE_BACKUP}" ]
+}
+
+@test "5.2.3: real herdr probe refuses a live listener after stop fails" {
+    _herdr_probe_setup
+    _herdr_probe_bind_socket stream
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 1
+    refute_output --partial 'connect:'
+    kill -0 "${HERDR_FIXTURE_PID}"
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: real herdr probe refuses a connect error other than connection refused" {
+    _herdr_probe_setup
+    _herdr_probe_bind_socket datagram
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_output --partial 'connect: Protocol wrong type for socket'
+}
+
+@test "5.2.3: real herdr probe refuses a socket replaced with a symlink" {
+    _herdr_probe_setup symlink
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 1
+    [ -L "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: real herdr probe refuses a socket replaced with a regular file" {
+    _herdr_probe_setup regular
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 1
+    [ -f "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: running box is kept when the herdr probe executable is missing" {
+    _herdr_probe_setup missing
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 127
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
+@test "5.2.3: running box is kept when exec fails after the real herdr probe prints its marker" {
+    _herdr_probe_setup exec-error
+    _herdr_probe_stale_socket
+
+    run _restore_input 4242
+    _assert_herdr_probe_refused_cleanup
+    assert_equal "$(cat "${STATE}/herdr-probe-rc")" 0
+    [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
+}
+
 @test "5.2.3: custom box HOME socket state is checked and removed" {
     _realbox_quiet 5.2.1
     _realbox_quiet 5.2.2
@@ -2948,6 +3115,24 @@ EOF
     assert_line "box-state before-cleanup: home=1 herdr=1"
     assert_line "box-state after-cleanup: home=0 herdr=0"
     [ ! -e "${_home}" ]
+}
+
+@test "5.2.3: a stopped owned box with a stale default herdr socket can be removed" {
+    local repo copied_realbox
+    repo="$(_repo_copy)"
+    copied_realbox="${repo}/script/verify/realbox.sh"
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.1
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.2
+    _herdr_failure_fixture "${copied_realbox}" "${STUBS}"
+    sed -i '/^exit 2$/i if [[ "$*" == "inspect --format {{.State.Status}} 0000" ]]; then printf "exited\\n"; exit 0; fi' \
+        "${STUBS}/docker"
+
+    REALBOX="${copied_realbox}" HERDR_STOP_FAILURE=exec run _restore_input 4242
+    assert_success
+    assert_line 'dev-gone=1'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
+    assert_line 'backup-removed=1'
+    [ ! -s "${STATE}/boxes" ]
 }
 
 @test "5.2.3: unrelated host file and socket survive while owned HOME is removed" {
