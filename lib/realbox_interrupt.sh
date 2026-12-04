@@ -395,6 +395,8 @@ _54_finalize() {
 item_54() {
     local head
     _54_KEEP_EVIDENCE=0
+    _54_MATRIX_RC=""
+    _54_RECORD_OK=1
     _54_require_tools || return $?
     head="$(head_sha "${REPO_ROOT}")" \
         || { guard_fail "cannot read the full HEAD SHA of ${REPO_ROOT}"; return 1; }
