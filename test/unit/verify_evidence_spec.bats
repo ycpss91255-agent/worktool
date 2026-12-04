@@ -446,6 +446,13 @@ _run_evidence_item() {
 
 # --- 6.1 cannot false-pass ---------------------------------------------------
 
+@test "6.1: rejects a Closes reference with a suffix" {
+    _stub_all_ok
+    FAKE_GH_CLOSES=151oops run "${EVIDENCE}" 6.1
+    assert_failure 1
+    assert_line "#152 total=8 nonpass=0 amd=0 arm=0 both=0 closes=0 issue="
+}
+
 @test "6.1: gh missing from PATH fails and says the check cannot run here" {
     run bash -c 'source "$1"; PATH=/nonexistent; item_6_1' _ "${EVIDENCE}"
     assert_failure
