@@ -595,7 +595,7 @@ API 留言不得繞過檢查。腳本檔與執行期組出的呼叫仍沿用 app
 7. **Independent Codex → Independent Claude**：先啟動全新 Codex session，完成且確認
    真實設定已還原後，才啟動全新 Claude agent；同一時間只有一位驗收者操作真實設定。
    兩者只收到 `maintainerSentence`（或預設開放式驗證句）及操作／安全限制：
-   真實設定先備份、所有退出路徑還原並核對；除文件規定且有 agent 標記的 #22 發文外
+   真實設定先備份，退出時還原並核對。遇到 realbox 回報 `configuration restore refused` 時，保留備份與診斷，依 [M3 實機驗收指引](acceptance.md#m3-實機驗收)先確認受監督的寫入行程群組已停止，再進行人工復原。除文件規定且有 agent 標記的 #22 發文外
    不寫 GitHub；不寫維護者核准片語；長指令背景執行並輪詢到完成；報告不含本機路徑。
    repo 操作仍透過 just，測試只在 Docker，禁止 host 安裝與本機整個 tier。
    Codex 的 launcher 本身遵守前景、字面路徑與 bounded call 限制；不沿用 Review session。
