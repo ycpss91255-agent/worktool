@@ -3,7 +3,7 @@
 # targets that resolve to the host (issue #1130, ADR-0026 decisions 3-5).
 #
 # WHAT THIS PROVES
-#   The box image carries a default ssh_config.d drop-in
+#   The box manifest installs a default ssh_config.d drop-in
 #   (box/ssh-host-guard.conf) whose `Match exec` asks box/ssh-host-guard.sh
 #   whether the target resolves to this machine - a loopback address, an
 #   address of a local interface (the box shares the host network), or the
@@ -24,7 +24,7 @@ load "${BATS_TEST_DIRNAME}/../helper/common"
 
 GUARD="${REPO_ROOT}/box/ssh-host-guard.sh"
 CONF="${REPO_ROOT}/box/ssh-host-guard.conf"
-DOCKERFILE="${REPO_ROOT}/dockerfile/Dockerfile.box"
+MANIFEST="${REPO_ROOT}/box/dev.ini"
 
 setup() {
     STUBS="${BATS_TEST_TMPDIR}/stubs"
@@ -170,13 +170,23 @@ STUB
     assert_failure
 }
 
-# --- the image ------------------------------------------------------------------
+# --- the product manifest -------------------------------------------------------
 
-@test "Dockerfile.box installs the drop-in and the guard where the drop-in expects them" {
-    run grep -E 'ssh-host-guard\.conf .*/etc/ssh/ssh_config\.d/00-worktool-host-guard\.conf' "${DOCKERFILE}"
-    assert_success
-    run grep -E 'ssh-host-guard\.sh .*/usr/local/libexec/worktool/ssh-host-guard' "${DOCKERFILE}"
-    assert_success
+_assert_manifest_guard_hook() {
+    local source_file="$1" dest="$2" mode="$3" blob
+    blob="$(base64 -w0 <"${source_file}")"
+    run grep -Fx "init_hooks=mkdir -p ${dest%/*} && echo ${blob} | base64 -d >${dest} && chmod ${mode} ${dest}" "${MANIFEST}"
+    if [[ "${status}" -ne 0 ]]; then
+        fail "no box/dev.ini init hook installs ${dest} from ${source_file##*/} with mode ${mode}"
+    fi
+}
+
+@test "box/dev.ini installs the SSH host guard executable" {
+    _assert_manifest_guard_hook "${GUARD}" /usr/local/libexec/worktool/ssh-host-guard 0555
+}
+
+@test "box/dev.ini installs the SSH host guard drop-in" {
+    _assert_manifest_guard_hook "${CONF}" /etc/ssh/ssh_config.d/00-worktool-host-guard.conf 0444
 }
 
 # --- the docs say what this is --------------------------------------------------

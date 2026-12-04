@@ -297,6 +297,28 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     assert_line --regexp '^ripgrep [0-9]+\.[0-9]+'
 }
 
+@test "real engine (#1231): box/dev.ini installs the SSH guard and refuses a host alias" {
+    local config=/etc/ssh/ssh_config.d/00-worktool-host-guard.conf
+    local guard=/usr/local/libexec/worktool/ssh-host-guard
+    local alias=worktool-ssh-host.test
+
+    run timeout -k 5 "${FIRST_ENTER_TIMEOUT}" "${ENTER}" --box dev -- test -r "${config}" </dev/null
+    [[ "${status}" -eq 0 ]] || _diag
+    [[ "${status}" -eq 0 ]] || fail "box/dev.ini did not install a readable ${config}: ${output}"
+    run _docker exec dev test -x "${guard}"
+    assert_success
+
+    printf '127.0.0.1 %s\n' "${alias}" | _docker exec -i --user root dev tee -a /etc/hosts
+    run _docker exec dev getent ahostsv4 "${alias}"
+    assert_success
+    assert_output --partial '127.0.0.1'
+    run timeout -k 5 "${ENTER_TIMEOUT}" "${ENTER}" --box dev -- \
+        ssh -o BatchMode=yes -o ConnectTimeout=5 "${alias}" </dev/null
+    assert_failure 255
+    assert_output --partial "ssh: refused to connect to ${alias}: it resolves to this machine"
+    assert_output --partial "${config}"
+}
+
 @test "real engine: distrobox enter dev -- fzf --version prints a version" {
     cd "${REPO_ROOT}"
     run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- fzf --version </dev/null
