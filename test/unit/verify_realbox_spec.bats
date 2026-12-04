@@ -545,7 +545,7 @@ setup() {
     _prepare_realbox_tools
 }
 
-@test "5.2: missing Ghostty refuses every step before backups or config writes" {
+@test "5.2: missing Ghostty refuses the full chain, backup and apply before writes" {
     local _path="${BATS_TEST_TMPDIR}/no-ghostty" _tool _item
     mkdir -p "${_path}"
     for _tool in bash dirname awk distrobox just timeout grep cut sort mkdir find cmp sha256sum cp mv rm readlink id rmdir cat ps; do
@@ -555,7 +555,7 @@ setup() {
     printf 'set -g status off\n' >"${HOME}/.tmux.conf"
     printf 'font-size = 14\n' >"${HOME}/.config/ghostty/config.ghostty"
     cp -a "${HOME}" "${STATE}/baseline-home"
-    for _item in 5.2 5.2.1 5.2.2 5.2.3; do
+    for _item in 5.2 5.2.1 5.2.2; do
         run env PATH="${_path}" "${REALBOX}" --allow-real-box "${_item}"
         assert_failure 3
         assert_output --partial '[UNAVAILABLE] realbox.sh: ghostty not found on PATH'
@@ -4734,7 +4734,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in gapplication sleep kill; do
+    for tool in ghostty gapplication sleep kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"
@@ -4776,6 +4776,46 @@ STUB
     assert_output 'font-size = 12'
     run find "$(_backup_dir)" -maxdepth 1 -name 'window.*'
     assert_output ''
+}
+
+@test "#1236: missing Ghostty still restores applied configs before window verification is inconclusive" {
+    _auto_window_tools
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    [ -f "$(_backup_dir)/processes-before" ]
+    printf 'changed config\n' >"$(_ghostty_config)"
+
+    local path
+    path="$(_path_without ghostty)"
+    run env PATH="${path}" "${REALBOX}" --allow-real-box 5.2.3
+    assert_line 'cleanup-rc=3'
+    assert_failure 3
+    assert_line 'restore-files-ok=1'
+    assert_line 'restore-window-ok=0'
+    assert_line 'restore-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
+    assert_output --partial 'config restored, but the window check could not run'
+    [ -f "$(_backup_dir)/manifest" ]
+    run cat "$(_ghostty_config)"
+    assert_output 'font-size = 12'
+}
+
+@test "#1236: the restore window stage returns 3 when Ghostty is missing" {
+    _auto_window_tools
+    local path backup
+    path="$(_path_without ghostty)"
+    backup="$(_backup_dir)"
+    mkdir -p "${backup}"
+    touch "${backup}/processes-before"
+
+    run env PATH="${path}" bash -c "
+        source \"\$1\"
+        CFGBK_B=\"\$2\"
+        _52_report_restore_window
+    " _ "${REALBOX}" "${backup}"
+    assert_failure 3
+    assert_line 'restore-window-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
 }
 
 # Replace only Bash's clock in a private script copy. All deadline arithmetic
