@@ -270,7 +270,7 @@ _54_reap() {
 
 _54_signal() {
     local phase="$1" signal="$2" capture="$3" started="$4" deadline="$5"
-    local signalled rc=0 observed="$1"
+    local signalled elapsed_ms rc=0 observed="$1"
     signalled="$(_54_now_ms)" || return 1
     if [[ "${phase}" == assemble ]]; then
         grep -qE '^phase=(first-start|bench)$' "${capture}" || rc=$?
@@ -294,7 +294,11 @@ _54_signal() {
             guard_fail "interrupt ${phase} ${signal}: phase crossed or became unreadable at signal delivery; rerun the matrix: just test realbox --allow-real-box 5.4"
         fi
     fi
-    _54_report "interrupt ${phase} ${signal}: signal-phase=${observed} signal-after-ms=$((signalled - started))"
+    elapsed_ms=$((signalled - started))
+    if ((elapsed_ms < 0)); then
+        elapsed_ms=0
+    fi
+    _54_report "interrupt ${phase} ${signal}: signal-phase=${observed} signal-after-ms=${elapsed_ms}"
     [[ "${observed}" == "${phase}" ]]
 }
 
