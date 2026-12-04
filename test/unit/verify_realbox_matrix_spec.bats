@@ -1012,6 +1012,48 @@ STUB
     done
 }
 
+@test "#1240: outer initialization failures report the matrix verdict and reason" {
+    cat >>"${MATRIX_STATE}/repo/lib/realbox_interrupt.sh" <<'STUB'
+mktemp() {
+    local dir
+    if [[ "${*: -1}" == */wt-m3-54.* ]]; then
+        if [[ "${MATRIX_INIT_FAULT}" == directory ]]; then return 1; fi
+        dir="$(command mktemp "$@")" || return 1
+        if [[ "${MATRIX_INIT_FAULT}" == record ]]; then
+            mkdir -- "${dir}/record.txt" || return 1
+        fi
+        printf '%s\n' "${dir}"
+        return 0
+    fi
+    command mktemp "$@"
+}
+
+mkfifo() {
+    if [[ "${MATRIX_INIT_FAULT}" == fifo && "$1" == */wt-m3-54.*/poll ]]; then
+        return 1
+    fi
+    command mkfifo "$@"
+}
+STUB
+    local fault reason stderr=""
+    for fault in directory record fifo; do
+        case "${fault}" in
+            directory) reason='cannot create matrix evidence directory' ;;
+            record) reason='cannot initialize matrix record' ;;
+            fifo) reason='cannot create matrix polling FIFO' ;;
+        esac
+        MATRIX_INIT_FAULT="${fault}" run --separate-stderr "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_output --regexp $'(^|\n)interrupt-matrix: FAIL(\n|$)'
+        [[ "${stderr}" == *"${reason}"* ]]
+        refute_output --partial 'interrupt assemble'
+        refute_output --partial 'interrupt-matrix-record:'
+        run find "${TMPDIR}" -name 'wt-m3-54.*'
+        assert_success
+        assert_output ''
+    done
+}
+
 @test "#1221: outer cleanup failure preserves completed matrix results" {
     _matrix_response_clock
     cat >"${MATRIX_STATE}/bin/rm" <<'STUB'

@@ -114,6 +114,7 @@ _same_text() {
 
 _publish() {
     local _record="$1" _body="$1" _cid _url _text _on_issue=false _posted=0 _item _run _head
+    local _comment _retry
     realbox_record_check "${_record}" || return 1
     _item="$(realbox_record_field "${_record}" item)" || { guard_fail "no item in ${_record}"; return 1; }
     _run="$(realbox_record_field "${_record}" run)" || { guard_fail "no run in ${_record}"; return 1; }
@@ -124,25 +125,27 @@ _publish() {
         _expected_body "${_record}" "${_W}/body.md" || return 1
         _body="${_W}/body.md"
     fi
-    _cid="$(_comment_post_readback "${_body}" "${_W}/posted.txt")" || return 1
+    _comment="$(_comment_post_readback "${_body}" "${_W}/posted.txt" "${_run}")" || return 1
+    _cid="${_comment%%$'\n'*}"
+    _retry="check the published comment at ${_comment#*$'\n'} before retrying"
     # posted.txt is gh --jq output: the issue_url line, then the comment body.
     {
-        IFS= read -r _url || { guard_fail "reading the issue of comment ${_cid} failed"; return 1; }
+        IFS= read -r _url || { guard_fail "reading the issue of comment ${_cid} failed; ${_retry}"; return 1; }
         [[ "${_url}" == */issues/"${ISSUE}" ]] && _on_issue=true
         # gh --jq ends the body with one newline of its own; GitHub keeps none.
-        _text="$(cat)" || { guard_fail "reading the body of comment ${_cid} failed"; return 1; }
-        printf '%s\n' "${_text}" >"${_W}/read.md" || { guard_fail "saving the body of comment ${_cid} failed"; return 1; }
-    } <"${_W}/posted.txt"
+        _text="$(cat)" || { guard_fail "reading the body of comment ${_cid} failed; ${_retry}"; return 1; }
+        printf '%s\n' "${_text}" >"${_W}/read.md" || { guard_fail "saving the body of comment ${_cid} failed; ${_retry}"; return 1; }
+    } <"${_W}/posted.txt" || { guard_fail "opening the read-back of comment ${_cid} failed; ${_retry}"; return 1; }
     if [[ "${_on_issue}" == true ]] && _same_text "${_body}" "${_W}/read.md"; then
         _posted=1
     fi
     printf 'publish: posted=%s comment=%s item=%s run=%s head=%s\n' "${_posted}" "${_cid}" "${_item}" "${_run}" "${_head}"
     [[ "${_posted}" -eq 1 ]] \
-        || { guard_fail "comment ${_cid} on ${REPO}#${ISSUE} is not the record of run ${_run} (head ${_head}), ignoring trailing newlines"; return 1; }
+        || { guard_fail "comment ${_cid} on ${REPO}#${ISSUE} is not the record of run ${_run} (head ${_head}), ignoring trailing newlines; ${_retry}"; return 1; }
     # The read-back is itself a valid record of the same run and head.
-    realbox_record_check "${_W}/read.md" || return 1
+    realbox_record_check "${_W}/read.md" || { guard_fail "${_retry}"; return 1; }
     [[ "$(realbox_record_field "${_W}/read.md" run)" == "${_run}" && "$(realbox_record_field "${_W}/read.md" head)" == "${_head}" ]] \
-        || { guard_fail "the read-back names a different run or head than the record"; return 1; }
+        || { guard_fail "the read-back names a different run or head than the record; ${_retry}"; return 1; }
 }
 
 main() {
