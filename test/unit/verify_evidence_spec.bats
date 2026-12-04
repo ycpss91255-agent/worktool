@@ -748,16 +748,16 @@ STUB
     refute_line "#156 mergeable"
 }
 
-@test "6.3: selects the true last codex comment across two pages" {
+@test "6.3: selects the latest codex verdict across two pages despite status comments" {
     _stub_two_page_codex
     FAKE_GH_SECOND_PAGE='[{"body":"[codex] later review\n不可合併"},{"body":"[codex] latest review has no verdict"}]'
     _run_evidence_item item_6_3
     assert_failure 1
-    assert_line "#156 NOT"
+    assert_line "#156 blocked"
     refute_line "#156 mergeable"
 
-    # A later page with no codex comment leaves the earlier review current.
-    FAKE_GH_SECOND_PAGE='[{"body":"[claude] latest discussion"}]'
+    # A later page with no codex verdict leaves the earlier review current.
+    FAKE_GH_SECOND_PAGE='[{"body":"[codex] status update"},{"body":"[claude] discussion\n不可合併"}]'
     _run_evidence_item item_6_3
     assert_success
     assert_line "#156 mergeable"
