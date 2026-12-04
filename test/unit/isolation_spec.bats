@@ -35,11 +35,10 @@ setup() {
     mkdir -p "${COPY}/test/unit/hook"
     : >"${COPY}/test/unit/hook/deep_spec.bats"
     : >"${COPY}/test/system/real_engine_spec.bats"
-    # Fake runner: HOST_STEPS is what isolation.sh reads; a call records
+    # Fake runner: sourcing exposes the real stage and exclusion rules. A call records
     # its argv and obeys FAKE_RESIDUE_STEP / FAKE_FAIL_STEP.
     cat >"${COPY}/script/test/test.sh" <<'EOF'
 #!/usr/bin/env bash
-HOST_STEPS=(lint unit matrix integration system acceptance system-real)
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     printf '%s\n' "$*" >>"${CALLS}"
     step="${1#--}"
@@ -54,6 +53,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     [[ "${step}" != "${FAKE_FAIL_STEP:-}" ]] || exit 7
     exit 0
 fi
+source "${REAL_TEST_SH}"
 EOF
     chmod +x "${COPY}/script/test/test.sh"
     # Fake docker: one idle container and volume; FAKE_DOCKER_NEW present
@@ -78,6 +78,7 @@ EOF
     git -C "${COPY}" -c user.email=t@example.invalid -c user.name=t commit -qm init
     mkdir -p "${BATS_TEST_TMPDIR}/home" "${BATS_TEST_TMPDIR}/tmp"
     export CALLS REPO_DIR="${COPY}" FAKE_DOCKER_NEW="${BATS_TEST_TMPDIR}/docker-new"
+    export REAL_TEST_SH="${REPO_ROOT}/script/test/test.sh"
 }
 
 _iso() {
