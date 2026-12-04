@@ -392,6 +392,11 @@ _54_finalize() {
     return "${rc}"
 }
 
+_54_init_fail() {
+    log_error "interrupt matrix initialization: $1"
+    printf 'interrupt-matrix: FAIL\n'
+}
+
 item_54() {
     local head
     _54_KEEP_EVIDENCE=0
@@ -403,10 +408,13 @@ item_54() {
     [[ -z "${_54_HEAD}" || "${_54_HEAD}" == "${head}" ]] \
         || { guard_fail "HEAD changed between interrupt matrices"; return 1; }
     _54_HEAD="${head}"
-    _54_W="$(mktemp -d "${TMPDIR:-/tmp}/wt-m3-54.XXXXXXXX")" || return 1
+    _54_W="$(mktemp -d "${TMPDIR:-/tmp}/wt-m3-54.XXXXXXXX")" \
+        || { _54_init_fail "cannot create matrix evidence directory under ${TMPDIR:-/tmp}"; return 1; }
     _cleanup_push 54
-    : >"${_54_W}/record.txt" || return 1
-    mkfifo "${_54_W}/poll" || return 1
+    : >"${_54_W}/record.txt" \
+        || { _54_init_fail "cannot initialize matrix record ${_54_W}/record.txt"; return 1; }
+    mkfifo "${_54_W}/poll" \
+        || { _54_init_fail "cannot create matrix polling FIFO ${_54_W}/poll"; return 1; }
     exec {_54_POLL_FD}<>"${_54_W}/poll"
     local phase signal expected rc=0 cell_rc
     for phase in assemble bench; do

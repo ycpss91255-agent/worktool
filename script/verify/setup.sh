@@ -825,11 +825,52 @@ _item_3_1() {
     return "${_bad}"
 }
 
+# Source the written config in a fresh shell with one box argument.
+_expect_herdr_isolation() {
+    local _item="$1" _conf="$2" _box _name _bad=0
+    local _expected=()
+    local _names=(HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID
+        HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH)
+    local _env=(env "HOME=${ITEM_H}" "XDG_CONFIG_HOME=${ITEM_H}/.config" DBX_CONTAINER_NAME=)
+    for _name in "${_names[@]}"; do
+        _env+=("${_name}=host:${_name}")
+    done
+
+    for _box in dev other; do
+        _expected=()
+        for _name in "${_names[@]}"; do
+            if [[ "${_box}" == dev ]]; then
+                _expected+=("${_name}=")
+            else
+                _expected+=("${_name}=set:host:${_name}")
+            fi
+        done
+        printf 'herdr-isolation box=%s\n' "${_box}"
+        _run_norm "${_env[@]}" sh -c "config=\$1; shift; . \"\$config\" || exit 1
+            printf \"%s\n\" \
+                \"HERDR_ENV=\${HERDR_ENV+set:\$HERDR_ENV}\" \
+                \"HERDR_SOCKET_PATH=\${HERDR_SOCKET_PATH+set:\$HERDR_SOCKET_PATH}\" \
+                \"HERDR_SESSION=\${HERDR_SESSION+set:\$HERDR_SESSION}\" \
+                \"HERDR_WORKSPACE_ID=\${HERDR_WORKSPACE_ID+set:\$HERDR_WORKSPACE_ID}\" \
+                \"HERDR_TAB_ID=\${HERDR_TAB_ID+set:\$HERDR_TAB_ID}\" \
+                \"HERDR_PANE_ID=\${HERDR_PANE_ID+set:\$HERDR_PANE_ID}\" \
+                \"HERDR_BIN_PATH=\${HERDR_BIN_PATH+set:\$HERDR_BIN_PATH}\"
+        " sh "${_conf}" "${_box}" || return 1
+        if [[ "${LAST_RC}" -ne 0 ]]; then
+            _fail "${_item}: sourcing distrobox.conf for ${_box} exited ${LAST_RC}"
+            _bad=1
+            continue
+        fi
+        _expect_only_lines "${_item}" "herdr isolation for ${_box}" "${_expected[@]}" || _bad=1
+    done
+    return "${_bad}"
+}
+
 # --- 3.2 ---------------------------------------------------------------------
 # The real write: state file plus the ghostty managed block, then the
 # `status` report and the managed block itself.
 _item_3_2() {
-    _require_tools env just sed mktemp || return $?
+    _require_tools env just sed mktemp sh || return $?
     _item_begin || return 1
     local _g _d _setup_rc _status_rc _ghostty _state _bad=0
     _g="$(_resolve_exec ghostty 'setup resolves it to log how the terminal default was decided')" || return $?
@@ -900,6 +941,8 @@ _item_3_2() {
     fi
     # The block went INTO the user's files; it did not replace them.
     _expect_user_content 3.2 after-write || _bad=1
+    local _conf="${ITEM_H}/.config/distrobox/distrobox.conf"
+    _expect_herdr_isolation 3.2 "${_conf}" || _bad=1
 
     # Seed assemble's persisted HOME and a linked user-config entry through
     # the shared config API, then ensure setup preserves and reports both.
@@ -910,6 +953,7 @@ _item_3_2() {
     _run_norm "${_env[@]}" just box setup || return 1
     [[ "${LAST_RC}" -eq 0 ]] || _bad=1
     _expect_user_content 3.2 after-rewrite || _bad=1
+    _expect_herdr_isolation 3.2 "${_conf}" || _bad=1
     _show_norm_file "${_state}" || return 1
     _expect_only_lines 3.2 "${_state}" "${STATE_FILE_LINES[@]}" \
         'home=<H>/dev-box' 'home.source=default' 'link=.acceptance-user' || _bad=1
@@ -1416,14 +1460,7 @@ _item_3_7() {
     printf 'distrobox-blocks=%s\n' "${_blocks}"
     [[ "${_blocks}" -eq 1 ]] || _bad=1
     _check_user_content 3.7 after-write distrobox.conf "${_conf}" '# acceptance user config' 'container_manager=docker' || _bad=1
-    # The config is sourced by a child shell, not by this checker's source graph.
-    local _isolation=". \"\$1\"; printf 'HERDR_SOCKET_PATH=%s HERDR_PANE_ID=%s\n' \"\${HERDR_SOCKET_PATH-unset}\" \"\${HERDR_PANE_ID-unset}\""
-    _run_norm env HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane sh -c "${_isolation}" sh "${_conf}" dev || return 1
-    _expect_lines 3.7 'HERDR_SOCKET_PATH=unset HERDR_PANE_ID=unset' || _bad=1
-    [[ "${LAST_RC}" -eq 0 ]] || _bad=1
-    _run_norm env HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane sh -c "${_isolation}" sh "${_conf}" other || return 1
-    _expect_lines 3.7 'HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane' || _bad=1
-    [[ "${LAST_RC}" -eq 0 ]] || _bad=1
+    _expect_herdr_isolation 3.7 "${_conf}" || _bad=1
     _expect_user_content 3.7 after-write || _bad=1
     return "${_bad}"
 }
