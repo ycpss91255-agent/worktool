@@ -3785,6 +3785,19 @@ _pl_retry_run() {
     assert_success
 }
 
+@test "milestone-handover independent reviewers check and rewrite unsafe report text before returning (#1223)" {
+    _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "$(_handover_replies)"
+    run jq -e '[.calls[] |
+        if .role == "independent-codex:" then (.prompt | split("BEGIN TASK\n") | .[1] | split("\nEND TASK") | .[0])
+        elif .role == "independent-claude:" then .prompt
+        else empty end] |
+        length == 2 and all(
+            contains("including in quoted CI logs") and contains("maintainer approval comment") and
+            contains("local paths or local usernames") and contains("Before returning the report, check") and
+            contains("rewrite any violating text and check the report again"))' <<<"${output}"
+    assert_success
+}
+
 @test "milestone-handover retries evidence gathering while verdict preconditions still stop immediately (#639)" {
     _handover_run '{"repo":"o/r","repoDir":"/tmp/w","base":"m3/5-acceptance","pr":7}' "$(_handover_replies)"
     run jq -e '
