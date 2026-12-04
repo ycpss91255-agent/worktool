@@ -250,6 +250,21 @@ _managed_enter() {
     assert_line "container_setup_done"
 }
 
+@test "#1272: first launch uses the engine configured by the specified distrobox installation" {
+    local _install="${BATS_TEST_TMPDIR}/other-distrobox"
+    mkdir -p "${_install}/bin" "${_install}/share/distrobox" "${FAKE_BIN}/../share/distrobox"
+    cp "${DISTROBOX}" "${_install}/bin/distrobox"
+    cp "${FAKE_BIN}/docker" "${FAKE_BIN}/podman"
+    printf 'container_manager=docker\n' >"${FAKE_BIN}/../share/distrobox/distrobox.conf"
+    printf 'container_manager=podman\n' >"${_install}/share/distrobox/distrobox.conf"
+    enter_fake_logs '0|container_setup_done'
+
+    DBX_CONTAINER_MANAGER='' _enter --distrobox "${_install}/bin/distrobox"
+    assert_success
+    assert_output --partial "podman logs -f dev"
+    assert_line "FAKE-DISTROBOX enter dev"
+}
+
 @test "first launch: a long initialisation keeps printing progress lines (stage + elapsed + latest line), then enters" {
     _long_init_script
     _enter --distrobox "${DISTROBOX}" -- fish --no-config --command pwd --private
