@@ -231,6 +231,25 @@ _managed_enter() {
 
 # --- first launch: notice, progress, log, hand-over -----------------------------
 
+@test "#1272: a Podman-only host initialises a never-started box before entering" {
+    mv "${FAKE_BIN}/docker" "${FAKE_BIN}/podman"
+    local _tool
+    for _tool in bash dirname grep mkdir sleep; do
+        ln -s "$(command -v "${_tool}")" "${FAKE_BIN}/${_tool}"
+    done
+    enter_fake_logs '1|container_setup_done'
+
+    PATH="${FAKE_BIN}" DBX_CONTAINER_MANAGER=podman _enter --distrobox "${DISTROBOX}"
+    assert_success
+    assert_output --partial "first launch of box 'dev'"
+    assert_output --partial "podman logs -f dev"
+    assert_output --partial "full init log: ${INIT_LOG}"
+    assert_output --partial "initialisation complete after"
+    assert_line "FAKE-DISTROBOX enter dev"
+    run cat "${INIT_LOG}"
+    assert_line "container_setup_done"
+}
+
 @test "first launch: a long initialisation keeps printing progress lines (stage + elapsed + latest line), then enters" {
     _long_init_script
     _enter --distrobox "${DISTROBOX}" -- fish --no-config --command pwd --private
