@@ -220,6 +220,6 @@ _assert_realbox_doc_streams() {
 @test "acceptance 5.4 documents the matrix record after outer cleanup failure (#1221)" {
     run sed -n '/id="interrupt-matrix-record"/,/驗收方式/p' "${REPO_ROOT}/doc/acceptance.md"
     assert_success
-    assert_output --partial '外層收尾失敗時，仍寫出逐格紀錄，在 stderr 印出原因，並印 `interrupt-matrix: FAIL`、exit 1'
+    assert_output --partial "外層收尾失敗時，仍寫出逐格紀錄，在 stderr 印出原因，並印 \`interrupt-matrix: FAIL\`、exit 1"
     assert_output --partial '紀錄檔不證明外層收尾成功'
 }
