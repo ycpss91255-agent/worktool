@@ -308,7 +308,8 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     run _docker exec dev test -x "${guard}"
     assert_success
 
-    printf '127.0.0.1 %s\n' "${alias}" | _docker exec -i --user root dev tee -a /etc/hosts
+    # Distrobox mounts the runner hosts file read-only in dev.
+    printf '127.0.0.1 %s\n' "${alias}" >>/etc/hosts
     run _docker exec dev getent ahostsv4 "${alias}"
     assert_success
     assert_output --partial '127.0.0.1'
