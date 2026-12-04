@@ -210,7 +210,11 @@ _assert_realbox_doc_streams() {
     local recording
     recording="$(awk '/紀錄檔與發佈（#1102）/ { found=1 } /紀錄檔格式（/ { exit } found' "${doc}")"
 
-    [[ "${recording}" == *'5.1／5.3 僅在量測通過且清理成功'*'量測失敗、未判定（exit 3）或清理失敗時不寫紀錄檔'* ]]
+    [[ "${recording}" == *'5.1 在量測通過且清理成功後寫紀錄'* ]]
+    [[ "${recording}" == *'5.3 在確認既有盒觸發拒絕、受保護狀態未被改動且清理成功後，寫出拒絕證據'* ]]
+    [[ "${recording}" == *'5.1 量測或 5.3 拒絕判準未通過、未判定（exit 3）或寫檔前的清理失敗時，不寫紀錄檔'* ]]
+    [[ "${recording}" == *"寫檔後若移除暫存 payload 失敗，可能已有完整的本機紀錄，但命令回 1 且不印 \`record=\` 行"* ]]
+    [[ "${recording}" == *"發佈 5.1／5.3 前須對照同一輪終端輸出，確認 exit 0 且 \`record=\` 行的路徑、run id 與 SHA 對應該檔"* ]]
     [[ "${recording}" == *'5.4 的[矩陣紀錄](#interrupt-matrix-record)'* ]]
     [[ "${recording}" == *"依紀錄 \`text\` 區塊內各格的 PASS／INCONCLUSIVE／FAIL 行判讀"* ]]
     [[ "${recording}" == *"整體 \`interrupt-matrix:\` 結果行印在終端，不寫入紀錄檔"* ]]
