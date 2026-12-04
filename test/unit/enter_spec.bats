@@ -265,6 +265,21 @@ _managed_enter() {
     assert_line "FAKE-DISTROBOX enter dev"
 }
 
+@test "#1272: Podman's zero StartedAt timestamp triggers first-launch progress" {
+    mv "${FAKE_BIN}/docker" "${FAKE_BIN}/podman"
+    enter_fake_logs '0|distrobox: Installing basic packages...' \
+        '0|Unpacking pkg-1' '3|container_setup_done'
+
+    DBX_CONTAINER_MANAGER=podman FAKE_STARTED_AT='0001-01-01 00:00:00 +0000 UTC' \
+        _enter --distrobox "${DISTROBOX}"
+    assert_success
+    assert_output --partial "first launch of box 'dev'"
+    assert_output --partial "full init log: ${INIT_LOG}"
+    assert_line --regexp 'first launch: Installing basic packages\.\.\. - [0-9]+s elapsed - Unpacking pkg-1'
+    assert_output --partial "initialisation complete after"
+    assert_line "FAKE-DISTROBOX enter dev"
+}
+
 @test "first launch: a long initialisation keeps printing progress lines (stage + elapsed + latest line), then enters" {
     _long_init_script
     _enter --distrobox "${DISTROBOX}" -- fish --no-config --command pwd --private
