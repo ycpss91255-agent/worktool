@@ -4747,6 +4747,27 @@ STUB
     assert_output ''
 }
 
+@test "#1236: missing Ghostty still restores applied configs before window verification is inconclusive" {
+    _auto_window_tools
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    [ -f "$(_backup_dir)/processes-before" ]
+    printf 'changed config\n' >"$(_ghostty_config)"
+
+    local path
+    path="$(_path_without ghostty)"
+    run env PATH="${path}" "${REALBOX}" --allow-real-box 5.2.3
+    assert_failure 3
+    assert_line 'restore-files-ok=1'
+    assert_line 'restore-window-ok=0'
+    assert_line 'restore-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
+    assert_output --partial 'config restored, but the window check could not run'
+    [ -f "$(_backup_dir)/manifest" ]
+    run cat "$(_ghostty_config)"
+    assert_output 'font-size = 12'
+}
+
 # Replace only Bash's clock in a private script copy. All deadline arithmetic
 # and ownership decisions remain shipped code; subprocesses share logical time.
 _control_window_clock() {
