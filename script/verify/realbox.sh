@@ -316,6 +316,46 @@ _prepare_owned_box_home() {
     fi
 }
 
+# Record only directories this run creates with a successful mkdir. The
+# backup directory keeps the identities available to a separate 5.2.3.
+_prepare_host_herdr_mount() (
+    trap '' INT TERM HUP
+    local dir="$1" path name identity
+    for name in config herdr; do
+        path="${HOME%/}/.config"
+        if [[ "${name}" == herdr ]]; then path+=/herdr; fi
+        [[ ! -d "${path}" ]] || continue
+        if ! mkdir -- "${path}"; then
+            [[ -d "${path}" ]] && continue
+            guard_fail "cannot prepare host Herdr mount directory: ${path}"
+            return 1
+        fi
+        if ! identity="$(stat -c '%d:%i' -- "${path}")" ||
+            ! printf '%s\n' "${identity}" >"${dir}/host-herdr-${name}"; then
+            rmdir -- "${path}" || log_warn "could not remove ${path}"
+            guard_fail "cannot record ownership of ${path}"
+            return 1
+        fi
+    done
+)
+
+_cleanup_host_herdr_dir() {
+    local marker="$1/host-herdr-$2" path="${HOME%/}/.config" identity
+    [[ -e "${marker}" || -L "${marker}" ]] || return 0
+    if [[ "$2" == herdr ]]; then path+=/herdr; fi
+    if [[ -e "${path}" || -L "${path}" ]]; then
+        if [[ ! -f "${marker}" || -L "${marker}" ||
+            ! -d "${path}" || -L "${path}" ]] ||
+            ! identity="$(stat -c '%d:%i' -- "${path}")" ||
+            [[ "${identity}" != "$(<"${marker}")" ]]; then
+            guard_fail "cannot confirm ownership of host Herdr directory: ${path}"
+            return 1
+        fi
+        rmdir -- "${path}" || { guard_fail "cannot remove host Herdr directory: ${path}"; return 1; }
+    fi
+    rm -f -- "${marker}"
+}
+
 # Keep the actual assemble result even when supervision returns a signal.
 _assemble_owned_box() {
     # Only this invocation may finish confirmation after stopping its children.
@@ -328,6 +368,7 @@ _assemble_owned_box() {
         cd -- "${REPO_ROOT}" || exit 1
         _refuse_preexisting_box "No ownership without confirmed absence." || exit 1
         _prepare_owned_box_home "$1" || exit 1
+        _prepare_host_herdr_mount "$1" || exit 1
         : >"$1/assemble-started" || exit 1
         verify_run "${TIMEOUT_LONG}" bash -c "
             set -euo pipefail
@@ -643,6 +684,11 @@ _51_cleanup() {
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _owned_box_home_cleanup "${_51_W}" || _crc=1
         _host_state_cleanup "${_51_W}" || _crc=1
+        if _cleanup_host_herdr_dir "${_51_W}" herdr; then
+            _cleanup_host_herdr_dir "${_51_W}" config || _crc=1
+        else
+            _crc=1
+        fi
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         rm -rf -- "${_51_W}" || _crc=1
@@ -775,7 +821,7 @@ _51_prepare_config() {
             || { guard_fail "linking user config '${_entry}' failed"; return 1; }
     done
     # Keep the alias to the masked host Herdr root even on a clean host.
-    # Assemble creates the mount point if it does not exist yet.
+    # The assemble wrapper creates the mount point if it does not exist yet.
     if [[ "${_config}" == "${HOME%/}/.config" && ! -L "${_51_W}/config/herdr" ]]; then
         ln -s -- "${HOME%/}/.config/herdr" "${_51_W}/config/herdr" \
             || { guard_fail "linking the default Herdr config root failed"; return 1; }
@@ -823,7 +869,7 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp git sha256sum mv id sleep
+        cat rm rmdir find cmp git sha256sum mv id sleep stat
 }
 
 # The commit this checkout measures, resolved before anything is created:
@@ -916,7 +962,7 @@ _52_step1_backup() {
 
 # --- step 2 ------------------------------------------------------------------
 _52_apply_require_tools() {
-    guard_require ghostty distrobox just timeout awk sha256sum grep cut readlink id ps realpath date stat || return $?
+    guard_require ghostty distrobox just timeout awk sha256sum grep cut readlink id ps realpath date stat mkdir rmdir || return $?
     _52_window_require_tools
 }
 
@@ -1575,7 +1621,9 @@ _52_step3_restore() {
     printf 'restore-rc=%s\n' "${_rrc}"
     [[ "${_rrc}" -eq 0 ]] \
         || { guard_fail "just box setup --auto-enter no exited ${_rrc}"; _rc=1; }
+    _cleanup_host_herdr_dir "${CFGBK_B}" herdr || _rc=1
     cfgbk_restore_all || _rc=1
+    _cleanup_host_herdr_dir "${CFGBK_B}" config || _rc=1
     if [[ "${_rc}" -eq 0 ]]; then printf 'restore-files-ok=1\n'; else printf 'restore-files-ok=0\n'; fi
     if [[ "${_rc}" -eq 0 ]]; then
         _52_report_restore_window || _rc=$?
