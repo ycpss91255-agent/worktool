@@ -284,6 +284,20 @@ EOF
     assert_output "full-run: ${SHA} completed failure run=14"
 }
 
+@test "timestamp-only discovery ignores runs from the ambiguous dispatch second (#1247)" {
+    _fr --dispatch
+    assert_failure 3
+    _run "full-serial ${SHA}" completed failure 12 2026-11-10T02:30:00Z
+    cat >"${BIN}/sleep" <<EOF
+#!/usr/bin/env bash
+printf 'full-serial %s\tcompleted\tsuccess\t13\t2026-11-10T02:30:01Z\n' "${SHA}" >>"${RUNS}"
+EOF
+    chmod +x "${BIN}/sleep"
+    _fr --wait 5
+    assert_success
+    assert_output "full-run: ${SHA} completed success run=13"
+}
+
 @test "--wait without a prior dispatch reports none or settled failure immediately (#1247)" {
     cat >"${BIN}/sleep" <<'EOF'
 #!/usr/bin/env bash
