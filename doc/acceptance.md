@@ -473,14 +473,14 @@ prereq-ok
     的 #152、#153、#154、#155 分別由 issue #163、#164、#162、#161
     與修復 PR #166、#165、#169、#168 接續，修復 PR 的最後判決需可合併。
     原 PR 的最後判決須為 `blocked`，其 `[claude]` 留言須指向唯一的對應
-    follow-up issue；查詢回傳的已合併修復 PR 中，恰有一個以 `Closes #`
-    指向該 issue（此查詢未分頁，唯一性限於回傳集合），
+    follow-up issue；查詢回傳的已合併修復 PR 中，恰有一個在 fenced code
+    區塊之外以行首 `Closes #` 指向該 issue（此查詢未分頁，唯一性限於回傳集合），
     且須符合上述固定配對。四個 follow-up 與四個修復 PR 各不相同
     （`distinct-follow-ups=4`、`distinct-fix-prs=4`）。留言查詢涵蓋
     所有分頁，判決取自最後一則含判決行的 `[codex]` 留言。
     逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
     合法修復鏈可包含 `blocked`；必要判決為 `blocked` 或 `NOT`、鏈為 `BAD`，
-    或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
+    或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、`jq-failed`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
     輸出類型：固定判準；查詢結果依實際回傳集合，固定配對、唯一性範圍及失敗條件依本項比對。
 - TDD 證據：`just test gate 2.2` 檢查十個 sub-issue PR 描述中
