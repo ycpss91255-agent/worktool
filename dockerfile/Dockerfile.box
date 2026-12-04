@@ -33,9 +33,5 @@ RUN /box/herdr-install.sh --arch "${TARGETARCH}" --pins /box/herdr.pins --dest /
 
 FROM ${BASE_IMAGE}
 COPY --from=herdr-src /out/ /usr/local/
-# Default ssh config (issue #1130, ADR-0026): refuse ssh targets that resolve
-# to the host. A convention, not a guarantee (doc/manifest.md).
-COPY --chmod=0555 box/ssh-host-guard.sh /usr/local/libexec/worktool/ssh-host-guard
-COPY --chmod=0444 box/ssh-host-guard.conf /etc/ssh/ssh_config.d/00-worktool-host-guard.conf
 # Smoke check: a corrupted layer fails here, not in the first box launch.
 RUN herdr --version
