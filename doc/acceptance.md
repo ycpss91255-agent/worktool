@@ -455,6 +455,7 @@ prereq-ok
     其餘 PR 需兩種架構。對應 issue 依序為 #151、#149、#150、#21、
     #23、#164、#163、#160、#161、#162。每個 PR 的 checks 非空且全部 pass，
     並恰有一行 `Closes #` 指向對應 issue，十個 issue 互異（`distinct=10`）。
+    參照須單獨成行，issue 編號後僅可接空白。程式碼圍欄內的行不計入。
     #153 起 amd64 與 arm64 的相異 check 名稱數均大於零且相等，兩組名稱不重疊。
     各列印 `total`、`nonpass`、`amd`、`arm`、`both`、`closes` 與 `issue`；
     查詢或解析失敗會印 `gh-failed`、`jq-failed`、`grep-failed`，空回應、
@@ -476,7 +477,8 @@ prereq-ok
     指向該 issue（此查詢未分頁，唯一性限於回傳集合），
     且須符合上述固定配對。四個 follow-up 與四個修復 PR 各不相同
     （`distinct-follow-ups=4`、`distinct-fix-prs=4`）。留言查詢涵蓋
-    所有分頁；逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
+    所有分頁，判決取自最後一則含判決行的 `[codex]` 留言。
+    逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
     合法修復鏈可包含 `blocked`；必要判決為 `blocked` 或 `NOT`、鏈為 `BAD`，
     或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
@@ -752,7 +754,7 @@ prereq-ok
       ```bash
       just test setup 3.2; echo rc=$?
       ```
-      預期 `rc=0`。狀態檔全文逐行比對；受管區塊只在進入目標盒時清除 `HERDR_ENV`、`HERDR_SOCKET_PATH`、`HERDR_SESSION`、`HERDR_WORKSPACE_ID`、`HERDR_TAB_ID`、`HERDR_PANE_ID` 與 `HERDR_BIN_PATH`，並保留區塊外的使用者設定。`~/.config/herdr/config.toml` 僅作為不得被改動的使用者檔案。
+      預期 `rc=0`。狀態檔全文逐行比對。首次寫入與改寫後，各以兩個子 shell 讀入寫出的 `distrobox.conf`，分別傳入 `dev` 與 `other`，並逐一驗證 `HERDR_ENV`、`HERDR_SOCKET_PATH`、`HERDR_SESSION`、`HERDR_WORKSPACE_ID`、`HERDR_TAB_ID`、`HERDR_PANE_ID` 與 `HERDR_BIN_PATH`。`herdr-isolation box=dev` 下七行皆為 `<變數名>=`（未設定）；`herdr-isolation box=other` 下七行皆為 `<變數名>=set:host:<變數名>`（保留原值）。`~/.config/herdr/config.toml` 僅作為不得被改動的使用者檔案。
       第二輪透過 `lib/config.sh` 種下 `home=<H>/dev-box`、`home.source=default` 與 `link=.acceptance-user`，並建立 symlink，再跑 setup；原有 home／link 行不變，status 印 `home: <H>/dev-box (default)` 與 `link: <H>/dev-box/.acceptance-user -> <H>/.acceptance-user (linked)`（PR #228）。盒子預設獨立 HOME 是 `~/dev-box`，建立後固定；使用者設定以連結帶入，不靠共用 host HOME。
   - [ ] 3.3 `--auto-enter no` 移除 Ghostty 受管 command，保留 distrobox.conf 的 `HERDR_*` 隔離區塊（PR #232）
     - 預期看到資訊：`blocks-before=1`、`blocks=0`、`ghostty: <H>/.config/ghostty/config (managed block: absent)`、`distrobox.conf: <H>/.config/distrobox/distrobox.conf (managed block: present)`。`user-content after-write` 與 `after-removal` 都是 `ghostty=intact herdr-config=intact`；沒有 herdr 決策或 herdr 設定移除訊息。
@@ -823,7 +825,7 @@ prereq-ok
       just test setup 3.6; echo rc=$?
       ```
   - [ ] 3.7 distrobox.conf 受管區塊清掉進入 dev 時繼承的 host herdr 變數，保留其他盒子的環境與使用者內容（PR #232、#1131）
-    - 預期看到資訊：`distrobox-blocks=1`、`HERDR_SOCKET_PATH=unset HERDR_PANE_ID=unset`、`HERDR_SOCKET_PATH=host HERDR_PANE_ID=pane`、`user-content after-write: ghostty=intact herdr-config=intact`。
+    - 預期有 `distrobox-blocks=1` 與 `user-content after-write: ghostty=intact herdr-config=intact`，並保留 `distrobox.conf` 區塊外的使用者設定。子 shell 讀入寫出的 `distrobox.conf`，依 3.2 的判準驗證 `dev` 的七個 `HERDR_*` 均未設定，`other` 的七個均保留原值。
       輸出類型：固定判準；本輪路徑代入佔位符後比對，明列的保留與拒絕條件不可省略。
     - 驗收方式
       ```bash
@@ -989,7 +991,7 @@ prereq-ok
 ### M3 實機驗收
 
 - [ ] 4. README 圖（draw.io，可編輯）
-  - [ ] 4.1 `doc/diagram/` 恰有三張 `.drawio.svg`，皆無 foreignObject 且內嵌 mxfile；README 有四行引用；流程圖包含「host 只需 docker + just」。
+  - [ ] 4.1 文字檢查：`doc/diagram/` 恰有三張 `.drawio.svg`，皆無 `<foreignObject` 字樣且有 `content="&lt;mxfile` 前綴；README 有四行符合圖檔路徑樣式；流程圖包含「host 只需 docker + just」。
     - 預期看到資訊（固定判準）：
       輸出類型：固定判準；列出的數量、結構及結束碼依本項判準比對。
       ```text
@@ -1004,11 +1006,16 @@ prereq-ok
       ```bash
       just test diagram 4.1; echo rc=$?
       ```
-      分母是實際掃描的檔案數。輸入不存在、不可讀或為空，或工具無法可靠讀取時須失敗；不完整輸出不可視為通過。此項檢查結構與文字，不代替圖面的人工審查。
-  - [ ] 4.2 維護者在 [GitHub README 的架構與流程](https://github.com/ycpss91255/worktool#架構與流程)目視三張圖，確認文字可見且沒有「Text is not SVG」，並核對流程圖顯示的階段和連線與其內嵌圖源一致。
+      分母是實際掃描的檔案數。輸入不存在、不可讀或為空，或工具無法可靠讀取時須失敗；不完整輸出不可視為通過。此項只比對文字，內嵌 XML 是否可開啟及 README 連結是否指向正確檔案由 4.2 驗收。
+  - [ ] 4.2 維護者在本輪審查的完整 commit SHA 下開啟 [README 的架構與流程](../README.md#架構與流程)。若目前頁面未固定版本，先將下列網址的 `<SHA>` 換成該 SHA 再開啟。
+    - `https://github.com/ycpss91255/worktool/blob/<SHA>/README.md#架構與流程`
+    - 目視三張圖，確認文字可見且沒有「Text is not SVG」。
+    - 逐一核對 README 的圖檔與編輯連結，確認連結可用且各自指向對應的 `doc/diagram/*.drawio.svg`。若編輯連結的圖檔網址使用分支名稱，開啟審查版本時將該名稱換成同一個 SHA。
+    - 從同一 SHA 取得三張 SVG，用 draw.io 逐一開啟三張圖的內嵌圖源，確認均可編輯，並核對流程圖顯示的階段和連線與圖源一致。任何圖源無法開啟或連結指錯檔案，本項不通過。
 
 - [ ] 5. 實機（需要 host 有 distrobox + ghostty；會以 `--home` 在本輪 scratch／backup 目錄內建 dev 盒的獨立 HOME 與 user config symlink，並改動真實設定）。5.1 以 scratch 內的 `XDG_CONFIG_HOME` 隔離 assemble 狀態寫入，並連結真實 config 目錄中除 `worktool/` 以外的所有頂層項目（含隱藏項目），讓 assemble、bench 與清理沿用相同的容器工具儲存位置、連線設定、container manager、使用者設定與 herdr 隔離區塊；成功、失敗及中斷都不改動真實狀態檔（原本不存在時仍不存在）。5.1／5.2 先拒絕既有同名盒，清理只刪自己建立的盒。5.2 在建盒前備份 setup 可能寫入的五個檔：Ghostty legacy config、config.ghostty、worktool 狀態檔、distrobox.conf、初始化 log（init-log）（PR #232、#351）；任何檔備份不了就拒絕。symlink 及其目標一起備份，還原前確認受管檔的使用者內容仍在。清理失敗回非零；host 沒有 Ghostty 時 5.2 保持未勾。
   - 5.1 與 5.4 使用 host 的預設設定根 `$HOME/.config`（`XDG_CONFIG_HOME` 未設定、為空或指向預設位置）。其他 host 設定根會在 5.1 呼叫 assemble 時被拒絕；5.4 的內層 5.1 適用同一限制。
+  - 首次進入本輪新建的 dev 盒時，盒內初始化需要連線下載 herdr 的 GitHub Release 安裝資產。執行 5.1、5.2.2（含完整 5.2）或 5.4 前，先確認盒內可連線至下載來源。
   - 5.2 套用（含 5.2.2）在任何套用副作用前先檢查 live 設定仍與備份一致，並驗證完整備份可還原；備份損壞或缺少可驗證的路徑 metadata 時拒絕套用並保留備份。檢查期間及其後不支援並發修改備份。
   - 快取隔離（#511）：5.1 的 assemble、首次初始化與 bench 都將 `XDG_CACHE_HOME` 指向本輪 scratch 的 `cache/`；5.2 由 realbox 執行的 assemble 指向本輪備份目錄的 `cache/`；5.3 decoy 的 create 指向本輪 scratch 的 `cache/`。5.2 的 setup、status 與還原時的 setup 不呼叫產品 enter.sh，不寫初始化 log。這些隔離呼叫及其子行程寫入的初始化 log 都落在本輪目錄，成功清理時隨 scratch／備份一起移除；清理失敗則沿用保留目錄供檢查與重試的規則。realbox 自己的這些呼叫不改動真實 `${XDG_CACHE_HOME:-~/.cache}/worktool`（預設 `~/.cache/worktool`）：原本不存在時仍不存在，既有內容與 mtime 不變，也不以備份後覆寫再還原代替隔離。
   - 盒名由交付的 `box/dev.ini` manifest 決定（目前為 `[dev]`），不支援自訂 manifest。省略 `--box` 時沿用該盒名；`--box <name>` 只能指定相同名稱。若不一致（例如 `--box work`），在任何副作用前以 exit 2 拒絕，stderr 的 `realbox.sh: ...` 訊息會說明 manifest 決定盒名；不呼叫 assemble、distrobox 或 gh。5.3 的 decoy 仍使用 manifest 的盒名。
@@ -1065,14 +1072,15 @@ prereq-ok
       ```
   - [ ] 5.2 開終端即在盒內 fish，主觀無明顯延遲；一次呼叫依序備份、建盒、首次初始化、套用、確認新視窗、還原。套用期間收到 SIGINT／SIGTERM／SIGHUP 時先停止本輪子行程群組，再自行還原、清理並印出 `cleanup-rc=<n>`、`box-state` 與 `host-state` 清理報告；清理成功時回 130／143／129，還原或清理失敗時回 1、保留備份，單獨跑 5.2.3 重試還原。
     - 人工查核依 [M3 人類驗收清單](m3-human-review.md) 分別執行 5.2.1、5.2.2，在盒子仍存在時檢查 host herdr 隔離及完成 [VM 遠端實機證據](m3-human-review.md#vm-遠端實機證據)，最後以 5.2.3 還原。隔離人工查核需要已執行的 host herdr，VM 遠端查核需要盒內的 SSH 客戶端與 `ssh-keygen`、可用的遠端 SSH 與 herdr。兩項人工結果初始均為待驗，條件不足時各自維持待驗。
-    - 完整的 `just test realbox --allow-real-box 5.2` 在建盒、備份與 setup 套用前先檢查桌面（#529）：以 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=LockedHint --value` 查詢呼叫者的 session，查詢有 timeout。成功回 `yes` 時，stderr 印 `[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed, unlock and re-run`，exit 3；不建盒、不建立備份、不改設定。成功回 `no` 時維持原流程；有呼叫者 session 時，loginctl 缺少、查詢失敗（即使 stdout 是 `yes`）、空值或非 yes/no 時，stderr 印 `[WARN] item 5.2: cannot determine session lock state; proceeding` 並繼續，但仍須通過 display 檢查。此方法只偵測 logind 的 LockedHint；未向 logind 回報的鎖定方式無法偵測，也無法保證檢查後桌面不再鎖定。
-    - session active 檢查（#1112）：鎖定檢查之後，另以有 timeout 的 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=Active --property=State` 查詢；回報 `Active` 不是 `yes` 或 `State` 不是 `active`（例如被 GDM greeter 切走、`Active=no State=online`，但 `LockedHint=no`）時，stderr 印 `[INCONCLUSIVE] item 5.2: graphical session <id> is not active (Active=... State=...); switch back to it and re-run`，exit 3，不建盒、不備份、不改設定；5.2.2 與 5.2.3 在開窗前同樣檢查（5.2.3 的磁碟還原仍先完成）。鎖定優先：已鎖定時仍印既有鎖定訊息。查詢失敗或無 Active／State 值時不阻擋（沿用既有警告後繼續的行為）。沒有呼叫者 session 的分支本來就要求 `Active=yes`。5.3 不使用此桌面 preflight，行為不變。
-    - 沒有 `XDG_SESSION_ID` 且 `self` 查不到 yes/no 時（#545），改以有 timeout 的 `loginctl list-sessions --no-legend --no-pager` 列出 session，只查 `id -u` 對應使用者的 session，再以 `show-session` 取得 `User`、`Type`、`Active`、`LockedHint`。所有查詢成功且至少一個 session 的 User 是目前 uid、Type 是 wayland／x11、Active=yes、LockedHint=no，才繼續；其他使用者的 session 不算。列表或任一同使用者 session 查詢失敗（即使有看似有效的 stdout）、找不到合格 session、鎖定或未知狀態都印 `[INCONCLUSIVE] item 5.2: cannot confirm an unlocked graphical session for this user; unlock the desktop and re-run`，exit 3，不建盒、不備份、不改設定。有一個合格 session 即可，不判斷使用者實際看的是哪個；LockedHint 仍依桌面回報，沒有回報鎖定時無法偵測。
+    - 完整的 `just test realbox --allow-real-box 5.2` 在建盒、備份與 setup 套用前先檢查桌面（#529）：以 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=LockedHint --value` 查詢呼叫者的 session，查詢有 timeout。成功回 `yes` 時，stderr 印 `[INCONCLUSIVE] item 5.2: session is locked; an unlocked desktop is needed`，exit 3；不建盒、不建立備份、不改設定。成功回 `no` 時維持原流程；有呼叫者 session 時，loginctl 缺少、查詢失敗（即使 stdout 是 `yes`）、空值或非 yes/no 時，stderr 印 `[WARN] item 5.2: cannot determine session lock state; proceeding` 並繼續，但仍須通過 display 檢查。此方法只偵測 logind 的 LockedHint；未向 logind 回報的鎖定方式無法偵測，也無法保證檢查後桌面不再鎖定。
+    - session active 檢查（#1112）：鎖定檢查之後，另以有 timeout 的 `loginctl show-session "${XDG_SESSION_ID:-self}" --property=Active --property=State` 查詢；回報 `Active` 不是 `yes` 或 `State` 不是 `active`（例如被 GDM greeter 切走、`Active=no State=online`，但 `LockedHint=no`）時，stderr 印 `[INCONCLUSIVE] item 5.2: graphical session <id> is not active (Active=... State=...)`，exit 3；完整 5.2 會印重跑命令，不建盒、不備份、不改設定。5.2.2 與 5.2.3 在開窗前同樣檢查（5.2.3 的磁碟還原仍先完成）。鎖定優先：已鎖定時仍印鎖定訊息。查詢失敗或無 Active／State 值時不阻擋（沿用既有警告後繼續的行為）。沒有呼叫者 session 的分支本來就要求 `Active=yes`。5.3 不使用此桌面 preflight，行為不變。
+    - 沒有 `XDG_SESSION_ID` 且 `self` 查不到 yes/no 時（#545），改以有 timeout 的 `loginctl list-sessions --no-legend --no-pager` 列出 session，只查 `id -u` 對應使用者的 session，再以 `show-session` 取得 `User`、`Type`、`Active`、`LockedHint`。所有查詢成功且至少一個 session 的 User 是目前 uid、Type 是 wayland／x11、Active=yes、LockedHint=no，才繼續；其他使用者的 session 不算。列表或任一同使用者 session 查詢失敗（即使有看似有效的 stdout）、找不到合格 session、鎖定或未知狀態都印 `[INCONCLUSIVE] item 5.2: cannot confirm an unlocked graphical session for this user`，exit 3，不建盒、不備份、不改設定。有一個合格 session 即可，不判斷使用者實際看的是哪個；LockedHint 仍依桌面回報，沒有回報鎖定時無法偵測。
     - 首次初始化（#691）：assemble 成功後、setup 與 apply 開窗前，以 `just box enter --box dev -- true </dev/null` 完成首次啟動；`XDG_DATA_HOME` 與 `XDG_CACHE_HOME` 分別沿用本輪備份目錄的 `data`／`cache`，不覆寫使用者的 distrobox config。stderr 先印 `phase=first-start`，再由真實 enter.sh 印首次啟動通知、log 路徑、進度與完成訊息。enter 預設初始化期限 900 秒（可由 WORKTOOL_INIT_TIMEOUT 調整），外層 verify_run 另有 1800 秒整體上限，因此不依賴 distrobox-enter 無期限的初始化迴圈。失敗一律 rc=1；完整 5.2 與獨立 5.2.2 都先還原設定，再清理盒子與本輪 HOME，此時尚未開窗。成功後才開始 20 秒的新 shell 搜尋預算；期限仍有穩定非 fish shell 回 1，沒有候選或候選已消失回 3。
     - assemble 暫存目錄（#562）：5.2 以 `TMPDIR=<本輪 5.2 備份目錄>/assemble-tmp` 執行 assemble，展開後的 manifest 留在該目錄；成功清理時隨備份目錄一起移除，清理失敗時隨備份目錄保留，供 5.2.3 重試。
-    - display 檢查：`WAYLAND_DISPLAY` 的絕對路徑或 `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` 必須是可讀寫 Unix socket；若不可用，再檢查 X11。本機 `DISPLAY`（`:N[.screen]`、`unix:N[.screen]`、`unix/:N[.screen]`）須有 `/tmp/.X11-unix/XN` socket；非本機 X11 若有 `xdpyinfo`，以 timeout 包住 `xdpyinfo -display "$DISPLAY"`，回非零即不可用。沒有 xdpyinfo 時無法確認非本機 X11，印 warning 後繼續。兩種 display 都不可用時，stderr 印 `[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed, re-run from its graphical session`，exit 3，同樣不建盒、不備份、不改設定。本機 socket 檢查不驗證協定握手或 X11 授權；後續原有視窗證據仍須通過。exit 3 代表未判定，不算通過或產品失敗。完整 5.2 若在備份前的桌面檢查回 3，維持待驗，回到解鎖的圖形桌面後重跑；分步入口的保留狀態與重試順序見 [M3 人類驗收清單](m3-human-review.md)。獨立 5.2.1 與 5.3 維持原入口行為；5.2.2 與 5.2.3 開窗前也檢查桌面，但還原磁碟檔案不因鎖定而受阻。
+    - display 檢查：`WAYLAND_DISPLAY` 的絕對路徑或 `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` 必須是可讀寫 Unix socket；若不可用，再檢查 X11。本機 `DISPLAY`（`:N[.screen]`、`unix:N[.screen]`、`unix/:N[.screen]`）須有 `/tmp/.X11-unix/XN` socket；非本機 X11 若有 `xdpyinfo`，以 timeout 包住 `xdpyinfo -display "$DISPLAY"`，回非零即不可用。沒有 xdpyinfo 時無法確認非本機 X11，印 warning 後繼續。兩種 display 都不可用時，stderr 印 `[INCONCLUSIVE] item 5.2: no usable Wayland/X11 display; an unlocked desktop is needed`，exit 3，同樣不建盒、不備份、不改設定。本機 socket 檢查不驗證協定握手或 X11 授權；後續原有視窗證據仍須通過。exit 3 代表未判定，不算通過或產品失敗。完整 5.2 若在備份前的桌面檢查回 3，維持待驗，回到解鎖的圖形桌面後重跑；分步入口的保留狀態與重試順序見 [M3 人類驗收清單](m3-human-review.md)。獨立 5.2.1 與 5.3 維持原入口行為；5.2.2 與 5.2.3 開窗前也檢查桌面，但還原磁碟檔案不因鎖定而受阻。
     - 中斷後先關閉本輪開啟的視窗，再還原檔案並自動確認還原後的新視窗；清理期間忽略 SIGINT／SIGTERM／SIGHUP。確認失敗仍還原磁碟檔案、清理本輪盒子並保留備份，之後用 `just test realbox --allow-real-box 5.2.3` 重試。逾時、鎖定或沒有圖形 session 是 rc=3（未判定）；中斷清理未完成時回 1。
     - 真實 Ghostty 新視窗的快取是產品行為，與上述 realbox 呼叫分開：setup 寫入的受管 `command` 只帶 `enter.sh`、distrobox 路徑及盒名，不帶 `XDG_CACHE_HOME`。從已執行的 Ghostty 開新視窗時，wrapper 沿用 Ghostty 的環境，不會繼承 realbox 對 assemble 的暫時環境。依 [enter.sh](../script/box/enter.sh) 的 `_first_launch`／`_init_notice`／`_first_init`，若 Docker 的 `State.StartedAt` 顯示盒子從未啟動，就建立或截斷 Ghostty 環境下 `${XDG_CACHE_HOME:-~/.cache}/worktool/<盒名>-init.log`，再寫入啟動及初始化輸出；預設盒名的路徑是 `~/.cache/worktool/dev-init.log`。盒子已啟動過則不走這段初始化 log 寫入。本驗收先在隔離 cache 完成初始化，正常 apply 新視窗不再寫真實 init log；若盒子被外部重建，真實新視窗仍可能改動它；5.2.1 將此檔納入備份，5.2.3 逐 byte 還原，原本不存在時刪除，並納入 `restore-files-ok` 核對。產品行為不變；執行驗收時的 `XDG_CACHE_HOME` 必須與 Ghostty 的環境一致。
+    - 5.2 前提（#1233）：使用預設設定根 `~/.config`（`XDG_CONFIG_HOME` 未設或為空時使用此路徑），或讓非預設設定根下的 `herdr` 成為指向 `~/.config/herdr` 完整絕對路徑的 symlink。設定根不受支援時，5.2.1 在建立備份前回 1 並指出原因。備份前須確認執行中的 Ghostty 實例讀取本流程將編輯的同一設定根，且驗收終端的 `XDG_CACHE_HOME` 與該實例的環境一致，解析到同一個 cache 根目錄。分步執行時維持相同 HOME、XDG 設定及工作目錄。
     - 備份集合（PR #157 說明的第 5 節）：`$XDG_CONFIG_HOME/ghostty/config`（Ghostty legacy config）、`$XDG_CONFIG_HOME/ghostty/config.ghostty`、`$XDG_CONFIG_HOME/worktool/config`（狀態檔）、`$XDG_CONFIG_HOME/distrobox/distrobox.conf`、`${XDG_CACHE_HOME:-~/.cache}/worktool/<盒名>-init.log`（manifest 預設盒名為 dev）；init log 原本不存在時記為 `absent-file`；另以 `absent-directories` 記錄五個受管檔案各自原本不存在的完整上層目錄鏈，例如 `~/missing/config/ghostty` 與 `${XDG_CACHE_HOME:-~/.cache}/worktool`，各自一路記錄到第一個既有祖先前的所有缺失目錄（#589、#626）。`XDG_CONFIG_HOME` 未設時用 `~/.config`，不包含 `~/.config/herdr`。集合來源是 [config_backup_paths.sh](../script/verify/config_backup_paths.sh) 的 `CFGBK_NAMES`；3.x 的 `herdr-config=intact` 是不得改動使用者檔案的判準，不代表它列入 5.2 備份。
     - 歷史備份中的 `tmux-conf` 若採第 2 版格式且通過路徑與完整性驗證，仍可透過獨立使用的 `lib/config_backup.sh` 還原，目標是使用者的 `~/.tmux.conf`。Setup 維持該檔原樣，驗收 5.2 只備份上列五個檔案。
     - init-log 若是 dangling symlink，備份保留連結本身，manifest 的 `.tpath` 記錄解析後的絕對目標路徑，以空的 `.tsha` 記錄目標原本不存在；無法確定目標是否不存在時拒絕備份，不發布 manifest。套用前重新校驗連結仍相同且目標仍不存在；5.2.3 還原連結，並刪除原本不存在、驗收期間才建立的目標檔，最後核對連結仍為 dangling 且該目標路徑不存在（含不得殘留 symlink）。刪除或核對失敗均回非零並保留備份，不以「連結文字相同」當作還原成功（#588）。
@@ -1137,13 +1145,14 @@ prereq-ok
       ghostty-new-window=1
       window-evidence: pid=4242 comm=fish host=mnt:[100] window=mnt:[200] dev=mnt:[200]
       herdr-host-isolation=待驗
-      在已執行的 host herdr pane 記錄 `herdr session list --json`，再執行
-      `just box enter`。如有需要，在盒內另啟預設 herdr server。比對盒內的
-      `herdr session list --json`，確認只列出盒內 session，並以
-      `herdr status server` 確認 socket 由盒內 HOME 提供。
+      完整步驟與證據請見 doc/m3-human-review.md。
+      在本次 checkout 內的 host herdr pane 記錄 `herdr session list --json`
+      與 `herdr status server`，再執行 `just box enter`。
+      在手動進盒與 Ghostty 新視窗兩條路徑都查這兩項，比對 socket 與 session，確認只見盒內 server 與 session。
+      如需啟動盒內 herdr server，先確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`。
       herdr-remote=待驗
-      若盒內已有可用的遠端設定，在同一個盒內執行
-      `herdr --machine <label> agent list`，確認能看到遠端的 agent。
+      依 doc/m3-human-review.md 的「VM 遠端實機證據」小節查核，
+      以 `herdr --machine <label> agent list` 比對該遠端專有的 agent。
       缺少 host server 或可用遠端時，對應項目維持待驗。
       要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
       restore-rc=0
@@ -1191,13 +1200,14 @@ prereq-ok
       ghostty-new-window=1
       window-evidence: pid=4242 comm=fish host=mnt:[100] window=mnt:[200] dev=mnt:[200]
       herdr-host-isolation=待驗
-      在已執行的 host herdr pane 記錄 `herdr session list --json`，再執行
-      `just box enter`。如有需要，在盒內另啟預設 herdr server。比對盒內的
-      `herdr session list --json`，確認只列出盒內 session，並以
-      `herdr status server` 確認 socket 由盒內 HOME 提供。
+      完整步驟與證據請見 doc/m3-human-review.md。
+      在本次 checkout 內的 host herdr pane 記錄 `herdr session list --json`
+      與 `herdr status server`，再執行 `just box enter`。
+      在手動進盒與 Ghostty 新視窗兩條路徑都查這兩項，比對 socket 與 session，確認只見盒內 server 與 session。
+      如需啟動盒內 herdr server，先確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`。
       herdr-remote=待驗
-      若盒內已有可用的遠端設定，在同一個盒內執行
-      `herdr --machine <label> agent list`，確認能看到遠端的 agent。
+      依 doc/m3-human-review.md 的「VM 遠端實機證據」小節查核，
+      以 `herdr --machine <label> agent list` 比對該遠端專有的 agent。
       缺少 host server 或可用遠端時，對應項目維持待驗。
       要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
       restore-rc=0
@@ -1238,7 +1248,8 @@ prereq-ok
       `just test realbox --allow-real-box 5.4` 與 5.1 相同，保留 exit 3、不加印 `[FAIL] item 5.4 failed`；無項目或指定多項目的 realbox 遇到未判定即停止後續項目。`just test accept-all` 不執行或彙整 realbox（須在實機明確 opt-in），其 PASS 只涵蓋非實機組，不能代替 5.4 的結果；5.4 未判定須另行重跑實機入口。
     - 外層收尾等待逾時（rc=124）或停止 session 失敗（包含 cell 失敗後重試仍失敗）時 exit 1，保留本輪證據目錄，不印矩陣 PASS／INCONCLUSIVE。目錄中的 `cleanup.pid` 紀錄本輪擁有的子行程（session leader）的 PID；寫入成功時 stderr 印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=<目錄>/cleanup.pid; pid=<PID>`。若無法寫入紀錄，stderr 保留 `[ERROR] interrupt cleanup: cannot write PID record (pid=<PID>)` 錯誤，並改印 `[ERROR] interrupt cleanup: kept evidence=<目錄>; pid-record=missing; pid=<PID>`，人工復原指引也不要求檢查缺失的 `cleanup.pid`。兩種情況都會印 `[ERROR] interrupt cleanup: surviving processes in owned session <PID>:`、每個仍可執行行程的 `[ERROR] interrupt cleanup: surviving process: pid=<PID> ppid=<PPID> pgid=<PGID> sid=<SID> stat=<狀態>`，以及 `[ERROR] interrupt cleanup: manual recovery:` 指引。先檢查 capture 與成功寫入的 PID 紀錄；紀錄缺失時參考 stderr 的 PID 與行程清單，確認所有權並排除 PID 重用，再對仍存活的本輪行程群組送 TERM；確認全部停止後才手動刪除證據目錄。即使逾時後已無存活行程，也保留資料供檢查；行程清單是當下快照。正常收尾仍刪除證據目錄。
     - 剩餘非原子窗口：外部 5.1 的 phase marker 寫入與 supervisor 的檢查、送訊號無法原子化。assemble 在送訊號後立即再讀 capture；若此時出現 `phase=first-start`、`phase=bench` 或讀取失敗，無法確定切換與訊號的先後，保守回報 `signal-phase=unknown` 並判該格失敗，絕不列為 assemble PASS；這也可能拒絕實際仍打在 assemble 的訊號，須重跑。送訊號前已看到 bench 時不印指定訊號的 `signal-phase`。`signal-phase=assemble` 只代表前後觀察均未見首次初始化或 bench，不是原子同步的保證；marker 尚未寫入或在訊號後檢查完成才變更的窗口仍存在。bench 格的事件判定與內層 rc=3 分類不變。
-    - stdout 成功輸出如下（每格逐行比對；`<ms>` 是實測的非負整數）。每格送訊號後印出 `signal-phase`（訊號前後觀察一致的 assemble／bench 階段）與 `signal-after-ms`（從子行程啟動到送訊號的毫秒數，以 Bash `EPOCHREALTIME` wall clock 計算），緊鄰結果行；成功刪除證據目錄後仍保留這些 stdout 欄位。任一格失敗即停止、回 1，印該格 `FAIL (rc=...; cleanup-rc=...; evidence=...)` 與 `interrupt-matrix: FAIL`；子行程啟動前失敗（既有同名盒被拒或盒狀態查詢失敗、證據目錄或 capture 建立失敗）也印 `interrupt <phase> <signal>: FAIL (<reason>)` 與 `interrupt-matrix: FAIL`，不啟動 5.1。原始 5.1 輸出送到 stderr，本輪證據與尚存的盒／HOME 保留供檢查。不宣稱涵蓋每行指令間的中斷，也不替代人類 Ctrl-C 主觀體驗。
+    - stdout 成功輸出如下（每格逐行比對；`<ms>` 是實測的非負整數）。每格送訊號後印出 `signal-phase`（訊號前後觀察一致的 assemble／bench 階段）與 `signal-after-ms`（從子行程啟動到送訊號的毫秒數，以 Bash `EPOCHREALTIME` wall clock 計算），緊鄰結果行；成功刪除證據目錄後仍保留這些 stdout 欄位。任一格失敗即停止、回 1，印該格 `FAIL (rc=...; cleanup-rc=...; evidence=...)` 與 `interrupt-matrix: FAIL`；單格子行程啟動前失敗（既有同名盒被拒或盒狀態查詢失敗、單格證據目錄或 capture 建立失敗）也印 `interrupt <phase> <signal>: FAIL (<reason>)` 與 `interrupt-matrix: FAIL`，不啟動 5.1。原始 5.1 輸出送到 stderr，本輪證據與尚存的盒／HOME 保留供檢查。不宣稱涵蓋每行指令間的中斷，也不替代人類 Ctrl-C 主觀體驗。
+    - 矩陣外層證據目錄、紀錄暫存檔或輪詢 FIFO 建立失敗時，在 stderr 印出原因，在 stdout 印 `interrupt-matrix: FAIL`，回 1。此時沒有啟動任何格，也不寫出矩陣紀錄。
       輸出類型：固定判準；六格順序與結束碼固定，路徑及觀察值依本輪代入。
       ```text
       interrupt assemble INT: signal-phase=assemble signal-after-ms=<ms>
