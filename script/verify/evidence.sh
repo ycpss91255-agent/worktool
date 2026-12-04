@@ -342,7 +342,7 @@ _item_6_1_architectures() {
 
 _item_6_1_closes() {
     _rc=0
-    _grep_capture _matches "${_body}" -o '^Closes #[0-9][0-9]*' || _rc=$?
+    _grep_capture _matches "${_body}" -E '^Closes #[0-9]+[[:space:]]*$' || _rc=$?
     if [[ "${_rc}" -eq 2 ]]; then
         printf '#%s grep-failed\n' "${_pr}"
         _fail=1
@@ -353,6 +353,7 @@ _item_6_1_closes() {
     _issue=""
     for _match in "${_match_lines[@]}"; do
         _number="${_match##*#}"
+        _number="${_number%%[[:space:]]*}"
         if ! _is_count "${_number}"; then
             _issue=""
             break
