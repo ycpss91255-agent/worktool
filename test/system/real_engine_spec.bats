@@ -309,7 +309,8 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     assert_success
 
     # Distrobox mounts the runner hosts file read-only in dev.
-    printf '127.0.0.1 %s\n' "${alias}" >>/etc/hosts
+    HOST_SSH_ALIAS_ENTRY="127.0.0.1 ${alias}"
+    printf '%s\n' "${HOST_SSH_ALIAS_ENTRY}" >>/etc/hosts
     run _docker exec dev getent ahostsv4 "${alias}"
     assert_success
     assert_output --partial '127.0.0.1'
@@ -898,6 +899,15 @@ _start_host_herdr() {
 # namespace before signaling a PID from the shared process namespace.
 teardown() {
     local cleanup_rc=0
+    if [[ -n "${HOST_SSH_ALIAS_ENTRY:-}" ]]; then
+        # Rewrite the runner's mounted hosts file in place.
+        local hosts_without_alias="${BATS_TEST_TMPDIR}/hosts-without-ssh-alias"
+        if awk -v entry="${HOST_SSH_ALIAS_ENTRY}" '$0 != entry' /etc/hosts >"${hosts_without_alias}"; then
+            cat "${hosts_without_alias}" >/etc/hosts || cleanup_rc=$?
+        else
+            cleanup_rc=$?
+        fi
+    fi
     if [[ -n "${HOST_SSH_GUARD_PROBE:-}" ]]; then
         _docker exec dev mv -T "${HOST_SSH_GUARD_PROBE}.original" "${HOST_SSH_GUARD_PROBE}" || cleanup_rc=$?
     fi
