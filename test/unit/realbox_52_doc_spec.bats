@@ -159,3 +159,14 @@ CASES
         return 1
     fi
 }
+
+@test "#1273: acceptance and human review explain recovery after failed assemble" {
+    local doc
+    for doc in acceptance.md m3-human-review.md; do
+        run grep -F 'assemble 失敗' "${REPO_ROOT}/doc/${doc}"
+        assert_output --partial '先跑 5.2.3'
+        assert_output --partial '再從 5.2.1 重來'
+        assert_output --partial '已確認的盒子 ID'
+        assert_output --partial '人工確認'
+    done
+}
