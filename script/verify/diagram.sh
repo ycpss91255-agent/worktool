@@ -5,12 +5,12 @@
 # WHAT IT COVERS
 #   4.1  doc/diagram/ holds exactly three *.drawio.svg files; none of them
 #        contains a <foreignObject> (GitHub refuses to render draw.io HTML
-#        labels); each of them embeds its draw.io source as a
-#        content="&lt;mxfile ..." attribute (the SVG is the single source,
-#        so it stays editable); README.md references the diagram files on
-#        four lines (three images + the one edit-link paragraph); and the
+#        labels); each has the content="&lt;mxfile prefix; README.md has
+#        four lines matching the diagram path pattern; and the
 #        flow diagram carries the "host 只需 docker + just" wording
 #        (issue #163: the host DOES need docker + just).
+#        These are text-only checks. Item 4.2 covers opening the embedded
+#        sources in draw.io and verifying the README link targets.
 #
 #   The five lines printed on stdout are byte-for-byte the block
 #   doc/acceptance.md shows for 4.1, in the same order:
@@ -166,9 +166,10 @@ _usage() {
         '' \
         'Items:' \
         '  4.1   doc/diagram/ holds exactly three .drawio.svg files, none carrying a' \
-        '        <foreignObject>, each embedding its draw.io mxfile source; README.md' \
-        '        references the diagram files on four lines; the flow diagram carries' \
-        '        the "host 只需 docker + just" wording.' \
+        '        <foreignObject>; each matches the mxfile content prefix; README.md' \
+        '        has four matching diagram reference lines; the flow diagram carries' \
+        '        the "host 只需 docker + just" wording. These are text-only checks.' \
+        '        See item 4.2 for opening the embedded sources and verifying links.' \
         '' \
         'With no ITEM every item above runs, in order, and the run stops at the first' \
         'failure.' \
@@ -508,7 +509,7 @@ diagram_run() {
     fi
     if [[ "${_list}" -eq 1 ]]; then
         printf '%s  %s\n' 4.1 \
-            'doc/diagram/ draw.io files, embedded mxfile sources and README references'
+            'doc/diagram/ draw.io files, mxfile prefixes and README reference text'
         return 0
     fi
 

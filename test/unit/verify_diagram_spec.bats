@@ -369,3 +369,16 @@ mxfile=3/3
 readme=3
 flow-wording=1'
 }
+
+@test "4.1 discloses its text-only checks and 4.2 reviews the sources at the review SHA" {
+    run bash "${SCRIPT}" --help
+    assert_success
+    assert_output --partial "text-only checks"
+    assert_output --partial "See item 4.2"
+
+    run grep -A 5 -F '  - [ ] 4.2 維護者' "${REPO_ROOT}/doc/acceptance.md"
+    assert_success
+    assert_output --partial 'https://github.com/ycpss91255/worktool/blob/<SHA>/README.md#架構與流程'
+    assert_output --partial '逐一開啟三張圖的內嵌圖源'
+    assert_output --partial '逐一核對 README 的圖檔與編輯連結'
+}
