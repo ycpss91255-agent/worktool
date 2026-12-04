@@ -96,6 +96,7 @@ STATE_DIR="${WORKTOOL_AGENT_STATE_DIR:-${BASH_SOURCE[0]%/*}/../../state}"
 STATE="${STATE_DIR}/full-run-${REPO/\//:}-${SHA}"
 NOT_BEFORE=""
 PREVIOUS_ID=0
+DISPATCH_ID=0
 discovery_deadline=0
 
 # Print the newest run titled TITLE as `status<TAB>conclusion<TAB>id`, or
@@ -107,8 +108,9 @@ _newest() {
         --jq '.[] | [.displayTitle, .status, .conclusion, (.databaseId | tostring), .createdAt] | @tsv')" \
         || return 1
     LC_ALL=C awk -F '\t' -v t="${TITLE}" -v x="${EXCLUDE}" \
-        -v since="${NOT_BEFORE}" -v previous="${PREVIOUS_ID}" \
-        '$1 == t && $4 != x && (since == "" || $5 > since || ($5 == since && $4 > previous))' <<<"${_rows}" \
+        -v since="${NOT_BEFORE}" -v previous="${PREVIOUS_ID}" -v dispatched="${DISPATCH_ID}" \
+        '$1 == t && $4 != x &&
+         (since == "" || (dispatched ? $4 >= dispatched : $5 >= since && $4 > previous))' <<<"${_rows}" \
         | LC_ALL=C sort -t "$(printf '\t')" -k5,5 -k4,4n \
         | tail -n 1 \
         | awk -F '\t' '{ print $2 "\t" ($3 == "" ? "none" : $3) "\t" $4 }'
@@ -187,19 +189,23 @@ _judge() {
 }
 
 _dispatch() {
-    local _clock _previous=0 _tmp
+    local _clock _previous=0 _tmp _url _id=0
     mkdir -p -- "${STATE_DIR}" || return 1
     _tmp="$(mktemp "${STATE}.XXXXXX")" || return 1
     if [[ "${line}" == *' run='* ]]; then
         _previous="${line##*run=}"
     fi
-    # GitHub's createdAt has second precision. For runs in the same second
-    # as dispatch, the run already seen (and any lower ID) is not new.
     if _clock="$(date -u '+%s %Y-%m-%dT%H:%M:%SZ')" &&
-        printf '%s %s\n' "${_clock}" "${_previous}" >"${_tmp}" &&
-        gh workflow run nightly.yml -R "${REPO}" --ref main -f "sha=${SHA}" >&2 &&
-        mv -f -- "${_tmp}" "${STATE}"; then
-        return 0
+        _url="$(gh workflow run nightly.yml -R "${REPO}" --ref main -f "sha=${SHA}")"; then
+        # Newer gh prints the created run URL. Older gh leaves stdout empty.
+        if [[ "${_url}" =~ ^https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)$ ]]; then
+            _id="${BASH_REMATCH[1]}"
+        fi
+        if [[ -n "${_url}" ]]; then printf '%s\n' "${_url}" >&2; fi
+        if printf '%s %s %s\n' "${_clock}" "${_previous}" "${_id}" >"${_tmp}" &&
+            mv -f -- "${_tmp}" "${STATE}"; then
+            return 0
+        fi
     fi
     rm -f -- "${_tmp}"
     return 1
@@ -207,9 +213,9 @@ _dispatch() {
 
 if (( ! DISPATCH && 10#${WAIT} > 0 )) && [[ -e "${STATE}" ]]; then
     now="$(date -u '+%s %Y-%m-%dT%H:%M:%SZ')"
-    if ! read -r started cutoff previous <"${STATE}" ||
+    if ! read -r started cutoff previous dispatched <"${STATE}" ||
         [[ ! "${started}" =~ ^[0-9]+$ || ! "${cutoff}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ||
-           ! "${previous}" =~ ^[0-9]+$ ]]; then
+           ! "${previous}" =~ ^[0-9]+$ || ! "${dispatched}" =~ ^[0-9]+$ ]]; then
         printf 'full-run: %s query-failed\n' "${SHA}"
         printf 'full-run.sh: could not read dispatch state for %s\n' "${SHA}" >&2
         exit 1
@@ -219,6 +225,7 @@ if (( ! DISPATCH && 10#${WAIT} > 0 )) && [[ -e "${STATE}" ]]; then
         discovery_deadline=$(( SECONDS + discovery_left ))
         NOT_BEFORE="${cutoff}"
         PREVIOUS_ID="${previous}"
+        DISPATCH_ID="${dispatched}"
     fi
 fi
 

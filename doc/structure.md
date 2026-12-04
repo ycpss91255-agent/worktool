@@ -637,8 +637,9 @@ main push 另跑 `shard-weights` job:以 `lib/shard_weights.sh` 把 unit 與 mat
   以該 sha 最新一次 run 判定(較新的失敗蓋過較舊的成功):0 綠燈、1 非綠燈(失敗、沒有
   run、查詢失敗)、2 參數錯誤(含 sha 不是該 repo 的 commit,#865)、3 仍在執行;milestone
   交接(`milestone-handover` 的 Full run 階段)與 release 打 tag 都要求退出碼 0。
-  `--dispatch` 回 3 時，將派送時間寫入 worktree 的 `.agents/state/`，
-  可用 `WORKTOOL_AGENT_STATE_DIR` 指定共用位置。後續單獨執行 `--wait N` 會在
+  實際派送時，`--dispatch` 將派送時間及可取得的 run ID 寫入 worktree 的
+  `.agents/state/`，可用 `WORKTOOL_AGENT_STATE_DIR` 指定共用位置。
+  後續單獨執行 `--wait N` 會在
   N 秒及派送後 540 秒的期限內找同 repo、同 sha 的新 run，逾時回 `none`（1）。
   沒有有效派送紀錄時，`--wait N` 只輪詢已在執行的 run。
   綠燈另要求兩架構(`ubuntu-latest`、`ubuntu-24.04-arm`)的 `full-serial` 與
