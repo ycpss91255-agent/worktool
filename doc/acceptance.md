@@ -455,6 +455,7 @@ prereq-ok
     其餘 PR 需兩種架構。對應 issue 依序為 #151、#149、#150、#21、
     #23、#164、#163、#160、#161、#162。每個 PR 的 checks 非空且全部 pass，
     並恰有一行 `Closes #` 指向對應 issue，十個 issue 互異（`distinct=10`）。
+    參照須單獨成行，issue 編號後僅可接空白。程式碼圍欄內的行不計入。
     #153 起 amd64 與 arm64 的相異 check 名稱數均大於零且相等，兩組名稱不重疊。
     各列印 `total`、`nonpass`、`amd`、`arm`、`both`、`closes` 與 `issue`；
     查詢或解析失敗會印 `gh-failed`、`jq-failed`、`grep-failed`，空回應、
@@ -476,7 +477,8 @@ prereq-ok
     指向該 issue（此查詢未分頁，唯一性限於回傳集合），
     且須符合上述固定配對。四個 follow-up 與四個修復 PR 各不相同
     （`distinct-follow-ups=4`、`distinct-fix-prs=4`）。留言查詢涵蓋
-    所有分頁；逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
+    所有分頁，判決取自最後一則含判決行的 `[codex]` 留言。
+    逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
     合法修復鏈可包含 `blocked`；必要判決為 `blocked` 或 `NOT`、鏈為 `BAD`，
     或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
@@ -563,7 +565,9 @@ prereq-ok
 
 執行 `just test accept-all` 依序驗證 ui、gate、setup、diagram 與 evidence；任一群組失敗即停止並列出已通過和未執行的群組。全部通過回 0，失敗回 1，無法驗證或結果未定回 3。此指令不執行需使用實機的 realbox。`just --list test` 列出測試與驗收動詞，不執行驗證。
 
-要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`，再執行 `just test verify-all`：它與 CI 使用同一個入口，在該映像內執行 `just test accept-all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
+要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`。在本機 shell 將具備 GitHub 證據查詢權限的唯讀 token 設為 `GH_TOKEN` 並匯出（`export GH_TOKEN`），再執行 `just test verify-all`。依 [CI job 驗收追蹤](workflow.md#ci-job-驗收追蹤363)，容器透過 `GH_TOKEN` 進行唯讀證據查詢，因此即使本機的 `gh` 已登入，也需要匯出此變數。
+
+`just test verify-all` 與 CI 使用同一個入口，在該映像內執行 `just test accept-all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
 
 ### 自動測試驗收
 
