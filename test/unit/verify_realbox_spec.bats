@@ -1869,11 +1869,11 @@ STUB
 }
 
 @test "5.2.1 refuses an unsupported Herdr config root before creating a backup" {
-    export XDG_CONFIG_HOME="${HOME}/custom-config"
-    mkdir -p "${XDG_CONFIG_HOME}"
-    run --separate-stderr "${REALBOX}" --allow-real-box 5.2.1
+    local config_root="${HOME}/custom-config"
+    mkdir -p "${config_root}"
+    run --separate-stderr env XDG_CONFIG_HOME="${config_root}" "${REALBOX}" --allow-real-box 5.2.1
     assert_failure 1
-    [[ "${stderr}" == *"unsupported host Herdr config root: ${XDG_CONFIG_HOME}"* ]]
+    [[ "${stderr}" == *"unsupported host Herdr config root: ${config_root}"* ]]
     [[ "${stderr}" == *"${HOME}/.config/herdr"* ]]
     [ ! -e "$(_backup_dir)" ]
 }
