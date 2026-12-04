@@ -4757,6 +4757,7 @@ STUB
     local path
     path="$(_path_without ghostty)"
     run env PATH="${path}" "${REALBOX}" --allow-real-box 5.2.3
+    assert_line 'cleanup-rc=3'
     assert_failure 3
     assert_line 'restore-files-ok=1'
     assert_line 'restore-window-ok=0'
@@ -4766,6 +4767,24 @@ STUB
     [ -f "$(_backup_dir)/manifest" ]
     run cat "$(_ghostty_config)"
     assert_output 'font-size = 12'
+}
+
+@test "#1236: the restore window stage returns 3 when Ghostty is missing" {
+    _auto_window_tools
+    local path backup
+    path="$(_path_without ghostty)"
+    backup="$(_backup_dir)"
+    mkdir -p "${backup}"
+    touch "${backup}/processes-before"
+
+    run env PATH="${path}" bash -c '
+        source "$1"
+        CFGBK_B="$2"
+        _52_report_restore_window
+    ' _ "${REALBOX}" "${backup}"
+    assert_failure 3
+    assert_line 'restore-window-ok=0'
+    assert_output --partial 'ghostty not found on PATH'
 }
 
 # Replace only Bash's clock in a private script copy. All deadline arithmetic
