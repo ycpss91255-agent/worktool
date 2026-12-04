@@ -846,10 +846,7 @@ _expect_herdr_isolation() {
             fi
         done
         printf 'herdr-isolation box=%s\n' "${_box}"
-        _run_norm "${_env[@]}" sh -c "
-            config=\$1
-            shift
-            . \"\$config\" || exit 1
+        _run_norm "${_env[@]}" sh -c "config=\$1; shift; . \"\$config\" || exit 1
             printf \"%s\n\" \
                 \"HERDR_ENV=\${HERDR_ENV+set:\$HERDR_ENV}\" \
                 \"HERDR_SOCKET_PATH=\${HERDR_SOCKET_PATH+set:\$HERDR_SOCKET_PATH}\" \
