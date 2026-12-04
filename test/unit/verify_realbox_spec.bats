@@ -5739,10 +5739,8 @@ _output_record() {
     run head -n 1 "${_file}"
     assert_output --regexp '^M3 5\.3 negative refusal \(.+, run m3-53-[^ ]+, head 0123456789abcdef0123456789abcdef01234567\)$'
     grep -qFx 'item: 5.3' "${_file}"
-    grep -qFx '51-rc=1' "${_file}"
-    grep -qFx '52-rc=1' "${_file}"
-    grep -qFx 'still-there=dev' "${_file}"
-    grep -qFx 'decoy-cleanup-rc=0' "${_file}"
+    run grep -E '^(preexisting|51-rc|52-rc|still-there|decoy-cleanup-rc)=' "${_file}"
+    assert_output $'preexisting=dev\n51-rc=1\n52-rc=1\nstill-there=dev\ndecoy-cleanup-rc=0'
     grep -q '^tool: distrobox ' "${_file}"
     run bash -c 'source "$1/lib/guard.sh"; source "$1/lib/realbox_record.sh"; realbox_record_check "$2"' _ "${REPO_ROOT}" "${_file}"
     assert_success

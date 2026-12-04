@@ -1786,7 +1786,7 @@ _53_make_decoy() {
     : >"${_53_W}/create-success" || { guard_fail "cannot record decoy create success"; return 1; }
     _confirm_box_ownership "${_53_W}" record create || return 1
     _53_CREATED=1
-    printf 'preexisting=%s\n' "${BOX}"
+    _53_say "preexisting=${BOX}"
 }
 
 _53_still_there() {
