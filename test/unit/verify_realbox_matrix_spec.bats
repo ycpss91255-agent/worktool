@@ -972,7 +972,7 @@ mkfifo() {
     command mkfifo "$@"
 }
 STUB
-    local fault reason stderr
+    local fault reason stderr=""
     for fault in directory record fifo; do
         case "${fault}" in
             directory) reason='cannot create matrix evidence directory' ;;
