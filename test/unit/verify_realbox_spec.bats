@@ -2915,6 +2915,53 @@ EOF
     done
 }
 
+@test "5.2.3: a stale default herdr socket does not block restoration" {
+    _realbox_quiet 5.2.1
+    _realbox_quiet 5.2.2
+    local backup home
+    backup="$(_backup_dir)"
+    home="${backup}/box-home"
+    mkdir -p "${home}/.config/herdr"
+    (
+        cd "${home}/.config/herdr"
+        node -e 'require("net").createServer().listen("herdr.sock", () => process.exit(0))'
+    )
+    [ -S "${home}/.config/herdr/herdr.sock" ]
+
+    export DBX_CONTAINER_MANAGER=docker
+    cat >"${STUBS}/docker" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == info ]]; then printf '%s\n' name=seccomp; exit 0; fi
+if [[ "${*: -2}" == 'readlink /proc/self/ns/mnt' ]]; then printf 'mnt:[200]\n'; exit 0; fi
+[[ "$1" == exec && "$2" == --user && "$4" == 0000 ]]
+if [[ "${*: -3}" == 'herdr server stop' ]]; then
+    printf '%s\n' 'herdr server stop: Connection refused' >&2
+    exit 1
+fi
+[[ "$5" == perl ]]
+cd -- "${@: -1}"
+node -e '
+    const socket = require("net").connect("herdr.sock");
+    socket.on("connect", () => process.exit(1));
+    socket.on("error", error => {
+        if (error.code !== "ECONNREFUSED") process.exit(2);
+        console.log("connection-refused");
+    });
+'
+STUB
+    chmod +x "${STUBS}/docker"
+
+    run _restore_input 4242
+    assert_success
+    assert_line 'restore-files-ok=1'
+    assert_line 'dev-gone=1'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
+    assert_line 'backup-removed=1'
+    [ ! -s "${STATE}/boxes" ]
+    [ ! -e "${backup}" ]
+}
+
 @test "5.2.3: custom box HOME socket state is checked and removed" {
     _realbox_quiet 5.2.1
     _realbox_quiet 5.2.2
