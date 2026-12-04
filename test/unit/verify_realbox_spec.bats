@@ -2241,6 +2241,19 @@ _apply_rejects_unrestorable_backup() {
     assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
 }
 
+@test "#1273: 5.2.2 points to restore when the box list fails after assemble" {
+    _realbox_quiet 5.2.1
+    FAKE_DBX_LIST_FAIL_FROM=3 FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.2.2
+    assert_failure 1
+    [ -s "${STATE}/boxes" ]
+    [ -e "$(_backup_dir)/assemble-started" ]
+    [ ! -e "$(_backup_dir)/created-box" ]
+    local output="${stderr}"
+    assert_output --partial "cannot confirm box 'dev' after assemble (list status 2)"
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+}
+
 @test "5.2: failed assemble leaves no ownership and restore preserves an unrelated box" {
     run "${REALBOX}" --allow-real-box 5.2.1
     assert_success
