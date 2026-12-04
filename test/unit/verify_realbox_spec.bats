@@ -2968,7 +2968,7 @@ STUB
 
 _herdr_probe_stale_socket() {
     (
-        cd "${HERDR_PROBE_DIR}"
+        cd "${HERDR_PROBE_DIR}" || exit 1
         node -e 'require("net").createServer().listen("herdr.sock", () => process.exit(0))'
     )
     [ -S "${HERDR_PROBE_DIR}/herdr.sock" ]
@@ -2976,7 +2976,7 @@ _herdr_probe_stale_socket() {
 
 _herdr_probe_bind_socket() {
     (
-        cd "${HERDR_PROBE_DIR}"
+        cd "${HERDR_PROBE_DIR}" || exit 1
         exec perl -MSocket - "$1" "${STATE}/herdr-ready" <<'PERL'
             my ($type, $ready) = @ARGV;
             socket(my $sock, AF_UNIX, $type eq "stream" ? SOCK_STREAM : SOCK_DGRAM, 0) or die $!;
