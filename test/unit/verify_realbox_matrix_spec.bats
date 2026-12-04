@@ -375,6 +375,34 @@ STUB
     [ ! -s "${MATRIX_STATE}/boxes" ]
 }
 
+@test "#1241: a box query returning after the observation deadline cannot trigger the cell signal" {
+    sed -i 's/^guard_box_exists() {/fixture_guard_box_exists() {/' "${MATRIX_STATE}/repo/lib/guard.sh"
+    cat >>"${MATRIX_STATE}/repo/lib/realbox_interrupt.sh" <<'STUB'
+
+guard_box_exists() {
+    fixture_guard_box_exists "$@" || return $?
+    if [[ -n "${_54_PID}" && ! -e "${MATRIX_STATE}/late-query" ]]; then
+        touch "${MATRIX_STATE}/late-query"
+        SECONDS=$((SECONDS + TIMEOUT_LONG + 1))
+    fi
+}
+
+kill() {
+    if [[ "${1:-}" == -s && "${2:-}" == INT ]]; then
+        printf 'fixture: delivered cell INT\n' >&2
+    fi
+    builtin kill "$@"
+}
+STUB
+    run "${REALBOX}" --allow-real-box 5.4
+    [ -e "${MATRIX_STATE}/late-query" ]
+    refute_output --partial 'fixture: delivered cell INT'
+    assert_failure 1
+    assert_line --partial 'interrupt assemble INT: observable event missed'
+    assert_line 'interrupt-matrix: FAIL'
+    [ ! -s "${MATRIX_STATE}/boxes" ]
+}
+
 @test "#601: bench observed immediately before signalling refuses the assemble signal" {
     _matrix_response_clock
     sed -i '/^_54_now_ms() {/a\
