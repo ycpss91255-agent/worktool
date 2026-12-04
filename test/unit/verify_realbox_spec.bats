@@ -4777,11 +4777,11 @@ STUB
     mkdir -p "${backup}"
     touch "${backup}/processes-before"
 
-    run env PATH="${path}" bash -c '
-        source "$1"
-        CFGBK_B="$2"
+    run env PATH="${path}" bash -c "
+        source \"\$1\"
+        CFGBK_B=\"\$2\"
         _52_report_restore_window
-    ' _ "${REALBOX}" "${backup}"
+    " _ "${REALBOX}" "${backup}"
     assert_failure 3
     assert_line 'restore-window-ok=0'
     assert_output --partial 'ghostty not found on PATH'
