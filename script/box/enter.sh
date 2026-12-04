@@ -223,7 +223,7 @@ _resolve_settings() {
 # Let distrobox enter report unavailable engines, missing boxes and probe errors.
 _first_launch() {
     local _started
-    ENTER_ENGINE="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}" "${DISTROBOX}")" || return 1
+    ENTER_ENGINE="$(distrobox_manager "$(enter_config_dir)" "${DISTROBOX}")" || return 1
     case "${ENTER_ENGINE}" in
         docker|podman|podman-launcher) ;;
         *) return 1 ;;

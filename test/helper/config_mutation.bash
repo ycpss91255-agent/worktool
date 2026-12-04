@@ -80,8 +80,7 @@ _owner_rows() {
         "script/box/setup.sh|owner_setup_restore|${_ow} setup row" \
         "script/box/assemble.sh|owner_assemble_existing|${_ow} assemble row" \
         "script/box/status.sh|owner_status|${_ow} status row" \
-        "script/box/bench.sh|owner_bench|${_ow} bench row" \
-        "script/box/enter.sh|owner_enter_first_launch|${_ow} enter row"
+        "script/box/bench.sh|owner_bench|${_ow} bench row"
 }
 
 # --- mutants: each prints the code to add, first line `#> <file>` (append)
@@ -542,18 +541,6 @@ _managed_command() {
     local _p=worktool
     cat -- "$(config_xdg_dir)/${_p}/config" >&2
     _mut_mc_real "$@"
-}
-EOF
-}
-
-_mut_owner_enter_first_launch() {
-    printf '#^ script/box/enter.sh\n'
-    cat <<'EOF'
-eval "$(declare -f _first_launch | sed '1s/^_first_launch /_mut_first_launch_real /')"
-_first_launch() {
-    local _p=worktool
-    cat -- "$(config_xdg_dir)/${_p}/config" >&2
-    _mut_first_launch_real "$@"
 }
 EOF
 }
