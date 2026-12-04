@@ -211,6 +211,8 @@ _assert_realbox_doc_streams() {
     recording="$(awk '/紀錄檔與發佈（#1102）/ { found=1 } /紀錄檔格式（/ { exit } found' "${doc}")"
 
     [[ "${recording}" == *'5.1／5.3 僅在量測通過且清理成功'*'量測失敗、未判定（exit 3）或清理失敗時不寫紀錄檔'* ]]
-    [[ "${recording}" == *'5.4 的[矩陣紀錄](#interrupt-matrix-record)'*'依紀錄內的判定欄確認結果'* ]]
+    [[ "${recording}" == *'5.4 的[矩陣紀錄](#interrupt-matrix-record)'* ]]
+    [[ "${recording}" == *"依紀錄 \`text\` 區塊內各格的 PASS／INCONCLUSIVE／FAIL 行判讀"* ]]
+    [[ "${recording}" == *"整體 \`interrupt-matrix:\` 結果行印在終端，不寫入紀錄檔"* ]]
     grep -Fq '<a id="interrupt-matrix-record"></a>矩陣紀錄' "${doc}"
 }
