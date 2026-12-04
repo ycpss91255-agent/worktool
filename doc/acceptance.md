@@ -455,6 +455,7 @@ prereq-ok
     其餘 PR 需兩種架構。對應 issue 依序為 #151、#149、#150、#21、
     #23、#164、#163、#160、#161、#162。每個 PR 的 checks 非空且全部 pass，
     並恰有一行 `Closes #` 指向對應 issue，十個 issue 互異（`distinct=10`）。
+    參照須單獨成行，issue 編號後僅可接空白。程式碼圍欄內的行不計入。
     #153 起 amd64 與 arm64 的相異 check 名稱數均大於零且相等，兩組名稱不重疊。
     各列印 `total`、`nonpass`、`amd`、`arm`、`both`、`closes` 與 `issue`；
     查詢或解析失敗會印 `gh-failed`、`jq-failed`、`grep-failed`，空回應、

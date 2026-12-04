@@ -340,9 +340,35 @@ _item_6_1_architectures() {
     return 0
 }
 
+_outside_fences() {
+    local line marker rest fence=""
+    local fence_pattern='^ {0,3}(`{3,}|~{3,})(.*)$'
+    while IFS= read -r line; do
+        if [[ "${line}" =~ ${fence_pattern} ]]; then
+            marker="${BASH_REMATCH[1]}"
+            rest="${BASH_REMATCH[2]}"
+            if [[ -z "${fence}" ]]; then
+                # A backtick fence cannot have backticks in its info string.
+                if [[ "${marker}" == ~* || "${rest}" != *'`'* ]]; then
+                    fence="${marker}"
+                    continue
+                fi
+            elif [[ "${marker}" == "${fence}"* && "${rest}" != *[![:space:]]* ]]; then
+                fence=""
+                continue
+            fi
+        fi
+        if [[ -z "${fence}" ]]; then
+            printf '%s\n' "${line}"
+        fi
+    done <<<"$1"
+}
+
 _item_6_1_closes() {
+    local prose
+    prose="$(_outside_fences "${_body}")"
     _rc=0
-    _grep_capture _matches "${_body}" -E '^Closes #[0-9]+[[:space:]]*$' || _rc=$?
+    _grep_capture _matches "${prose}" -E '^Closes #[0-9]+[[:space:]]*$' || _rc=$?
     if [[ "${_rc}" -eq 2 ]]; then
         printf '#%s grep-failed\n' "${_pr}"
         _fail=1
