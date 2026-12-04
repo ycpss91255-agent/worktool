@@ -1255,7 +1255,7 @@ prereq-ok
       interrupt-matrix: PASS (6/6)
       ```
     - <a id="interrupt-matrix-record"></a>矩陣紀錄（#1095、#1102）：啟動第一格前以 `lib/head_sha.sh` 讀取被驗 checkout 的完整 40 字元 HEAD SHA，讀不到或格式不符即 exit 1，不啟動任何格。矩陣跑完（六格結束，或某格失敗而停止）後，不論結果是 PASS、INCONCLUSIVE 或 FAIL，都寫一個機器產生的紀錄檔（格式見 5.1「紀錄檔與發佈」，標題 `M3 5.4 interrupt matrix`，run id 為 `m3-54-<UTC YYYYmmddTHHMMSSZ>-<pid>`），text 區塊為本輪每格印在 stdout 的原始行（`signal-phase`、`signal-after-ms`、`rc`、`cleanup-rc`、`box-gone`、`home`、`herdr`、`host-new`、`record` 與 PASS，或該格的 FAIL／INCONCLUSIVE 行），內容與 stdout 逐字相同，並印 `interrupt-matrix-record: record=<路徑> run=<run id> head=<SHA>`。
-      PASS 與 INCONCLUSIVE 的矩陣在清理成功之後才寫紀錄；寫出失敗一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄檔寫出之後才印。FAIL 的矩陣同樣寫紀錄（證據目錄照常保留），紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不寫紀錄。紀錄檔複製回開發機後以 `just test publish <紀錄檔>` 發佈與讀回驗證；測試機不需要 `gh`。成功收尾仍刪除證據目錄，逐格原始結果改由這個紀錄檔保存。
+      沒有失敗格的矩陣先執行外層收尾，再寫紀錄。外層收尾失敗時，仍寫出逐格紀錄，在 stderr 印出原因，並印 `interrupt-matrix: FAIL`、exit 1。紀錄檔不證明外層收尾成功，整體結果以終端的 `interrupt-matrix:` 行為準。寫出失敗一律 exit 1 並印 `interrupt-matrix: FAIL`，原本 PASS 或 INCONCLUSIVE 的矩陣也不例外；`interrupt-matrix: PASS (6/6)` 只在紀錄檔寫出之後才印。FAIL 的矩陣同樣寫紀錄（證據目錄照常保留），紀錄成功也不改變 FAIL。工具前置檢查失敗（exit 3）、HEAD SHA 讀取失敗與外層 supervisor 本身被中斷時不寫紀錄。紀錄檔複製回開發機後以 `just test publish <紀錄檔>` 發佈與讀回驗證；測試機不需要 `gh`。成功收尾仍刪除證據目錄，逐格原始結果改由這個紀錄檔保存。
     - 驗收方式：
       ```bash
       just test realbox --allow-real-box 5.4; echo rc=$?

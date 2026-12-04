@@ -9,10 +9,8 @@
 # just (M2): `just` IS the user interface - the repo-root justfile mod?s the
 # `test` and `box` namespaces (script/test/justfile.test,
 # script/box/justfile.box: `just test unit`, `just box assemble`, ...). The
-# alpine package is enough for the unit spec that exercises them
-# (test/unit/justfile_spec.bats: --list / real dispatch against stubbed
-# scripts); the justfiles must stay within what that packaged version and
-# just >= 1.53 on the host both support (mod?, source_file(),
+# pinned musl release matches Dockerfile.agent. The justfiles must also
+# support just >= 1.53 on the host (mod?, source_file(),
 # set working-directory, set positional-arguments).
 #
 # distrobox (system tier, M2): the upstream release is a bundle of POSIX
@@ -33,6 +31,7 @@ ARG DISTROBOX_SHA256=0c3bc4785ee3be3b89f93abb7cc0a9f60e56989e81319af140a4b60403b
 # (issue #861; test/unit/test_sh_spec.bats keeps them equal). Never
 # `latest`: bats before 1.14 exits 0 when --filter selects no case.
 ARG BATS_TAG=1.14.0
+ARG JUST_VERSION=1.59.0
 
 FROM bats/bats:${BATS_TAG} AS bats-src
 
@@ -48,6 +47,7 @@ FROM alpine:latest AS lint-tools
 # TARGETARCH is auto-populated by BuildKit (docker 23+). Do NOT set a
 # default - a default shadows BuildKit's auto-inject (moby/buildkit#3403).
 ARG TARGETARCH
+ARG JUST_VERSION
 # hadolint ignore=DL3018
 RUN apk add --no-cache curl xz && \
     case "${TARGETARCH}" in \
@@ -59,6 +59,20 @@ RUN apk add --no-cache curl xz && \
         "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.${sc_arch}.tar.xz" \
         | tar -xJ -C /tmp && \
     mv "/tmp/shellcheck-v0.10.0/shellcheck" /usr/local/bin/shellcheck
+
+# Use the same upstream musl archives and checksums as Dockerfile.agent.
+RUN case "${TARGETARCH}" in \
+      amd64) triple=x86_64-unknown-linux-musl; \
+        sum=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e ;; \
+      arm64) triple=aarch64-unknown-linux-musl; \
+        sum=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL -o /tmp/just.tgz \
+        "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${triple}.tar.gz" && \
+    echo "${sum}  /tmp/just.tgz" | sha256sum -c - && \
+    tar -xzf /tmp/just.tgz -C /usr/local/bin just && \
+    rm -f /tmp/just.tgz
 
 # Pinned distrobox release: fetch the tagged source archive, verify its
 # checksum, and install the script bundle with upstream's own installer
@@ -78,6 +92,7 @@ RUN apk add --no-cache curl coreutils && \
 # Final stage.
 FROM alpine:latest
 ARG DISTROBOX_VERSION
+ARG JUST_VERSION
 # bash    - bats and worktool shell scripts need it
 # git     - test fixtures / future harness
 # grep + coreutils - GNU variants so `grep -P` etc. behave like the targets;
@@ -105,7 +120,6 @@ RUN apk add --no-cache \
         grep coreutils \
         ncurses \
         parallel \
-        just \
         jq \
         nodejs \
         util-linux
@@ -115,8 +129,8 @@ COPY --from=bats-src /opt/bats /opt/bats
 COPY --from=bats-src /usr/lib/bats /usr/lib/bats
 COPY --from=bats-extensions /bats /usr/lib/bats
 
-# shellcheck
-COPY --from=lint-tools /usr/local/bin/shellcheck /usr/local/bin/
+# ShellCheck and just
+COPY --from=lint-tools /usr/local/bin/shellcheck /usr/local/bin/just /usr/local/bin/
 
 # distrobox (pinned; scripts only). distrobox-create locates distrobox-init /
 # -export / -host-exec next to itself, so they all land in the same dir.
@@ -127,12 +141,11 @@ ENV DISTROBOX_VERSION=${DISTROBOX_VERSION}
 RUN ln -sf /opt/bats/bin/bats /usr/local/bin/bats
 
 # Smoke check baked into the image so a corrupted build fails fast at CI
-# rather than mid-test-run. distrobox must report exactly the pinned version;
-# the just version is echoed into the build log (it is whatever alpine ships).
+# rather than mid-test-run. Check the exact pinned versions of distrobox and just.
 RUN bash --version >/dev/null && \
     bats --version >/dev/null && \
     shellcheck --version >/dev/null && \
-    just --version && \
+    [ "$(just --version)" = "just ${JUST_VERSION}" ] && \
     jq --version >/dev/null && \
     node --version >/dev/null && \
     [ "$(distrobox --version)" = "distrobox: ${DISTROBOX_VERSION}" ]
