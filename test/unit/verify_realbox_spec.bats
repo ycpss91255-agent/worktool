@@ -2207,12 +2207,24 @@ _apply_rejects_unrestorable_backup() {
     [ -e "$(_backup_dir)/assemble-started" ]
 }
 
+@test "#1273: 5.2.2 points to restore after assemble fails with a recorded box" {
+    _realbox_quiet 5.2.1
+    FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.2.2
+    assert_failure 1
+    assert_equal "$(cat "$(_backup_dir)/created-box")" '0000'
+    local output="${stderr}"
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+    assert_output --partial 'After restore succeeds: just test realbox --allow-real-box 5.2.1'
+}
+
 @test "5.2: failed assemble leaves no ownership and restore preserves an unrelated box" {
     run "${REALBOX}" --allow-real-box 5.2.1
     assert_success
     FAKE_JUST_ASSEMBLE_RC=1 run "${REALBOX}" --allow-real-box 5.2.2
     assert_failure 1
     assert_output --partial 'just box assemble failed'
+    refute_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
     [ ! -e "$(_backup_dir)/created-box" ]
     _seed_box dev
     run "${REALBOX}" --allow-real-box 5.2.3
