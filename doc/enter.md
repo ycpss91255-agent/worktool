@@ -450,29 +450,28 @@ distrobox.conf 的受管區塊會清除呼叫端帶入的 herdr 環境。首次�
 
 ### 流程
 
-1. **判斷首次初始化**:`docker inspect --type container -f '{{.State.StartedAt}}' <盒>`
-   是零值(`0001-01-01T00:00:00Z`,從沒啟動過)才算首次。不用 `docker exec` 查
-   `/.containersetupdone`:容器沒在跑時 exec 會失敗。其他情況(盒子啟動過、沒有這個
-   盒、沒有 docker)一律**直接交給** `distrobox enter`,由它自己報錯;平常進盒只多
-   一次 `docker inspect`。
+1. **判斷首次初始化**。依 [distrobox 的引擎選擇規則](manifest.md)取得 Docker 或 Podman，
+   用 `<引擎> inspect --type container -f '{{.State.StartedAt}}' <盒>` 檢查啟動時間。
+   零值（以 `0001-01-01T00:00:00` 開頭）表示盒子從未啟動。盒子已啟動過、查不到盒子，
+   或無法判定啟動時間時，直接交給 `distrobox enter`。
 2. **首次啟動**:stderr 先印說明、查 log 的指令與 host log 路徑,再
-   `docker start <盒>`,並在背景把 `docker logs -f <盒>` 完整寫進
+   `<引擎> start <盒>`,並在背景把 `<引擎> logs -f <盒>` 完整寫進
    `${XDG_CACHE_HOME:-~/.cache}/worktool/<盒>-init.log`。之後每 10 秒一行
    「目前階段 + 經過時間 + 最新一行初始化輸出」:階段 = log 裡最後一行
    `distrobox: ...`(distrobox 自己顯示的階段標題),最新一行略過 `+ ` 開頭的 xtrace
    行、截到 60 字元。stderr 是 TTY 時**原地覆寫同一行**,否則逐行印。
 3. **完成**:log 出現 `container_setup_done` 就印「初始化完成」,清掉背景行程,
    `exec distrobox enter`。
-4. **失敗或逾時**:distrobox-init 印出 `Error:` 行、容器中途停了、`docker start`
-   失敗、背景的 `docker logs -f` 提早結束(Docker 錯誤、權限、連線中斷;訊息帶它的
+4. **失敗或逾時**:distrobox-init 印出 `Error:` 行、容器中途停了、`<引擎> start`
+   失敗、背景的 `<引擎> logs -f` 提早結束(引擎錯誤、權限、連線中斷;訊息帶它的
    exit status,不會被誤報成逾時)、或超過逾時,都印原因、log 路徑、log 最後 20 行與復原方式。
    stdin 是終端時，先清理 log follower，再等待 Enter 才 exit 1，讓 Ghostty 視窗保留診斷；
    非互動呼叫直接 exit 1。
    **不停止、不刪除盒子**(刪盒是使用者的決定;逾時時盒子可能還在裝,訊息會給
-   `docker logs -f <盒>`)。
-5. **清理**:背景的 `docker logs -f` 是唯一的背景行程,成功、失敗、逾時、Ctrl-C
+   `<引擎> logs -f <盒>`)。
+5. **清理**:背景的 `<引擎> logs -f` 是唯一的背景行程,成功、失敗、逾時、Ctrl-C
    (exit 130)、SIGTERM(exit 143)時都由 trap 清掉。中斷時盒子繼續在背景初始化,
-   訊息會說明並給 `docker logs -f`。
+   訊息會說明並給 `<引擎> logs -f`。
 
 不採用 pre_init_hooks 心跳(在盒內印 `distrobox:` 行讓 distrobox 轉送):會打亂
 distrobox 的階段顯示,也有遺留行程的風險。
