@@ -740,6 +740,22 @@ _assert_missing_herdr_mount_tool() {
     assert_equal "$(_count_calls distrobox)" '0'
 }
 
+@test "#1275: 5.2.3 refuses missing sleep before restoring files or touching the box" {
+    _realbox_quiet 5.2.1
+    printf 'changed config\n' >"$(_ghostty_config)"
+    cp -a "$(_backup_dir)" "${STATE}/baseline-backup"
+
+    run env PATH="$(_path_without sleep)" "${REALBOX}" --allow-real-box 5.2.3
+    assert_failure 3
+    assert_line '[UNAVAILABLE] realbox.sh: sleep not found on PATH'
+    refute_output --partial 'restore-files-ok='
+    assert_equal "$(_count_calls distrobox)" 0
+    assert_equal "$(_count_calls just)" 0
+    assert_equal "$(cat "$(_ghostty_config)")" 'changed config'
+    run diff -r "${STATE}/baseline-backup" "$(_backup_dir)"
+    assert_success
+}
+
 @test "5.3: missing nested item tools refuses before any decoy or backup side effect" {
     local _tool _path
     cp -a "${HOME}" "${STATE}/baseline-home"
@@ -2207,12 +2223,60 @@ _apply_rejects_unrestorable_backup() {
     [ -e "$(_backup_dir)/assemble-started" ]
 }
 
+@test "#1273: full 5.2 retries the full run after cleaning up a failed assemble" {
+    FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.2
+    assert_failure 1
+    assert_line 'dev-gone=1'
+    assert_line 'backup-removed=1'
+    assert_line 'cleanup-rc=0'
+    local output="${stderr}"
+    assert_output --partial $'[WARN] Next: just test realbox --allow-real-box 5.2\n'
+    refute_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+}
+
+@test "#1273: 5.2.2 points to restore after assemble fails with a recorded box" {
+    _realbox_quiet 5.2.1
+    FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.2.2
+    assert_failure 1
+    assert_equal "$(cat "$(_backup_dir)/created-box")" '0000'
+    local output="${stderr}"
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+    assert_output --partial 'After restore succeeds: just test realbox --allow-real-box 5.2.1'
+}
+
+@test "#1273: 5.2.2 points to restore when assemble leaves a listed box without a confirmed ID" {
+    _realbox_quiet 5.2.1
+    FAKE_DBX_LIST_ID=unknown FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.2.2
+    assert_failure 1
+    [ -e "$(_backup_dir)/assemble-started" ]
+    [ ! -e "$(_backup_dir)/created-box" ]
+    local output="${stderr}"
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+}
+
+@test "#1273: 5.2.2 points to restore when the box list fails after assemble" {
+    _realbox_quiet 5.2.1
+    FAKE_DBX_LIST_FAIL_FROM=3 FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.2.2
+    assert_failure 1
+    [ -s "${STATE}/boxes" ]
+    [ -e "$(_backup_dir)/assemble-started" ]
+    [ ! -e "$(_backup_dir)/created-box" ]
+    local output="${stderr}"
+    assert_output --partial "cannot confirm box 'dev' after assemble (list status 2)"
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+}
+
 @test "5.2: failed assemble leaves no ownership and restore preserves an unrelated box" {
     run "${REALBOX}" --allow-real-box 5.2.1
     assert_success
     FAKE_JUST_ASSEMBLE_RC=1 run "${REALBOX}" --allow-real-box 5.2.2
     assert_failure 1
     assert_output --partial 'just box assemble failed'
+    refute_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
     [ ! -e "$(_backup_dir)/created-box" ]
     _seed_box dev
     run "${REALBOX}" --allow-real-box 5.2.3
@@ -3068,16 +3132,39 @@ EOF
     done
 }
 
-@test "5.1: every unsafe or unsuccessful herdr stop fails cleanup" {
+@test "5.1: every unsafe or unsuccessful herdr stop keeps the box and fails cleanup" {
     local repo failure
     repo="$(_repo_copy)"
     _herdr_failure_fixture "${repo}/script/verify/realbox.sh" "${STUBS}"
-    for failure in exec timeout identity symlink regular; do
+    for failure in identity exec timeout symlink regular; do
         printf "# herdr stop failure: %s\n" "${failure}" >&3
         HERDR_STOP_FAILURE="${failure}" run "${repo}/script/verify/realbox.sh" --allow-real-box 5.1
         assert_failure 1
         assert_output --partial "cannot confirm the owned herdr server stopped"
+        assert_line 'cleanup-rc=1'
+        assert_equal "$(_count_calls 'distrobox rm')" 0
+        assert_equal "$(cat "${STATE}/boxes")" dev
+        : >"${STATE}/boxes"
     done
+}
+
+@test "5.1: a replacement box after herdr stop is kept and fails cleanup" {
+    local repo script
+    repo="$(_repo_copy)"
+    script="${repo}/script/verify/realbox.sh"
+    sed -i '/^_stop_owned_herdr() {/i\
+_stop_owned_herdr() {\
+    _real_stop_owned_herdr "$@" || return 1\
+    export FAKE_DBX_LIST_OUT="ID | NAME | STATUS | IMAGE\
+deadbeef | dev | Up | ubuntu:24.04"\
+}
+s/^_stop_owned_herdr() {/_real_stop_owned_herdr() {/' "${script}"
+    run "${script}" --allow-real-box 5.1
+    assert_equal "$(_count_calls 'distrobox rm')" 0
+    assert_failure 1
+    assert_line 'cleanup-rc=1'
+    assert_output --partial "ID differs from this run"
+    assert_equal "$(cat "${STATE}/boxes")" dev
 }
 
 @test "5.2.3: every unsafe or unsuccessful herdr stop fails cleanup" {
@@ -5075,7 +5162,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in ghostty gapplication sleep kill; do
+    for tool in ghostty gapplication kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"

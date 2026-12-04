@@ -204,10 +204,10 @@ Cleanup failure takes precedence over an inconclusive bench (exit 1).
 
 5.2.3 tool preflight:
   - Disk restore: distrobox just timeout awk sha256sum grep cut readlink cp rm
-    rmdir mkdir id ps find cmp stat touch date, plus mktemp for the run guard.
+    rmdir mkdir id ps find cmp stat touch date sleep, plus mktemp for the run guard.
     If any is missing, disk restore does not start and applied configs stay in place.
-  - Window verification: ghostty gapplication sleep and external kill (also
-    uses mktemp). This stage runs after disk restore only when the backup has
+  - Window verification: ghostty gapplication and external kill (also
+    uses sleep and mktemp). This stage runs after disk restore only when the backup has
     processes-before. A missing window tool leaves verification inconclusive
     (restore-files-ok=1, restore-window-ok=0).
 EOF
@@ -722,16 +722,39 @@ _51_W=""
 _51_RUN_ID=""
 _51_PAYLOAD=""
 
+_51_drop_owned_box() {
+    local dir="$1" current_id recorded_id rc=0
+    current_id="$(guard_box_id "${BOX}" "${TIMEOUT_SHORT}")" || rc=$?
+    if [[ "${rc}" -eq 1 ]]; then
+        return 0
+    fi
+    if [[ "${rc}" -ne 0 || ! "${current_id}" =~ ^[0-9a-fA-F]+$ ]] ||
+        ! read -r recorded_id <"${dir}/created-box"; then
+        guard_fail "cannot confirm box '${BOX}' ownership before removal; keeping ownership evidence"
+        return 1
+    fi
+    if [[ "${recorded_id}" != "${current_id}" ]]; then
+        guard_fail "box '${BOX}' ID differs from this run; keeping ownership evidence"
+        return 1
+    fi
+    XDG_DATA_HOME="${dir}/data" _drop_owned_box || {
+        guard_fail "box '${BOX}' survived cleanup -- remove it by hand"
+        return 1
+    }
+}
+
 _51_cleanup() {
     local _crc=0
     if [[ -n "${_51_W}" ]]; then
         _finish_box_confirmation "${_51_W}" || _crc=1
     fi
     if [[ "${_crc}" -eq 0 && -e "${_51_W}/created-box" ]]; then
-        XDG_CONFIG_HOME="${_51_W}/config" _stop_owned_herdr "${_51_W}" \
-            || { guard_fail "cannot confirm the owned herdr server stopped"; _crc=1; }
-        XDG_DATA_HOME="${_51_W}/data" _drop_owned_box \
-            || { guard_fail "box '${BOX}' survived cleanup -- remove it by hand"; _crc=1; }
+        if XDG_CONFIG_HOME="${_51_W}/config" _stop_owned_herdr "${_51_W}"; then
+            _51_drop_owned_box "${_51_W}" || _crc=1
+        else
+            guard_fail "cannot confirm the owned herdr server stopped"
+            _crc=1
+        fi
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _owned_box_home_cleanup "${_51_W}" || _crc=1
@@ -1030,8 +1053,9 @@ _52_apply_require_tools() {
 }
 
 _52_step2_apply() {
+    local _entry="${1:-5.2}"
     _52_FIRST_START_FAILED=0
-    _52_APPLY_STARTED=0
+    _52_RESTORE_NEEDED=0
     _52_apply_require_tools || return $?
     cfgbk_paths || return 1
     cfgbk_revalidate || return 1
@@ -1047,12 +1071,26 @@ _52_step2_apply() {
 
     # Persist confirmed ownership for step 3, including a fresh invocation.
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
-        _assemble_owned_box "${CFGBK_B}" >/dev/null || return 1
+        _assemble_owned_box "${CFGBK_B}" >/dev/null || {
+            if [[ "${_entry}" == 5.2.2 ]]; then
+                if [[ -e "${CFGBK_B}/created-box" ]]; then
+                    _52_RESTORE_NEEDED=1
+                elif [[ -e "${CFGBK_B}/assemble-started" ]]; then
+                    # A failed list cannot rule out a partially created box.
+                    local _box_rc=0
+                    guard_box_exists "${BOX}" "${TIMEOUT_SHORT}" || _box_rc=$?
+                    if [[ "${_box_rc}" -eq 0 || "${_box_rc}" -eq 2 ]]; then
+                        _52_RESTORE_NEEDED=1
+                    fi
+                fi
+            fi
+            return 1
+        }
     printf 'phase=first-start\n' >&2
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
         _just box enter --box "${BOX}" -- true </dev/null \
         || { _52_FIRST_START_FAILED=1; guard_fail "just box enter failed during first start"; return 1; }
-    _52_APPLY_STARTED=1
+    _52_RESTORE_NEEDED=1
     guard_timed "${TIMEOUT_SHORT}" ps -e -o pid=,comm= >"${CFGBK_B}/processes-before" \
         || { guard_fail "cannot inventory processes before setup"; return 1; }
     _just box setup --terminal ghostty --auto-enter yes --box "${MANIFEST_BOX}" \
@@ -1075,7 +1113,7 @@ _52_next() {
 _52_apply_only() {
     local _rc=0
     _cleanup_push 52-restore
-    _52_step2_apply || _rc=$?
+    _52_step2_apply 5.2.2 || _rc=$?
     if [[ "${_rc}" -eq 0 ]]; then
         _52_confirm_window || _rc=$?
     fi
@@ -1083,7 +1121,7 @@ _52_apply_only() {
         _cleanup_pop_run || _rc=1
     else
         _cleanup_drop
-        if [[ "${_rc}" -ne 0 && "${_52_APPLY_STARTED}" -eq 1 ]]; then
+        if [[ "${_rc}" -ne 0 && "${_52_RESTORE_NEEDED}" -eq 1 ]]; then
             _52_next 5.2.3
             log_warn "After restore succeeds: just test realbox --allow-real-box 5.2.1"
         fi
@@ -1653,7 +1691,7 @@ _52_report_restore_window() {
 
 _52_restore_require_tools() {
     guard_require distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id \
-        ps find cmp stat touch date || return $?
+        ps find cmp stat touch date sleep || return $?
 }
 
 _52_windows_closed() {

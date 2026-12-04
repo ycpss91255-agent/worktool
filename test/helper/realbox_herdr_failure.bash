@@ -37,7 +37,7 @@ STUB
         fi
     fi
     if [[ "${HERDR_STOP_FAILURE}" == identity ]]; then
-        printf 'deadbeef\n' >"$1/created-box" || return 1
+        local -x FAKE_DBX_LIST_OUT=$'ID | NAME | STATUS | IMAGE\ndeadbeef | dev | Up | ubuntu:24.04'
     fi
 STUB
     sed -i "/^_stop_owned_herdr() {/r ${fixture}" "${script}"
