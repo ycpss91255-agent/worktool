@@ -455,6 +455,7 @@ prereq-ok
     其餘 PR 需兩種架構。對應 issue 依序為 #151、#149、#150、#21、
     #23、#164、#163、#160、#161、#162。每個 PR 的 checks 非空且全部 pass，
     並恰有一行 `Closes #` 指向對應 issue，十個 issue 互異（`distinct=10`）。
+    參照須單獨成行，issue 編號後僅可接空白。程式碼圍欄內的行不計入。
     #153 起 amd64 與 arm64 的相異 check 名稱數均大於零且相等，兩組名稱不重疊。
     各列印 `total`、`nonpass`、`amd`、`arm`、`both`、`closes` 與 `issue`；
     查詢或解析失敗會印 `gh-failed`、`jq-failed`、`grep-failed`，空回應、
@@ -476,7 +477,8 @@ prereq-ok
     指向該 issue（此查詢未分頁，唯一性限於回傳集合），
     且須符合上述固定配對。四個 follow-up 與四個修復 PR 各不相同
     （`distinct-follow-ups=4`、`distinct-fix-prs=4`）。留言查詢涵蓋
-    所有分頁；逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
+    所有分頁，判決取自最後一則含判決行的 `[codex]` 留言。
+    逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
     合法修復鏈可包含 `blocked`；必要判決為 `blocked` 或 `NOT`、鏈為 `BAD`，
     或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
@@ -563,7 +565,9 @@ prereq-ok
 
 執行 `just test accept-all` 依序驗證 ui、gate、setup、diagram 與 evidence；任一群組失敗即停止並列出已通過和未執行的群組。全部通過回 0，失敗回 1，無法驗證或結果未定回 3。此指令不執行需使用實機的 realbox。`just --list test` 列出測試與驗收動詞，不執行驗證。
 
-要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`，再執行 `just test verify-all`：它與 CI 使用同一個入口，在該映像內執行 `just test accept-all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
+要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`。在本機 shell 將具備 GitHub 證據查詢權限的唯讀 token 設為 `GH_TOKEN` 並匯出（`export GH_TOKEN`），再執行 `just test verify-all`。依 [CI job 驗收追蹤](workflow.md#ci-job-驗收追蹤363)，容器透過 `GH_TOKEN` 進行唯讀證據查詢，因此即使本機的 `gh` 已登入，也需要匯出此變數。
+
+`just test verify-all` 與 CI 使用同一個入口，在該映像內執行 `just test accept-all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
 
 ### 自動測試驗收
 
@@ -987,7 +991,7 @@ prereq-ok
 ### M3 實機驗收
 
 - [ ] 4. README 圖（draw.io，可編輯）
-  - [ ] 4.1 `doc/diagram/` 恰有三張 `.drawio.svg`，皆無 foreignObject 且內嵌 mxfile；README 有四行引用；流程圖包含「host 只需 docker + just」。
+  - [ ] 4.1 文字檢查：`doc/diagram/` 恰有三張 `.drawio.svg`，皆無 `<foreignObject` 字樣且有 `content="&lt;mxfile` 前綴；README 有四行符合圖檔路徑樣式；流程圖包含「host 只需 docker + just」。
     - 預期看到資訊（固定判準）：
       輸出類型：固定判準；列出的數量、結構及結束碼依本項判準比對。
       ```text
@@ -1002,8 +1006,12 @@ prereq-ok
       ```bash
       just test diagram 4.1; echo rc=$?
       ```
-      分母是實際掃描的檔案數。輸入不存在、不可讀或為空，或工具無法可靠讀取時須失敗；不完整輸出不可視為通過。此項檢查結構與文字，不代替圖面的人工審查。
-  - [ ] 4.2 維護者在 [GitHub README 的架構與流程](https://github.com/ycpss91255/worktool#架構與流程)目視三張圖，確認文字可見且沒有「Text is not SVG」，並核對流程圖顯示的階段和連線與其內嵌圖源一致。
+      分母是實際掃描的檔案數。輸入不存在、不可讀或為空，或工具無法可靠讀取時須失敗；不完整輸出不可視為通過。此項只比對文字，內嵌 XML 是否可開啟及 README 連結是否指向正確檔案由 4.2 驗收。
+  - [ ] 4.2 維護者在本輪審查的完整 commit SHA 下開啟 [README 的架構與流程](../README.md#架構與流程)。若目前頁面未固定版本，先將下列網址的 `<SHA>` 換成該 SHA 再開啟。
+    - `https://github.com/ycpss91255/worktool/blob/<SHA>/README.md#架構與流程`
+    - 目視三張圖，確認文字可見且沒有「Text is not SVG」。
+    - 逐一核對 README 的圖檔與編輯連結，確認連結可用且各自指向對應的 `doc/diagram/*.drawio.svg`。若編輯連結的圖檔網址使用分支名稱，開啟審查版本時將該名稱換成同一個 SHA。
+    - 從同一 SHA 取得三張 SVG，用 draw.io 逐一開啟三張圖的內嵌圖源，確認均可編輯，並核對流程圖顯示的階段和連線與圖源一致。任何圖源無法開啟或連結指錯檔案，本項不通過。
 
 - [ ] 5. 實機（需要 host 有 distrobox + ghostty；會以 `--home` 在本輪 scratch／backup 目錄內建 dev 盒的獨立 HOME 與 user config symlink，並改動真實設定）。5.1 以 scratch 內的 `XDG_CONFIG_HOME` 隔離 assemble 狀態寫入，並連結真實 config 目錄中除 `worktool/` 以外的所有頂層項目（含隱藏項目），讓 assemble、bench 與清理沿用相同的容器工具儲存位置、連線設定、container manager、使用者設定與 herdr 隔離區塊；成功、失敗及中斷都不改動真實狀態檔（原本不存在時仍不存在）。5.1／5.2 先拒絕既有同名盒，清理只刪自己建立的盒。5.2 在建盒前備份 setup 可能寫入的五個檔：Ghostty legacy config、config.ghostty、worktool 狀態檔、distrobox.conf、初始化 log（init-log）（PR #232、#351）；任何檔備份不了就拒絕。symlink 及其目標一起備份，還原前確認受管檔的使用者內容仍在。清理失敗回非零；host 沒有 Ghostty 時 5.2 保持未勾。
   - 5.1 與 5.4 使用 host 的預設設定根 `$HOME/.config`（`XDG_CONFIG_HOME` 未設定、為空或指向預設位置）。其他 host 設定根會在 5.1 呼叫 assemble 時被拒絕；5.4 的內層 5.1 適用同一限制。

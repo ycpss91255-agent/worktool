@@ -118,7 +118,12 @@ _body_of() {
             153) issue=151 ;;
         esac
     fi
-    printf 'What this PR does.\n\nCloses #%s\n' "${issue}"
+    printf 'What this PR does.\n\n'
+    if [[ "$1" == 152 && -n "${FAKE_GH_FIRST_BODY:-}" ]]; then
+        printf '%s\n' "${FAKE_GH_FIRST_BODY}"
+    else
+        printf 'Closes #%s\n' "${issue}"
+    fi
 }
 
 # FAKE_GH_ONE_FOLLOWUP=1 points all four blocked PRs at the SAME follow-up
@@ -446,6 +451,23 @@ _run_evidence_item() {
 
 # --- 6.1 cannot false-pass ---------------------------------------------------
 
+@test "6.1: rejects a Closes reference with a suffix" {
+    _stub_all_ok
+    FAKE_GH_CLOSES=151oops run "${EVIDENCE}" 6.1
+    assert_failure 1
+    assert_line "#152 total=8 nonpass=0 amd=0 arm=0 both=0 closes=0 issue="
+}
+
+@test "6.1: ignores Closes references inside fenced code blocks" {
+    _stub_all_ok
+    FAKE_GH_FIRST_BODY=$'   ````markdown\n```\nCloses #151\n````\n~~~text\nCloses #151\n~~~~' run "${EVIDENCE}" 6.1
+    assert_failure 1
+    assert_line "#152 total=8 nonpass=0 amd=0 arm=0 both=0 closes=0 issue="
+    FAKE_GH_FIRST_BODY=$'~~~\nCloses #149\n~~~\nCloses #151  \r' run "${EVIDENCE}" 6.1
+    assert_success
+    assert_line "#152 total=8 nonpass=0 amd=0 arm=0 both=0 closes=1 issue=#151"
+}
+
 @test "6.1: gh missing from PATH fails and says the check cannot run here" {
     run bash -c 'source "$1"; PATH=/nonexistent; item_6_1' _ "${EVIDENCE}"
     assert_failure
@@ -726,16 +748,16 @@ STUB
     refute_line "#156 mergeable"
 }
 
-@test "6.3: selects the true last codex comment across two pages" {
+@test "6.3: selects the latest codex verdict across two pages despite status comments" {
     _stub_two_page_codex
     FAKE_GH_SECOND_PAGE='[{"body":"[codex] later review\n不可合併"},{"body":"[codex] latest review has no verdict"}]'
     _run_evidence_item item_6_3
     assert_failure 1
-    assert_line "#156 NOT"
+    assert_line "#156 blocked"
     refute_line "#156 mergeable"
 
-    # A later page with no codex comment leaves the earlier review current.
-    FAKE_GH_SECOND_PAGE='[{"body":"[claude] latest discussion"}]'
+    # A later page with no codex verdict leaves the earlier review current.
+    FAKE_GH_SECOND_PAGE='[{"body":"[codex] status update"},{"body":"[claude] discussion\n不可合併"}]'
     _run_evidence_item item_6_3
     assert_success
     assert_line "#156 mergeable"
