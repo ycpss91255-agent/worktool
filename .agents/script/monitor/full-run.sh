@@ -110,7 +110,7 @@ _newest() {
     LC_ALL=C awk -F '\t' -v t="${TITLE}" -v x="${EXCLUDE}" \
         -v since="${NOT_BEFORE}" -v previous="${PREVIOUS_ID}" -v dispatched="${DISPATCH_ID}" \
         '$1 == t && $4 != x &&
-         (since == "" || (dispatched ? $4 >= dispatched : $5 >= since && $4 > previous))' <<<"${_rows}" \
+         (since == "" || (dispatched ? $4 >= dispatched : $5 > since && $4 > previous))' <<<"${_rows}" \
         | LC_ALL=C sort -t "$(printf '\t')" -k5,5 -k4,4n \
         | tail -n 1 \
         | awk -F '\t' '{ print $2 "\t" ($3 == "" ? "none" : $3) "\t" $4 }'
