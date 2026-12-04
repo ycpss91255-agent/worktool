@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lib/distrobox_manager.sh - resolve the engine used by distrobox without
 # depending on worktool's state-file reader. Sourced library; no shell options.
-# distrobox_manager <config-directory> prints the engine; returns 1 if it is
+# distrobox_manager <config-directory> [distrobox-path] prints the engine; returns 1 if it is
 # unavailable, or 2 if a container_manager setting cannot be parsed.
 
 # The container manager distrobox would use, the way distrobox-create
@@ -13,7 +13,7 @@
 # `container_manager=` line there cannot be read as a manager name.
 distrobox_manager() {
     local _m="${DBX_CONTAINER_MANAGER:-}"
-    if [[ -z "${_m}" ]] && ! _m="$(_dbx_manager_conf "$1")"; then
+    if [[ -z "${_m}" ]] && ! _m="$(_dbx_manager_conf "$1" "${2:-}")"; then
         printf '%s\n' "${_m}"
         return 2
     fi
@@ -35,8 +35,11 @@ distrobox_manager() {
 
 # The config files distrobox-create reads, lowest priority first.
 _dbx_manager_conf_files() {
-    local _dbx
-    if _dbx="$(command -v distrobox 2>/dev/null)" && [[ "${_dbx}" == /* ]]; then
+    local _dbx="$2"
+    if [[ -z "${_dbx}" ]]; then
+        _dbx="$(command -v distrobox 2>/dev/null)" || _dbx=""
+    fi
+    if [[ "${_dbx}" == /* ]]; then
         printf '%s\n' "$(dirname -- "$(realpath -- "${_dbx}")")/../share/distrobox/distrobox.conf"
     fi
     printf '%s\n' /usr/share/distrobox/distrobox.conf \
@@ -70,6 +73,6 @@ _dbx_manager_conf() {
             fi
             _m="${BASH_REMATCH[1]//[\"\']/}"
         done <"${_f}"
-    done < <(_dbx_manager_conf_files "$1")
+    done < <(_dbx_manager_conf_files "$1" "$2")
     printf '%s\n' "${_m}"
 }

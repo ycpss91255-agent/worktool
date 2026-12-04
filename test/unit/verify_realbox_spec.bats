@@ -740,6 +740,22 @@ _assert_missing_herdr_mount_tool() {
     assert_equal "$(_count_calls distrobox)" '0'
 }
 
+@test "#1275: 5.2.3 refuses missing sleep before restoring files or touching the box" {
+    _realbox_quiet 5.2.1
+    printf 'changed config\n' >"$(_ghostty_config)"
+    cp -a "$(_backup_dir)" "${STATE}/baseline-backup"
+
+    run env PATH="$(_path_without sleep)" "${REALBOX}" --allow-real-box 5.2.3
+    assert_failure 3
+    assert_line '[UNAVAILABLE] realbox.sh: sleep not found on PATH'
+    refute_output --partial 'restore-files-ok='
+    assert_equal "$(_count_calls distrobox)" 0
+    assert_equal "$(_count_calls just)" 0
+    assert_equal "$(cat "$(_ghostty_config)")" 'changed config'
+    run diff -r "${STATE}/baseline-backup" "$(_backup_dir)"
+    assert_success
+}
+
 @test "5.3: missing nested item tools refuses before any decoy or backup side effect" {
     local _tool _path
     cp -a "${HOME}" "${STATE}/baseline-home"
@@ -3116,16 +3132,39 @@ EOF
     done
 }
 
-@test "5.1: every unsafe or unsuccessful herdr stop fails cleanup" {
+@test "5.1: every unsafe or unsuccessful herdr stop keeps the box and fails cleanup" {
     local repo failure
     repo="$(_repo_copy)"
     _herdr_failure_fixture "${repo}/script/verify/realbox.sh" "${STUBS}"
-    for failure in exec timeout identity symlink regular; do
+    for failure in identity exec timeout symlink regular; do
         printf "# herdr stop failure: %s\n" "${failure}" >&3
         HERDR_STOP_FAILURE="${failure}" run "${repo}/script/verify/realbox.sh" --allow-real-box 5.1
         assert_failure 1
         assert_output --partial "cannot confirm the owned herdr server stopped"
+        assert_line 'cleanup-rc=1'
+        assert_equal "$(_count_calls 'distrobox rm')" 0
+        assert_equal "$(cat "${STATE}/boxes")" dev
+        : >"${STATE}/boxes"
     done
+}
+
+@test "5.1: a replacement box after herdr stop is kept and fails cleanup" {
+    local repo script
+    repo="$(_repo_copy)"
+    script="${repo}/script/verify/realbox.sh"
+    sed -i '/^_stop_owned_herdr() {/i\
+_stop_owned_herdr() {\
+    _real_stop_owned_herdr "$@" || return 1\
+    export FAKE_DBX_LIST_OUT="ID | NAME | STATUS | IMAGE\
+deadbeef | dev | Up | ubuntu:24.04"\
+}
+s/^_stop_owned_herdr() {/_real_stop_owned_herdr() {/' "${script}"
+    run "${script}" --allow-real-box 5.1
+    assert_equal "$(_count_calls 'distrobox rm')" 0
+    assert_failure 1
+    assert_line 'cleanup-rc=1'
+    assert_output --partial "ID differs from this run"
+    assert_equal "$(cat "${STATE}/boxes")" dev
 }
 
 @test "5.2.3: every unsafe or unsuccessful herdr stop fails cleanup" {
@@ -5123,7 +5162,7 @@ STUB
 @test "#663: backup without processes-before restores without window tools" {
     _auto_window_tools
     local tool path
-    for tool in ghostty gapplication sleep kill; do
+    for tool in ghostty gapplication kill; do
         _realbox_quiet 5.2.1
         [ ! -e "$(_backup_dir)/processes-before" ]
         printf 'changed config\n' >"$(_ghostty_config)"

@@ -195,6 +195,15 @@ case "$1" in
                     161) out="168" ;;
                     *) out="" ;;
                 esac
+                if [[ -n "${out}" ]]; then
+                    body="Closes #${follow}"
+                    if [[ "${follow}" == 163 && "${FAKE_GH_FENCED_FIX:-0}" == 1 ]]; then
+                        body="$(printf 'Example:\n\n```markdown\n%s\n```\n' "${body}")"
+                    fi
+                    out="$("${FAKE_REAL_JQ}" -cn --argjson number "${out}" --arg body "${body}" '[{number: $number, body: $body}]')"
+                else
+                    out='[]'
+                fi
                 ;;
         esac
         ;;
@@ -236,7 +245,7 @@ STUB
 _stub_jq() {
     cat >"${BIN}/jq" <<'STUB'
 #!/usr/bin/env bash
-# Fake jq for verify_evidence_spec.bats; codex filters use real jq.
+# Fake jq for verify_evidence_spec.bats; item 6.3 filters use real jq.
 set -u
 filter="${!#}"
 input="$(cat)"
@@ -259,6 +268,7 @@ _names() {
 
 case "${filter}" in
     *'[codex]'*) out="$("${FAKE_REAL_JQ}" -r "${filter}" <<<"${input}")" || exit $? ;;
+    '.[]'|'.body'|'.number') out="$("${FAKE_REAL_JQ}" "$@" <<<"${input}")" || exit $? ;;
     type) out="array" ;;
     length) out="${FAKE_JQ_LENGTH:-$(_count '{"name"')}" ;;
     *'.bucket != "pass"'*)
@@ -885,13 +895,21 @@ STUB
     assert_line "rc=1"
 }
 
+@test "6.3: a closing keyword inside fenced code is no-fix-pr" {
+    _stub_all_ok
+    FAKE_GH_FENCED_FIX=1 _run_evidence_item item_6_3
+    assert_failure 1
+    assert_line "#152 no-fix-pr"
+    assert_line "rc=1"
+}
+
 @test "6.3: no merged PR closing the follow-up issue is no-fix-pr" {
     _stub_all_ok
     cat >"${BIN}/gh" <<'STUB'
 #!/usr/bin/env bash
 set -u
 case "$1:$2" in
-    pr:list) exit 0 ;;
+    pr:list) printf '[]\n'; exit 0 ;;
 esac
 if printf '%s\n' "$@" | "${FAKE_REAL_GREP}" -q -e '\[codex\]' -e '^--slurp$'; then
     printf '%s\n' '[[{"body":"[codex] review\n不可合併"}]]'

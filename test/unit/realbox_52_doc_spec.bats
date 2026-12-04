@@ -168,3 +168,24 @@ CASES
         assert_success
     done
 }
+
+@test "#1275: acceptance lists sleep among 5.2.3 disk restore prerequisites" {
+    run grep -F '5.2.3 磁碟還原前置檢查要求' "${REPO_ROOT}/doc/acceptance.md"
+    assert_success
+    assert_output --regexp "要求 \`[^\`]* sleep[ \`]"
+}
+
+@test "#1275: human review lists sleep among 5.2.3 disk restore prerequisites" {
+    run grep -F '磁碟還原前置檢查要求' "${REPO_ROOT}/doc/m3-human-review.md"
+    assert_success
+    assert_output --regexp "要求 \`[^\`]* sleep[ \`]"
+}
+
+@test "#1275: realbox help lists sleep among 5.2.3 disk restore prerequisites" {
+    run "${REALBOX}" --help
+    assert_success
+    run sed -n '/^  - Disk restore:/,/plus mktemp/p' <<<"${output}"
+    assert_success
+    assert_output --partial 'Disk restore:'
+    assert_output --regexp '[[:space:]]sleep([[:space:],]|$)'
+}
