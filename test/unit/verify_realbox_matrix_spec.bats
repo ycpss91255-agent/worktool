@@ -241,6 +241,7 @@ STUB
     run --separate-stderr "${REALBOX}" --allow-real-box 5.4
     assert_success
     local phase signal code line actual='' expected=''
+    [ ! -e "${HOME}/.config" ]
     for phase in assemble bench; do
         for signal in INT TERM HUP; do
             assert_line --regexp "^interrupt ${phase} ${signal}: signal-phase=${phase} signal-after-ms=[0-9]+$"
@@ -375,6 +376,67 @@ STUB
     [ ! -s "${MATRIX_STATE}/boxes" ]
 }
 
+@test "#1241: a box query returning after the observation deadline cannot trigger the cell signal" {
+    sed -i 's/^guard_box_exists() {/fixture_guard_box_exists() {/' "${MATRIX_STATE}/repo/lib/guard.sh"
+    cat >>"${MATRIX_STATE}/repo/lib/realbox_interrupt.sh" <<'STUB'
+
+guard_box_exists() {
+    fixture_guard_box_exists "$@" || return $?
+    if [[ -n "${_54_PID}" && ! -e "${MATRIX_STATE}/late-query" ]]; then
+        touch "${MATRIX_STATE}/late-query"
+        SECONDS=$((SECONDS + TIMEOUT_LONG + 1))
+    fi
+}
+
+kill() {
+    if [[ "${1:-}" == -s && "${2:-}" == INT ]]; then
+        printf 'fixture: delivered cell INT\n' >&2
+    fi
+    builtin kill "$@"
+}
+STUB
+    run "${REALBOX}" --allow-real-box 5.4
+    [ -e "${MATRIX_STATE}/late-query" ]
+    refute_output --partial 'fixture: delivered cell INT'
+    assert_failure 1
+    assert_line --partial 'interrupt assemble INT: observable event missed'
+    assert_line 'interrupt-matrix: FAIL'
+    [ ! -s "${MATRIX_STATE}/boxes" ]
+}
+
+_matrix_expire_before_signal() {
+    export MATRIX_LATE_PHASE="$1"
+    local lib="${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
+    # Advance the supervisor clock after observation succeeds.
+    sed -i "/^    signalled=/a\\
+    if [[ \"\${phase}\" == \"\${MATRIX_LATE_PHASE}\" ]]; then\\
+        SECONDS=\"\${deadline}\"\\
+    fi" "${lib}"
+    cat >>"${lib}" <<'STUB'
+
+kill() {
+    if [[ "${1:-}" == -s && "${2:-}" == INT && "${phase:-}" == "${MATRIX_LATE_PHASE}" ]]; then
+        printf 'fixture: delivered %s cell INT\n' "${phase}" >&2
+    fi
+    builtin kill "$@"
+}
+STUB
+    run "${REALBOX}" --allow-real-box 5.4
+    refute_output --partial "fixture: delivered $1 cell INT"
+    assert_failure 1
+    assert_line --partial "interrupt $1 INT: observation deadline exceeded"
+    assert_line 'interrupt-matrix: FAIL'
+    [ ! -s "${MATRIX_STATE}/boxes" ]
+}
+
+@test "#1241: an assemble event expiring before delivery cannot trigger the cell signal" {
+    _matrix_expire_before_signal assemble
+}
+
+@test "#1241: a bench event expiring before delivery cannot trigger the cell signal" {
+    _matrix_expire_before_signal bench
+}
+
 @test "#601: bench observed immediately before signalling refuses the assemble signal" {
     _matrix_response_clock
     sed -i '/^_54_now_ms() {/a\
@@ -383,6 +445,7 @@ STUB
     fi' "${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
+    assert_line --partial 'assemble phase no longer confirmed; rerun the matrix: just test realbox --allow-real-box 5.4'
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'signal-phase=assemble'
     refute_output --partial 'record=0 PASS'
@@ -404,6 +467,7 @@ STUB
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
     assert_line --regexp '^interrupt assemble INT: signal-phase=unknown signal-after-ms=[0-9]+$'
+    assert_line --partial 'phase crossed or became unreadable at signal delivery; rerun the matrix: just test realbox --allow-real-box 5.4'
     assert_line --partial 'interrupt assemble INT: FAIL (rc=130; cleanup-rc=0; evidence='
     assert_line 'interrupt-matrix: FAIL'
     refute_output --partial 'signal-phase=assemble'
@@ -949,6 +1013,48 @@ STUB
     done
 }
 
+@test "#1240: outer initialization failures report the matrix verdict and reason" {
+    cat >>"${MATRIX_STATE}/repo/lib/realbox_interrupt.sh" <<'STUB'
+mktemp() {
+    local dir
+    if [[ "${*: -1}" == */wt-m3-54.* ]]; then
+        if [[ "${MATRIX_INIT_FAULT}" == directory ]]; then return 1; fi
+        dir="$(command mktemp "$@")" || return 1
+        if [[ "${MATRIX_INIT_FAULT}" == record ]]; then
+            mkdir -- "${dir}/record.txt" || return 1
+        fi
+        printf '%s\n' "${dir}"
+        return 0
+    fi
+    command mktemp "$@"
+}
+
+mkfifo() {
+    if [[ "${MATRIX_INIT_FAULT}" == fifo && "$1" == */wt-m3-54.*/poll ]]; then
+        return 1
+    fi
+    command mkfifo "$@"
+}
+STUB
+    local fault reason stderr=""
+    for fault in directory record fifo; do
+        case "${fault}" in
+            directory) reason='cannot create matrix evidence directory' ;;
+            record) reason='cannot initialize matrix record' ;;
+            fifo) reason='cannot create matrix polling FIFO' ;;
+        esac
+        MATRIX_INIT_FAULT="${fault}" run --separate-stderr "${REALBOX}" --allow-real-box 5.4
+        assert_failure 1
+        assert_output --regexp $'(^|\n)interrupt-matrix: FAIL(\n|$)'
+        [[ "${stderr}" == *"${reason}"* ]]
+        refute_output --partial 'interrupt assemble'
+        refute_output --partial 'interrupt-matrix-record:'
+        run find "${TMPDIR}" -name 'wt-m3-54.*'
+        assert_success
+        assert_output ''
+    done
+}
+
 @test "#1221: outer cleanup failure preserves completed matrix results" {
     _matrix_response_clock
     cat >"${MATRIX_STATE}/bin/rm" <<'STUB'
@@ -962,10 +1068,7 @@ STUB
     run "${REALBOX}" --allow-real-box 5.4
     assert_failure 1
     assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
-    local terminal=missing record=missing
-    if [[ "${output}" == *$'\ninterrupt-matrix: FAIL\n'* ]]; then terminal=FAIL; fi
-    if _matrix_record_path "${lines[@]}" >/dev/null; then record=present; fi
-    assert_equal "terminal=${terminal} record=${record}" 'terminal=FAIL record=present'
+    assert_line 'interrupt-matrix: FAIL'
     assert_output --partial 'cannot remove matrix evidence directory'
     refute_output --partial 'interrupt-matrix: PASS'
     _matrix_assert_recorded_cells 'interrupt bench HUP: rc=129 cleanup-rc=0' "${lines[@]}"
@@ -1138,6 +1241,8 @@ _matrix_record_path() {
     grep -qFx 'item: 5.4' "${body}"
     grep -qFx "run: ${run_id}" "${body}"
     grep -qFx "head: ${MATRIX_HEAD_SHA}" "${body}"
+    grep -qFx 'interrupt-matrix: PASS (6/6)' "${body}"
+    grep -qFx 'exit-code=0' "${body}"
     grep -q '^tool: distrobox ' "${body}"
     run bash -c 'source "$1/lib/guard.sh"; source "$1/lib/realbox_record.sh"; realbox_record_check "$2"' _ "${REPO_ROOT}" "${body}"
     assert_success
@@ -1178,6 +1283,10 @@ _matrix_assert_recorded_cells() {
     assert_failure 3
     assert_line --regexp "^interrupt-matrix-record: record=[^ ]+ run=m3-54-[^ ]+ head=${MATRIX_HEAD_SHA}$"
     assert_line 'interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)'
+    local record
+    record="$(_matrix_record_path "${lines[@]}")"
+    grep -qFx 'interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)' "${record}"
+    grep -qFx 'exit-code=3' "${record}"
     _matrix_assert_recorded_cells 'interrupt bench INT: INCONCLUSIVE (rc=3;' "${lines[@]}"
     rm -rf -- "${HOME}/.local/state"
     sed -i "/elif \[\[ \"\${phase}\" == bench \]\]; then/a\\
@@ -1201,4 +1310,139 @@ _matrix_assert_recorded_cells() {
     refute_output --partial 'interrupt-matrix: PASS'
     assert_output --partial "record: cannot create ${BATS_TEST_TMPDIR}/ro/notadir"
     refute_output --partial 'cannot snapshot issue comments'
+}
+
+_matrix_fail_shared_rmdir() {
+    cat >"${MATRIX_STATE}/bin/rmdir" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+target="${*: -1}"
+if [[ "${target}" == "${TMPDIR}"/wt-verify-guard.* && "${TMPDIR}" == "${BATS_TEST_TMPDIR}/tmp" ]]; then
+    printf 'fixture: shared guard cleanup failed\n' >&2
+    exit 1
+fi
+exec /bin/rmdir "$@"
+STUB
+    chmod +x "${MATRIX_STATE}/bin/rmdir"
+}
+
+@test "#1239: shared EXIT cleanup failure is the recorded final matrix result" {
+    _matrix_response_clock
+    _matrix_fail_shared_rmdir
+    run "${REALBOX}" --allow-real-box 5.4
+    assert_failure 1
+    assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
+    assert_line 'fixture: shared guard cleanup failed'
+    assert_line 'interrupt-matrix: FAIL'
+    refute_output --partial 'interrupt-matrix: PASS'
+
+    local record
+    record="$(_matrix_record_path "${lines[@]}")"
+    grep -qFx 'interrupt-matrix: FAIL' "${record}"
+    grep -qFx "exit-code=${status}" "${record}"
+}
+
+@test "#1239 fix: shared cleanup failure overrides an inconclusive matrix" {
+    _matrix_response_clock
+    _matrix_fail_shared_rmdir
+    MATRIX_BENCH_EXIT_CELL=bench-INT MATRIX_BENCH_RC=3 \
+        run "${REALBOX}" --allow-real-box 5.4
+    assert_failure 1
+    assert_line --partial 'interrupt bench INT: INCONCLUSIVE'
+    assert_line 'fixture: shared guard cleanup failed'
+    assert_line 'interrupt-matrix: FAIL'
+    refute_output --partial 'interrupt-matrix: INCONCLUSIVE'
+    refute_output --partial 'interrupt-matrix: PASS'
+    local record
+    record="$(_matrix_record_path "${lines[@]}")"
+    grep -qFx 'interrupt-matrix: FAIL' "${record}"
+    grep -qFx 'exit-code=1' "${record}"
+}
+
+@test "#1239 fix: two completed matrices keep all cells under one final verdict" {
+    _matrix_response_clock
+    run "${REALBOX}" --allow-real-box 5.4 5.4
+    assert_success
+    local record
+    record="$(_matrix_record_path "${lines[@]}")"
+    grep -qFx 'interrupt-matrix: PASS (6/6)' "${record}"
+    grep -qFx 'exit-code=0' "${record}"
+    run grep -cE '^interrupt (assemble|bench) ' "${record}"
+    assert_output 24
+}
+
+# The first matrix checks tools during dispatch and again before starting.
+_matrix_change_second_preflight() {
+    export MATRIX_SECOND_PREFLIGHT="$1"
+    local interrupt_lib="${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
+    sed -i 's/^_54_require_tools() {/_matrix_require_tools() {/' "${interrupt_lib}"
+    cat >>"${interrupt_lib}" <<'STUB'
+_54_require_tools() {
+    MATRIX_PREFLIGHT_CALLS=$((${MATRIX_PREFLIGHT_CALLS:-0} + 1))
+    if [[ "${MATRIX_PREFLIGHT_CALLS}" -eq 3 ]]; then
+        case "${MATRIX_SECOND_PREFLIGHT}" in
+            missing) return 3 ;;
+            head) export MATRIX_HEAD_SHA=abcdef0123456789abcdef0123456789abcdef01 ;;
+        esac
+    fi
+    _matrix_require_tools
+}
+STUB
+}
+
+@test "#1239 fix: an unavailable second matrix cannot reuse the first verdict" {
+    _matrix_response_clock
+    _matrix_change_second_preflight missing
+    run "${REALBOX}" --allow-real-box 5.4 5.4
+    assert_failure 3
+    assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
+    refute_output --partial 'interrupt-matrix:'
+    refute_output --partial 'interrupt-matrix-record:'
+}
+
+@test "#1239 fix: matrices across different checkout heads cannot share a record" {
+    _matrix_response_clock
+    _matrix_change_second_preflight head
+    run "${REALBOX}" --allow-real-box 5.4 5.4
+    assert_failure 1
+    assert_output --partial 'HEAD changed between interrupt matrices'
+    refute_output --partial 'interrupt-matrix-record:'
+}
+
+@test "#1239 fix: a supervisor signal after a completed matrix prevents publication" {
+    _matrix_response_clock
+    local interrupt_lib="${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
+    sed -i 's/^_54_keep_record() {/_matrix_keep_record() {/' "${interrupt_lib}"
+    cat >>"${interrupt_lib}" <<'STUB'
+_54_keep_record() {
+    _matrix_keep_record
+    kill -TERM "${BASHPID}"
+}
+STUB
+    run "${REALBOX}" --allow-real-box 5.4
+    assert_failure 143
+    assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
+    refute_output --partial 'interrupt-matrix:'
+    refute_output --partial 'interrupt-matrix-record:'
+}
+
+@test "#1239 fix: publication needs no temporary payload file to remove" {
+    _matrix_response_clock
+    cat >"${MATRIX_STATE}/bin/rm" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+target="${*: -1}"
+if [[ "${target##*/}" == wt-record-payload.* ]]; then
+    printf 'fixture: temporary record payload removal refused\n' >&2
+    exit 1
+fi
+exec /bin/rm "$@"
+STUB
+    chmod +x "${MATRIX_STATE}/bin/rm"
+    run "${REALBOX}" --allow-real-box 5.4
+    assert_success
+    refute_output --partial 'fixture: temporary record payload removal refused'
+    local record
+    record="$(_matrix_record_path "${lines[@]}")"
+    grep -qFx 'exit-code=0' "${record}"
 }

@@ -444,12 +444,12 @@ shell**,enter 與 inbox 只報告不判定);`2` 用法錯誤(未知選項以
 
 ## 盒內 ssh 預設:拒絕解析到 host 的目標(issue #1130,ADR-0026 決策 3、4、5)
 
-盒預設不連結 host 的 `~/.ssh`(見上節),使用者在盒內自建專用金鑰連遠端與 GitHub。映像另帶一份預設 ssh 設定,盡力讓盒內 ssh 不連回 host:
+盒預設不連結 host 的 `~/.ssh`(見上節),使用者在盒內自建專用金鑰連遠端與 GitHub。`box/dev.ini` 的 init hook 在首次啟動時安裝預設 ssh 設定,盡力讓盒內 ssh 不連回 host:
 
 - **內容**:`box/ssh-host-guard.conf` 安裝為 `/etc/ssh/ssh_config.d/00-worktool-host-guard.conf`,用 `Match exec "/usr/local/libexec/worktool/ssh-host-guard match %h"` 判斷目標,符合時 `ProxyCommand` 走 `ssh-host-guard refuse`,以訊息說明原因後失敗。`box/ssh-host-guard.sh` 安裝為該 libexec 路徑。
 - **判斷**:目標是 loopback(`127.0.0.0/8`、`::1`、`0.0.0.0`)、本機任一網卡的位址(盒與 host 共用網路,所以包含 host 的所有 IP),或本機主機名,或解析結果含上述任一位址,就拒絕。解析不到的名稱不處理(交給 ssh 自己報錯);一般遠端不受影響。`herdr --remote`、`herdr machine` 走 ssh,同樣受限,所以 `herdr --remote localhost`、`ssh://127.0.0.1` 與 host 主機名預設都會失敗。
 - **這是約定,不是保證**:`ssh -F /dev/null`、使用者自己的 `~/.ssh/config`(先於系統設定生效)、使用者蓄意放進盒內的 host 已授權金鑰,都能繞過;本專案不聲稱防繞過(ADR-0026 決策 5 的保證邊界)。`known_hosts` 與 herdr machine 目錄只在盒 HOME。
-- **測試**:`test/unit/ssh_host_guard_spec.bats`(判斷案例、drop-in 內容、Dockerfile 安裝、文件),只驗預設設定。
+- **測試**:`test/unit/ssh_host_guard_spec.bats`(判斷案例、drop-in 內容、manifest 安裝 hook、文件),只驗預設設定。system-real 使用產品 manifest 初始化盒子,確認預設 ssh 拒絕解析到 host loopback 的別名。
 
 ## herdr 映像層與版本升級(issue #1126,ADR-0026 決策 3)
 

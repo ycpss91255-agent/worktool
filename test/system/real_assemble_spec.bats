@@ -208,8 +208,26 @@ _trim() {
     _hook="$(_index_of --)"
     _installer="$(sed -n 's/^init_hooks=\(.*\/herdr-install.sh.*\)$/\1/p' "${REPO_ROOT}/box/dev.ini")"
     [[ -n "${_installer}" ]] || fail "the dev manifest has no Herdr installer hook"
-    [[ "$(_trim "${ARGV[$((_hook + 1))]}")" == *" && ${_installer}" ]] \
+    # Pad the chain so the exact hook can match at any position.
+    [[ " && $(_trim "${ARGV[$((_hook + 1))]}") && " == *" && ${_installer} && "* ]] \
         || fail "distrobox altered the Herdr installer hook: ${ARGV[$((_hook + 1))]}"
+}
+
+@test "#1231: default assemble gives OpenSSH the absolute fish shell path" {
+    cd "${REPO_ROOT}"
+    run just box assemble
+    assert_success
+    _load_argv "$(_argv_file_of create)"
+
+    local _ep_i _i _shell=""
+    _ep_i="$(_index_of --entrypoint)"
+    for _i in "${!ARGV[@]}"; do
+        [[ "${_i}" -lt "${_ep_i}" && "${ARGV[${_i}]}" == --env ]] || continue
+        case "${ARGV[$((_i + 1))]}" in
+            SHELL=*) _shell="${ARGV[$((_i + 1))]}" ;;
+        esac
+    done
+    assert_equal "${_shell}" SHELL=/usr/bin/fish
 }
 
 # Issue #1129 (ADR-0026): herdr keeps its socket in the box HOME's config
@@ -251,7 +269,8 @@ _trim() {
     _want+=" && mkdir -p /etc/fish/conf.d"
     _want+=" && echo $(base64 -w0 <"${REPO_ROOT}/box/herdr-env.fish")"
     _want+=" | base64 -d >/etc/fish/conf.d/worktool-herdr.fish && chmod 0644 /etc/fish/conf.d/worktool-herdr.fish"
-    assert_equal "${ARGV[$((_dd_i + 1))]%% && if \[ -d /usr/local/share/worktool/herdr *}" "${_want}"
+    [[ "${ARGV[$((_dd_i + 1))]} && " == "${_want} && "* ]] \
+        || fail "distrobox altered the login-shell init hooks"
 }
 
 @test "real assemble: the manifest image is what distrobox asks the manager to pull, before create" {

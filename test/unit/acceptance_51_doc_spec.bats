@@ -210,16 +210,19 @@ _assert_realbox_doc_streams() {
     local recording
     recording="$(awk '/紀錄檔與發佈（#1102）/ { found=1 } /紀錄檔格式（/ { exit } found' "${doc}")"
 
-    [[ "${recording}" == *'5.1／5.3 僅在量測通過且清理成功'*'量測失敗、未判定（exit 3）或清理失敗時不寫紀錄檔'* ]]
+    [[ "${recording}" == *'5.1 在量測通過且清理成功後寫紀錄'* ]]
+    [[ "${recording}" == *'5.3 在確認既有盒觸發拒絕、受保護狀態未被改動且清理成功後，寫出拒絕證據'* ]]
+    [[ "${recording}" == *'5.1 量測或 5.3 拒絕判準未通過、未判定（exit 3）或寫檔前的清理失敗時，不寫紀錄檔'* ]]
+    [[ "${recording}" == *"寫檔後若移除暫存 payload 失敗，可能已有完整的本機紀錄，但命令回 1 且不印 \`record=\` 行"* ]]
+    [[ "${recording}" == *"發佈 5.1／5.3 前須對照同一輪終端輸出，確認 exit 0 且 \`record=\` 行的路徑、run id 與 SHA 對應該檔"* ]]
     [[ "${recording}" == *'5.4 的[矩陣紀錄](#interrupt-matrix-record)'* ]]
-    [[ "${recording}" == *"依紀錄 \`text\` 區塊內各格的 PASS／INCONCLUSIVE／FAIL 行判讀"* ]]
-    [[ "${recording}" == *"整體 \`interrupt-matrix:\` 結果行印在終端，不寫入紀錄檔"* ]]
+    [[ "${recording}" == *"並列整體 \`interrupt-matrix:\` 判決行與實際結束碼 \`exit-code=<數字>\`"* ]]
     grep -Fq '<a id="interrupt-matrix-record"></a>矩陣紀錄' "${doc}"
 }
 
 @test "acceptance 5.4 documents the matrix record after outer cleanup failure (#1221)" {
     run sed -n '/id="interrupt-matrix-record"/,/驗收方式/p' "${REPO_ROOT}/doc/acceptance.md"
     assert_success
-    assert_output --partial "外層收尾失敗時，仍寫出逐格紀錄，在 stderr 印出原因，並印 \`interrupt-matrix: FAIL\`、exit 1"
-    assert_output --partial '紀錄檔不證明外層收尾成功'
+    assert_output --partial "清理失敗時記為 FAIL 與 \`exit-code=1\`"
+    assert_output --partial '共用 EXIT 清理結束後才寫紀錄並輸出最終判決'
 }

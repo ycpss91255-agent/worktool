@@ -256,7 +256,7 @@ _assert_verify_missing_tool() {
     path="${BATS_TEST_TMPDIR}/without-${group}-${missing}"
     mkdir -p "${path}"
     for tool in bash sh dirname env just timeout grep sort wc sed find mktemp \
-        docker gh git jq awk cut tee date uname mkdir ln distrobox cat rm cmp rmdir sha256sum mv id sleep ghostty; do
+        docker gh git jq awk cut tee date uname mkdir ln distrobox cat rm cmp rmdir sha256sum mv id sleep ghostty stat; do
         [[ "${tool}" == "${missing}" ]] && continue
         # Unavailable unrelated tools must pass preflight but never do work.
         real="$(command -v "${tool}")" || real=/bin/false
