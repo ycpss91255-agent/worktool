@@ -396,6 +396,7 @@ item_54() {
     _54_keep_record
     # Every finished matrix is recorded; a failed record never passes. A
     # run with no failed cells attempts cleanup before writing its record.
+    # A record does not prove that outer cleanup succeeded.
     if [[ "${rc}" -ne 1 ]]; then
         _cleanup_pop_run || rc=1
         _54_record || rc=1
