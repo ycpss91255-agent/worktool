@@ -1626,7 +1626,7 @@ _52_step3_restore() {
     printf 'restore-rc=%s\n' "${_rrc}"
     [[ "${_rrc}" -eq 0 ]] \
         || { guard_fail "just box setup --auto-enter no exited ${_rrc}"; _rc=1; }
-    cfgbk_restore_all _cleanup_host_herdr_mount "${CFGBK_B}" || _rc=1
+    cfgbk_restore_all_with_cleanup _cleanup_host_herdr_mount "${CFGBK_B}" || _rc=1
     if [[ "${_rc}" -eq 0 ]]; then printf 'restore-files-ok=1\n'; else printf 'restore-files-ok=0\n'; fi
     if [[ "${_rc}" -eq 0 ]]; then
         _52_report_restore_window || _rc=$?

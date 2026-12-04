@@ -2266,8 +2266,7 @@ _apply_rejects_unrestorable_backup() {
 }
 
 @test "#1232: 5.1 removes the host Herdr mount point and config root it created" {
-    export HOME="${BATS_TEST_TMPDIR}/empty-home"
-    mkdir -- "${HOME}"
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
     FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
     assert_success
     [ ! -e "${HOME}/.config/herdr" ]
@@ -2290,13 +2289,12 @@ _apply_with_host_herdr_mount() {
 }
 
 @test "#1232: split 5.2 restores HOME mtime after removing the mount point's parent" {
-    local baseline='2001-01-01 01:01:01.123456789 +0000'
-    export XDG_CONFIG_HOME="${HOME}/xdg-config"
-    mv -- "${HOME}/.config" "${XDG_CONFIG_HOME}"
-    ln -s -- "${HOME}/.config/herdr" "${XDG_CONFIG_HOME}/herdr"
+    local baseline='2001-01-01 01:01:01.123456789 +0000' config="${HOME}/xdg-config"
+    mv -- "${HOME}/.config" "${config}"
+    ln -s -- "${HOME}/.config/herdr" "${config}/herdr"
     touch -d "${baseline}" -- "${HOME}"
-    _apply_with_host_herdr_mount
-    run _restore_input 4242
+    XDG_CONFIG_HOME="${config}" _apply_with_host_herdr_mount
+    XDG_CONFIG_HOME="${config}" run _restore_input 4242
     assert_success
     assert_line 'leftover-dirs=0'
     [ ! -e "${HOME}/.config" ]
