@@ -679,6 +679,35 @@ _path_without() {
     done
 }
 
+_assert_missing_herdr_mount_tool() {
+    local item="$1" tool="$2"
+    run env PATH="$(_path_without "${tool}")" "${REALBOX}" --allow-real-box "${item}"
+    assert_failure 3
+    assert_line "[UNAVAILABLE] realbox.sh: ${tool} not found on PATH"
+    assert_equal "$(_count_calls distrobox)" 0
+    assert_equal "$(_count_calls just)" 0
+    [ ! -e "${HOME}/.config/herdr" ]
+    run find "${TMPDIR}" -mindepth 1 -print
+    assert_success
+    assert_output ''
+}
+
+@test "#1232: 5.1 refuses missing stat before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.1 stat
+}
+
+@test "#1232: 5.1 refuses missing rmdir before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.1 rmdir
+}
+
+@test "#1232: 5.2.2 refuses missing mkdir before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.2.2 mkdir
+}
+
+@test "#1232: 5.2.2 refuses missing rmdir before touching the host mount" {
+    _assert_missing_herdr_mount_tool 5.2.2 rmdir
+}
+
 @test "5.2: missing backup or restore tools leaves configs and published backup untouched" {
     local _tool _path
     cp -a "${HOME}" "${STATE}/baseline-home"
@@ -2286,6 +2315,62 @@ _apply_with_host_herdr_mount() {
     run _restore_input 4242
     assert_success
     [ ! -e "${HOME}/.config/herdr" ]
+}
+
+@test "#1232: split 5.2 removes a previously absent default config root" {
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    _apply_with_host_herdr_mount
+    run _restore_input 4242
+    assert_success
+    assert_line 'leftover-dirs=0'
+    [ ! -e "${HOME}/.config" ]
+}
+
+@test "#1232: 5.2.3 keeps a nonempty mount and can retry after it is emptied" {
+    _apply_with_host_herdr_mount
+    touch -- "${HOME}/.config/herdr/user-file"
+    run _restore_input 4242
+    assert_failure 1
+    assert_output --partial 'cannot remove host Herdr directory'
+    [ -f "${HOME}/.config/herdr/user-file" ]
+    [ -f "$(_backup_dir)/host-herdr-herdr" ]
+    rm -- "${HOME}/.config/herdr/user-file"
+    run _restore_input 4242
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+    [ ! -e "$(_backup_dir)" ]
+}
+
+@test "#1232: 5.2.3 keeps an empty replacement mount with a different identity" {
+    _apply_with_host_herdr_mount
+    mv -- "${HOME}/.config/herdr" "${STATE}/owned-herdr"
+    mkdir -- "${HOME}/.config/herdr"
+    run _restore_input 4242
+    assert_failure 1
+    assert_output --partial 'cannot confirm ownership of host Herdr directory'
+    [ -d "${HOME}/.config/herdr" ]
+    [ -f "$(_backup_dir)/host-herdr-herdr" ]
+}
+
+@test "#1232: 5.2.3 keeps the host mount when the recorded path disagrees" {
+    _apply_with_host_herdr_mount
+    local mount="${HOME}/.config/herdr" marker
+    marker="$(_backup_dir)/host-herdr-herdr"
+    printf '%s\n%s\0' "$(stat -c '%d:%i' -- "${mount}")" "${mount}-other" >"${marker}"
+    run _restore_input 4242
+    assert_failure 1
+    assert_output --partial 'cannot verify the original host Herdr path'
+    [ -d "${mount}" ]
+    [ -f "${marker}" ]
+}
+
+@test "#1232: 5.1 does not assemble when mount preparation fails" {
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    SHIM_MKDIR_ON='/.config/herdr' SHIM_MKDIR_RC=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_output --partial 'cannot prepare host Herdr mount directory'
+    assert_equal "$(_count_calls 'just box assemble')" 0
+    [ ! -e "${HOME}/.config" ]
 }
 
 @test "#1232: split 5.2 restores HOME mtime after removing the mount point's parent" {
