@@ -14,6 +14,7 @@
 #   - an entry directly under $HOME;
 #   - an entry directly under ${TMPDIR:-/tmp} owned by the caller.
 # A stage that fails stops the run (exit 1) and nothing after it runs.
+# Rootless specs are outside the system tier and use a dedicated runner.
 #
 # The orders differ from bare `just test`, and a stage given spec paths is
 # a narrowed run (test.sh skips its required-spec and plan checks): this
@@ -49,6 +50,7 @@ Usage: just test isolation [--seed N]
 Run the bare just test stages and their spec files in a seeded random order
 and fail on residue a stage leaves (containers, volumes, checkout files,
 HOME and TMPDIR entries). The seed is printed; --seed N reproduces it.
+Rootless specs are outside the system tier and use a dedicated runner.
 EOF
             exit 0 ;;
         *) printf "isolation.sh: unknown option '%s' (see --help)\n" "$1" >&2; exit 2 ;;
@@ -105,6 +107,7 @@ _snapshot() {
 # --- Main ------------------------------------------------------------------------
 _steps="$(bash -c 'source "$1" && printf "%s\n" "${HOST_STEPS[@]}"' _ "${TEST_SH}")"
 [[ -n "${_steps}" ]] || { log_error "isolation: ${TEST_SH} names no stage"; exit 1; }
+_rootless_spec_dir="$(bash -uc 'source "$1" && printf "%s\n" "${ROOTLESS_SPEC_DIR}"' _ "${TEST_SH}")"
 ORDER=()
 _shuffle_into ORDER <<<"${_steps}"
 
@@ -119,7 +122,7 @@ for _step in "${ORDER[@]}"; do
         unit|matrix|system|acceptance)
             _specs="$(cd -- "${REPO_ROOT}" && find "test/${_step}" -name '*.bats' -type f \
                 ! -path 'test/system/real_engine_spec.bats' \
-                ! -path 'test/system/rootless/*' | LC_ALL=C sort)"
+                ! -path "${_rootless_spec_dir}/*" | LC_ALL=C sort)"
             if [[ -n "${_specs}" ]]; then
                 _shuffled=()
                 _shuffle_into _shuffled <<<"${_specs}"

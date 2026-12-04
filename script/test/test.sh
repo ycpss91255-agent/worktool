@@ -30,6 +30,8 @@
 #               (script/test/system-real-entry.sh) starts dockerd and then
 #               calls back into --ci-system-real. --privileged is used ONLY
 #               here.
+#   Specs under test/system/rootless/ are outside the system tier and
+#   use the dedicated rootless entry point.
 #
 # The integration tier has two groups for the same reason (M3, issue #172):
 #   default (--integration)  every test/integration/*.bats except the
@@ -117,6 +119,9 @@ INTEGRATION_GHOSTTY_SPEC="${REPO_ROOT}/test/${INTEGRATION_GHOSTTY_SPEC_REL}"
 # single source for both the exclusion below and the required list.
 SYSTEM_REAL_SPEC_REL="system/real_engine_spec.bats"
 SYSTEM_REAL_SPEC="${REPO_ROOT}/test/${SYSTEM_REAL_SPEC_REL}"
+
+# Repository-relative directory shared with isolation.sh.
+ROOTLESS_SPEC_DIR='test/system/rootless'
 
 # --- Logging -----------------------------------------------------------------
 _info() { printf '[ci] %s\n' "$*" >&2; }
@@ -820,6 +825,8 @@ given):
                   runs selected unit and matrix specs only;
                   heavier tiers are reported for CI. Unknown impact and an
                   unreadable diff are also reported for CI verification.
+                  Rootless changes are reported for the dedicated rootless
+                  entry point / CI.
   --unit [SPEC...] [--filter REGEX]
                   Unit bats (test/unit/), optionally narrowed by spec and name.
   --unit --shard I/N, --matrix --shard I/N
@@ -839,6 +846,8 @@ given):
   --system [SPEC...] [--filter REGEX]
                   System bats, optionally narrowed within test/system/. With
                   no selector, runs the shim group minus the real-engine spec.
+                  test/system/rootless/ is outside the system tier and uses
+                  the dedicated rootless entry point.
   --system-real   System bats, real-engine group (test/system/real_engine_spec
                   .bats) in the docker-in-docker runner - the ONLY step that
                   uses --privileged; slow.
@@ -886,7 +895,7 @@ _validate_spec_paths() {
             || _usage_error "spec path '${_path}' is outside test/${_tier}/"
         if [[ "${_absolute}" == "${INTEGRATION_GHOSTTY_SPEC}" \
             || "${_absolute}" == "${SYSTEM_REAL_SPEC}" \
-            || "${_absolute}" == "${REPO_ROOT}/test/system/rootless/"* ]]; then
+            || "${_absolute#"${REPO_ROOT}/"}" == "${ROOTLESS_SPEC_DIR}/"* ]]; then
             _usage_error "spec path '${_path}' requires its dedicated runner"
         fi
     done
@@ -948,14 +957,14 @@ _run_host_step() {
 _changed_files() {
     local _base="$1" _out="$2"
     : >"${_out}"
-    if ! git -C "${REPO_ROOT}" diff --name-only "${_base}...HEAD" >>"${_out}"; then
+    if ! git -C "${REPO_ROOT}" diff --name-only -z "${_base}...HEAD" >>"${_out}"; then
         return 1
     fi
-    git -C "${REPO_ROOT}" diff --name-only >>"${_out}" || return 1
-    git -C "${REPO_ROOT}" diff --cached --name-only >>"${_out}" || return 1
-    git -C "${REPO_ROOT}" ls-files --others --exclude-standard >>"${_out}" \
+    git -C "${REPO_ROOT}" diff --name-only -z >>"${_out}" || return 1
+    git -C "${REPO_ROOT}" diff --cached --name-only -z >>"${_out}" || return 1
+    git -C "${REPO_ROOT}" ls-files -z --others --exclude-standard >>"${_out}" \
         || return 1
-    sort -u -o "${_out}" "${_out}"
+    sort -zu -o "${_out}" "${_out}"
 }
 
 # One mapping table for production paths and the specs that observe them.
@@ -1384,7 +1393,11 @@ _run_changed() {
         _info "changed-file diff unreadable; verification left to CI"
         _full_fallback=1
     fi
-    while IFS= read -r _path; do
+    while IFS= read -r -d '' _path; do
+        if [[ "${_path}" == "${ROOTLESS_SPEC_DIR}/"* ]]; then
+            _info "此改動由 rootless 專用入口／CI 驗證：${_path}"
+            continue
+        fi
         _add_changed_guards "${_path}"
         if [[ "${_path}" == dockerfile/Dockerfile.ghostty ]]; then
             _info "此改動由 CI 的 integration 驗證：${_path}（測試基礎設施變更；專用 runner）"
