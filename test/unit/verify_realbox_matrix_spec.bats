@@ -219,6 +219,24 @@ STUB
     done
 }
 
+@test "5.4: signal-after-ms stays nonnegative when the wall clock goes backward" {
+    _matrix_response_clock
+    cat >>"${MATRIX_STATE}/repo/lib/realbox_interrupt.sh" <<'STUB'
+
+_54_now_ms() {
+    if [[ "${FUNCNAME[1]}" == _54_cell ]]; then
+        printf '%s\n' 2000
+    else
+        printf '%s\n' 1000
+    fi
+}
+STUB
+
+    run "${REALBOX}" --allow-real-box 5.4
+    assert_success
+    assert_line --regexp '^interrupt assemble INT: signal-phase=assemble signal-after-ms=[0-9]+$'
+}
+
 @test "5.4: all six event-driven interrupts pass with nonzero interrupted assemble" {
     _matrix_response_clock
     export MATRIX_HERDR_SOCKET=1 DBX_CONTAINER_MANAGER=docker
