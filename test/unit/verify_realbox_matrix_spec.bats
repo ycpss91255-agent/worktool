@@ -241,6 +241,7 @@ STUB
     run --separate-stderr "${REALBOX}" --allow-real-box 5.4
     assert_success
     local phase signal code line actual='' expected=''
+    [ ! -e "${HOME}/.config" ]
     for phase in assemble bench; do
         for signal in INT TERM HUP; do
             assert_line --regexp "^interrupt ${phase} ${signal}: signal-phase=${phase} signal-after-ms=[0-9]+$"

@@ -2265,6 +2265,43 @@ _apply_rejects_unrestorable_backup() {
     [ -f "$(_backup_dir)/manifest" ]
 }
 
+@test "#1232: 5.1 removes the host Herdr mount point and config root it created" {
+    export HOME="${BATS_TEST_TMPDIR}/empty-home"
+    mkdir -- "${HOME}"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+    [ ! -e "${HOME}/.config" ]
+}
+
+_apply_with_host_herdr_mount() {
+    _realbox_quiet 5.2.1
+    _auto_window_tools
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.2.2
+    assert_success
+    [ -d "${HOME}/.config/herdr" ]
+}
+
+@test "#1232: split 5.2 removes the host Herdr mount point it created" {
+    _apply_with_host_herdr_mount
+    run _restore_input 4242
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+}
+
+@test "#1232: 5.1 and split 5.2 preserve a pre-existing empty host Herdr directory" {
+    local identity
+    mkdir -- "${HOME}/.config/herdr"
+    identity="$(stat -c '%d:%i' "${HOME}/.config/herdr")"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    assert_equal "$(stat -c '%d:%i' "${HOME}/.config/herdr")" "${identity}"
+    _apply_with_host_herdr_mount
+    run _restore_input 4242
+    assert_success
+    assert_equal "$(stat -c '%d:%i' "${HOME}/.config/herdr")" "${identity}"
+}
+
 @test "5.2.3 happy path prints the documented restore evidence and removes the box it owned" {
     _realbox_quiet 5.2.1
     _realbox_quiet 5.2.2
