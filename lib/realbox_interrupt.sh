@@ -8,6 +8,7 @@ _54_KEEP_EVIDENCE=0
 _54_HEAD=""
 _54_RECORD_OK=1
 _54_PAYLOAD=""
+_54_MATRIX_RC=""
 
 _54_cleanup() {
     local rc=0 failed=0
@@ -365,10 +366,14 @@ _54_require_tools() {
 # outlive the deleted evidence directory. Nothing is posted from this machine:
 # the record is published from the development machine with
 # `just test publish <record>`.
-# Read the cell lines before the cleanup removes the evidence directory.
+# Keep the cell lines from each completed matrix before its evidence is removed.
 _54_keep_record() {
-    [[ "${_54_RECORD_OK}" -eq 1 ]] || return 0
-    _54_PAYLOAD="$(cat -- "${_54_W}/record.txt")" || _54_RECORD_OK=0
+    local cells
+    if cells="$(cat -- "${_54_W}/record.txt")"; then
+        _54_PAYLOAD+="${cells}"$'\n'
+    else
+        _54_RECORD_OK=0
+    fi
 }
 
 _54_record() {
@@ -379,18 +384,41 @@ _54_record() {
     printf 'interrupt-matrix-record: %s\n' "${out}"
 }
 
+_54_finalize() {
+    local rc="$1" verdict
+    [[ -n "${_54_MATRIX_RC}" ]] || return "${rc}"
+    case "${rc}" in
+        0) verdict='interrupt-matrix: PASS (6/6)' ;;
+        *) verdict='interrupt-matrix: FAIL' ;;
+    esac
+    if [[ "${rc}" -eq 3 && "${_54_MATRIX_RC}" -eq 3 ]]; then
+        verdict='interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)'
+    fi
+    _54_PAYLOAD+="${verdict}"$'\n'"exit-code=${rc}"
+    if ! _54_record; then
+        rc=1
+        verdict='interrupt-matrix: FAIL'
+    fi
+    printf '%s\n' "${verdict}"
+    return "${rc}"
+}
+
 _54_init_fail() {
     log_error "interrupt matrix initialization: $1"
     printf 'interrupt-matrix: FAIL\n'
 }
 
 item_54() {
+    local head
     _54_KEEP_EVIDENCE=0
+    _54_MATRIX_RC=""
     _54_RECORD_OK=1
-    _54_PAYLOAD=""
     _54_require_tools || return $?
-    _54_HEAD="$(head_sha "${REPO_ROOT}")" \
+    head="$(head_sha "${REPO_ROOT}")" \
         || { guard_fail "cannot read the full HEAD SHA of ${REPO_ROOT}"; return 1; }
+    [[ -z "${_54_HEAD}" || "${_54_HEAD}" == "${head}" ]] \
+        || { guard_fail "HEAD changed between interrupt matrices"; return 1; }
+    _54_HEAD="${head}"
     _54_W="$(mktemp -d "${TMPDIR:-/tmp}/wt-m3-54.XXXXXXXX")" \
         || { _54_init_fail "cannot create matrix evidence directory under ${TMPDIR:-/tmp}"; return 1; }
     _cleanup_push 54
@@ -412,29 +440,20 @@ item_54() {
             esac
         done
     done
+    _54_MATRIX_RC="${rc}"
     _54_keep_record
-    # Every finished matrix is recorded; a failed record never passes. A
-    # run with no failed cells attempts cleanup before writing its record.
-    # A record does not prove that outer cleanup succeeded.
+    # Clean up before another item can run. The EXIT handler will report
+    # the outcome once shared cleanup has also run.
     if [[ "${rc}" -ne 1 ]]; then
         _cleanup_pop_run || rc=1
-        _54_record || rc=1
-        if [[ "${rc}" -eq 0 ]]; then
-            printf 'interrupt-matrix: PASS (6/6)\n'
-        elif [[ "${rc}" -eq 3 ]]; then
-            printf 'interrupt-matrix: INCONCLUSIVE (host too busy, re-run when idle)\n'
-        else
-            printf 'interrupt-matrix: FAIL\n'
-        fi
     else
-        _54_record || rc=1
-        # EXIT cleanup retries surviving sessions and records failed recovery.
+        # EXIT cleanup retries surviving sessions.
         # Keep failed evidence even when the retry stops all owned processes.
         _54_KEEP_EVIDENCE=1
         if [[ -z "${_54_PID}" ]]; then
             _cleanup_drop
         fi
-        printf 'interrupt-matrix: FAIL\n'
     fi
+    [[ "${_54_RECORD_OK}" -eq 1 ]] || rc=1
     return "${rc}"
 }

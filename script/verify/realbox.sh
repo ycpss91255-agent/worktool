@@ -688,6 +688,8 @@ _on_exit() {
     [[ "${BASHPID}" == "${REALBOX_OWNER_PID}" ]] || return "${_st}"
     trap '' INT TERM HUP
     trap - EXIT
+    # An interrupted supervisor does not publish a matrix record.
+    case "${_st}" in 129 | 130 | 143) _54_MATRIX_RC="" ;; esac
     # EXIT may run inside assemble's redirection or bench's pipeline.
     exec 1>&"${REALBOX_REPORT_FD}"
     # A signal may arrive while an isolated child call temporarily overrides
@@ -697,15 +699,19 @@ _on_exit() {
     else
         unset XDG_CACHE_HOME
     fi
-    verify_restore_allowed || exit 1
-    while [[ "${#CLEANUP_STACK[@]}" -gt 0 ]]; do
-        _cleanup_pop_run || _crc=1
-    done
-    rmdir -- "${VERIFY_RUN_GUARD_DIR}" || _crc=1
-    if [[ "${_52_REMIND:-0}" -eq 1 ]]; then
-        printf '請維護者自行判斷開窗是否順暢（主觀項目，不影響 rc）。\n'
+    if verify_restore_allowed; then
+        while [[ "${#CLEANUP_STACK[@]}" -gt 0 ]]; do
+            _cleanup_pop_run || _crc=1
+        done
+        rmdir -- "${VERIFY_RUN_GUARD_DIR}" || _crc=1
+        if [[ "${_52_REMIND:-0}" -eq 1 ]]; then
+            printf '請維護者自行判斷開窗是否順暢（主觀項目，不影響 rc）。\n'
+        fi
+    else
+        _crc=1
     fi
-    [[ "${_crc}" -eq 0 ]] || exit 1
+    [[ "${_crc}" -eq 0 ]] || _st=1
+    _54_finalize "${_st}" || _st=$?
     exit "${_st}"
 }
 
@@ -833,6 +839,13 @@ _record_emit() {
     local _item="$1" _title="$2" _run_id="$3" _head="$4" _payload="$5" _host _tmp _path _dir
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
     _dir="${RECORD_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/worktool/realbox-records}"
+    if [[ "${_item}" == 5.4 ]]; then
+        # Once the final verdict is published, there is no payload file to clean up.
+        _path="$(realbox_record_write "${_dir}" "${_item}" "${_title}" "${COMMENT_TAG}" "${_run_id}" \
+            "${_head}" "${_host}" /dev/stdin distrobox just git <<<"${_payload}")" || return 1
+        printf 'record=%s run=%s head=%s\n' "${_path}" "${_run_id}" "${_head}"
+        return
+    fi
     _tmp="$(mktemp "${TMPDIR:-/tmp}/wt-record-payload.XXXXXXXX")" \
         || { guard_fail "mktemp failed"; return 1; }
     if ! printf '%s\n' "${_payload}" >"${_tmp}"; then
