@@ -1876,6 +1876,16 @@ STUB
     [ -f "$(_backup_dir)/distrobox-conf.config" ]
 }
 
+@test "5.2.1 refuses an unsupported Herdr config root before creating a backup" {
+    local config_root="${HOME}/custom-config"
+    mkdir -p "${config_root}"
+    run --separate-stderr env XDG_CONFIG_HOME="${config_root}" "${REALBOX}" --allow-real-box 5.2.1
+    assert_failure 1
+    [[ "${stderr}" == *"unsupported host Herdr config root: ${config_root}"* ]]
+    [[ "${stderr}" == *"${HOME}/.config/herdr"* ]]
+    [ ! -e "$(_backup_dir)" ]
+}
+
 @test "5.2.1: an absent distrobox directory is recorded for removal" {
     run "${REALBOX}" --allow-real-box 5.2.1
     assert_success
