@@ -991,7 +991,7 @@ prereq-ok
 ### M3 實機驗收
 
 - [ ] 4. README 圖（draw.io，可編輯）
-  - [ ] 4.1 `doc/diagram/` 恰有三張 `.drawio.svg`，皆無 foreignObject 且內嵌 mxfile；README 有四行引用；流程圖包含「host 只需 docker + just」。
+  - [ ] 4.1 文字檢查：`doc/diagram/` 恰有三張 `.drawio.svg`，皆無 `<foreignObject` 字樣且有 `content="&lt;mxfile` 前綴；README 有四行符合圖檔路徑樣式；流程圖包含「host 只需 docker + just」。
     - 預期看到資訊（固定判準）：
       輸出類型：固定判準；列出的數量、結構及結束碼依本項判準比對。
       ```text
@@ -1006,8 +1006,12 @@ prereq-ok
       ```bash
       just test diagram 4.1; echo rc=$?
       ```
-      分母是實際掃描的檔案數。輸入不存在、不可讀或為空，或工具無法可靠讀取時須失敗；不完整輸出不可視為通過。此項檢查結構與文字，不代替圖面的人工審查。
-  - [ ] 4.2 維護者在 [GitHub README 的架構與流程](https://github.com/ycpss91255/worktool#架構與流程)目視三張圖，確認文字可見且沒有「Text is not SVG」，並核對流程圖顯示的階段和連線與其內嵌圖源一致。
+      分母是實際掃描的檔案數。輸入不存在、不可讀或為空，或工具無法可靠讀取時須失敗；不完整輸出不可視為通過。此項只比對文字，內嵌 XML 是否可開啟及 README 連結是否指向正確檔案由 4.2 驗收。
+  - [ ] 4.2 維護者在本輪審查的完整 commit SHA 下開啟 [README 的架構與流程](../README.md#架構與流程)。若目前頁面未固定版本，先將下列網址的 `<SHA>` 換成該 SHA 再開啟。
+    - `https://github.com/ycpss91255/worktool/blob/<SHA>/README.md#架構與流程`
+    - 目視三張圖，確認文字可見且沒有「Text is not SVG」。
+    - 逐一核對 README 的圖檔與編輯連結，確認連結可用且各自指向對應的 `doc/diagram/*.drawio.svg`。若編輯連結的圖檔網址使用分支名稱，開啟審查版本時將該名稱換成同一個 SHA。
+    - 從同一 SHA 取得三張 SVG，用 draw.io 逐一開啟三張圖的內嵌圖源，確認均可編輯，並核對流程圖顯示的階段和連線與圖源一致。任何圖源無法開啟或連結指錯檔案，本項不通過。
 
 - [ ] 5. 實機（需要 host 有 distrobox + ghostty；會以 `--home` 在本輪 scratch／backup 目錄內建 dev 盒的獨立 HOME 與 user config symlink，並改動真實設定）。5.1 以 scratch 內的 `XDG_CONFIG_HOME` 隔離 assemble 狀態寫入，並連結真實 config 目錄中除 `worktool/` 以外的所有頂層項目（含隱藏項目），讓 assemble、bench 與清理沿用相同的容器工具儲存位置、連線設定、container manager、使用者設定與 herdr 隔離區塊；成功、失敗及中斷都不改動真實狀態檔（原本不存在時仍不存在）。5.1／5.2 先拒絕既有同名盒，清理只刪自己建立的盒。5.2 在建盒前備份 setup 可能寫入的五個檔：Ghostty legacy config、config.ghostty、worktool 狀態檔、distrobox.conf、初始化 log（init-log）（PR #232、#351）；任何檔備份不了就拒絕。symlink 及其目標一起備份，還原前確認受管檔的使用者內容仍在。清理失敗回非零；host 沒有 Ghostty 時 5.2 保持未勾。
   - 5.1 與 5.4 使用 host 的預設設定根 `$HOME/.config`（`XDG_CONFIG_HOME` 未設定、為空或指向預設位置）。其他 host 設定根會在 5.1 呼叫 assemble 時被拒絕；5.4 的內層 5.1 適用同一限制。
