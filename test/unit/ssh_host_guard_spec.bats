@@ -175,8 +175,7 @@ STUB
 _assert_manifest_guard_hook() {
     local source_file="$1" dest="$2" mode="$3" blob
     blob="$(base64 -w0 <"${source_file}")"
-    run grep -Fx "init_hooks=mkdir -p ${dest%/*} && echo ${blob} | base64 -d >${dest} && chmod ${mode} ${dest}" "${MANIFEST}"
-    if [[ "${status}" -ne 0 ]]; then
+    if ! grep -Fxq "init_hooks=mkdir -p ${dest%/*} && echo ${blob} | base64 -d >${dest} && chmod ${mode} ${dest}" "${MANIFEST}"; then
         fail "no box/dev.ini init hook installs ${dest} from ${source_file##*/} with mode ${mode}"
     fi
 }
