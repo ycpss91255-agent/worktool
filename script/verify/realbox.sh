@@ -392,7 +392,7 @@ _drop_owned_box() {
 # Address the confirmed container ID and the run-private default socket.
 # Wait for the socket to disappear before removal can hide a failed stop.
 _stop_owned_herdr() {
-    local dir="$1" home manager id current_id uid gid deadline rc=0
+    local dir="$1" allow_stale="${2:-}" home manager id current_id uid gid deadline probe rc=0
     home="$(_owned_box_home "${dir}")"
     if [[ -f "${dir}/rootless-home" && ( -e "${home}" || -L "${home}" ) ]]; then
         _rootless_home_owned "${dir}" || return 1
@@ -415,9 +415,27 @@ _stop_owned_herdr() {
     # The explicit socket controls the local API and client targets in herdr
     # 0.9.5 once the named session override is removed. Drop HERDR_ENV too
     # so this invocation does not inherit the context of an existing pane.
-    guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
+    if ! guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
         env -u HERDR_SESSION -u HERDR_ENV "HERDR_SOCKET_PATH=${socket}" herdr server stop \
-        </dev/null >&2 || return 1
+        </dev/null >&2; then
+        [[ "${allow_stale}" == allow-stale ]] || return 1
+        # Probe as the same user in the same container. Ubuntu's perl-base
+        # exposes the connect errno without relying on herdr's error wording.
+        # Use a relative socket name to stay within the Unix path limit.
+        probe="$(guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
+            perl -MSocket -MErrno=ECONNREFUSED -e '
+                chdir $ARGV[0] or die "chdir: $!";
+                my $path = "herdr.sock";
+                exit 1 if !-S $path || -l $path;
+                socket(my $sock, AF_UNIX, SOCK_STREAM, 0) or die "socket: $!";
+                exit 1 if connect($sock, sockaddr_un($path));
+                die "connect: $!" unless $! == ECONNREFUSED;
+                print "connection-refused\n";
+            ' -- "${socket%/*}" </dev/null)" || return 1
+        [[ "${probe}" == connection-refused ]] || return 1
+        log_info "owned herdr socket refused the connection; removing it with the box HOME"
+        return 0
+    fi
     deadline=$((SECONDS + TIMEOUT_SHORT))
     while [[ -e "${socket}" || -L "${socket}" ]]; do
         ((SECONDS < deadline)) || return 1
@@ -1439,7 +1457,7 @@ _52_remove_owned_box() {
         fi
         return 0
     fi
-    _stop_owned_herdr "${CFGBK_B}" \
+    _stop_owned_herdr "${CFGBK_B}" allow-stale \
         || { guard_fail "cannot confirm the owned herdr server stopped"; return 1; }
     if XDG_DATA_HOME="${CFGBK_B}/data" _drop_owned_box; then
         printf 'dev-gone=1\n'
