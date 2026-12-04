@@ -2,7 +2,7 @@
 
 此清單供維護者記錄人工審閱；未勾選不代表通過。完整驗收判準與實機輸出見 [驗收文件](acceptance.md)。
 
-- [ ] 在 GitHub README 逐張檢視[架構圖](diagram/architecture.drawio.svg)、[流程圖](diagram/flow.drawio.svg)及 [milestone 圖](diagram/milestone.drawio.svg)：文字可見、沒有「Text is not SVG」；流程圖顯示的階段與連線符合內嵌圖源。
+- [ ] 記下本輪審查的完整 commit SHA，將 `https://github.com/ycpss91255/worktool/blob/<SHA>/README.md#架構與流程` 的 `<SHA>` 換成該 SHA 後開啟。逐張檢視[架構圖](diagram/architecture.drawio.svg)、[流程圖](diagram/flow.drawio.svg)及 [milestone 圖](diagram/milestone.drawio.svg)，確認文字可見且沒有「Text is not SVG」。逐一核對 README 的三組圖檔與編輯連結，將編輯連結中圖檔網址的分支名稱換成同一個 SHA，再確認各連結可用且指向對應的 `doc/diagram/*.drawio.svg`。從同一 SHA 取得三張 SVG，用 draw.io 逐一開啟內嵌圖源，確認三份均可編輯，並核對流程圖顯示的階段與連線與圖源一致。任何圖源無法開啟或連結指錯檔案，本項不通過。
 - [ ] 審閱 #152–#156、#165–#169 的 RED／GREEN 證據內容。自動檢查只驗非空區塊、次序及完整集合；#156 的 RED 是事後 mutation，不代表原始 test-first。
 - [ ] 審閱 3.2 與 3.7 的輸出，確認兩項皆從寫入的 `distrobox.conf` 驗證 `dev` 的七個 `HERDR_*` 均未設定，`other` 的七個均保留原值。見[驗收文件](acceptance.md#自動測試驗收)。
 - [ ] 在 Ghostty 實機判斷開窗是否主觀順暢，並完成以下流程及記錄結果：
