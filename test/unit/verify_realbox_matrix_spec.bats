@@ -407,10 +407,10 @@ _matrix_expire_before_signal() {
     export MATRIX_LATE_PHASE="$1"
     local lib="${MATRIX_STATE}/repo/lib/realbox_interrupt.sh"
     # Advance the supervisor clock after observation succeeds.
-    sed -i '/^    signalled=/a\
-    if [[ "${phase}" == "${MATRIX_LATE_PHASE}" ]]; then\
-        SECONDS="${deadline}"\
-    fi' "${lib}"
+    sed -i "/^    signalled=/a\\
+    if [[ \"\${phase}\" == \"\${MATRIX_LATE_PHASE}\" ]]; then\\
+        SECONDS=\"\${deadline}\"\\
+    fi" "${lib}"
     cat >>"${lib}" <<'STUB'
 
 kill() {
