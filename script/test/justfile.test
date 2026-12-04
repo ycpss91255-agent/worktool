@@ -12,7 +12,7 @@
 # name (`just test bogus`) is refused by just itself.
 #
 # The one-line comment above each recipe is what `just --list` shows.
-# Must stay within what the alpine-packaged just in the test image
+# Must stay within what the pinned just in the test image
 # (dockerfile/Dockerfile.test) and just >= 1.53 on the host both support.
 
 # Recipes run from the repo root (relative ./script/..., box/dev.ini),

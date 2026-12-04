@@ -898,3 +898,11 @@ SCRIPT
     assert_failure 1
     assert_output --partial 'cannot write filesystem lint discovery snapshot'
 }
+
+@test "test and agent images pin the same just release" {
+    local agent_pin
+    agent_pin="$(grep '^ARG JUST_VERSION=' "${REPO_ROOT}/dockerfile/Dockerfile.agent")"
+    run grep '^ARG JUST_VERSION=' "${REPO_ROOT}/dockerfile/Dockerfile.test"
+    assert_success
+    assert_output "${agent_pin}"
+}
