@@ -1149,7 +1149,8 @@ prereq-ok
       在手動進盒與 Ghostty 新視窗兩條路徑都查這兩項，比對 socket 與 session，確認只見盒內 server 與 session。
       如需啟動盒內 herdr server，先確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`。
       herdr-remote=待驗
-      依 doc/m3-human-review.md 的「VM 遠端實機證據」小節查核。
+      依 doc/m3-human-review.md 的「VM 遠端實機證據」小節查核，
+      以 `herdr --machine <label> agent list` 比對該遠端專有的 agent。
       缺少 host server 或可用遠端時，對應項目維持待驗。
       要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
       restore-rc=0
@@ -1203,7 +1204,8 @@ prereq-ok
       在手動進盒與 Ghostty 新視窗兩條路徑都查這兩項，比對 socket 與 session，確認只見盒內 server 與 session。
       如需啟動盒內 herdr server，先確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`。
       herdr-remote=待驗
-      依 doc/m3-human-review.md 的「VM 遠端實機證據」小節查核。
+      依 doc/m3-human-review.md 的「VM 遠端實機證據」小節查核，
+      以 `herdr --machine <label> agent list` 比對該遠端專有的 agent。
       缺少 host server 或可用遠端時，對應項目維持待驗。
       要保留盒子讓維護者操作，請分開執行 5.2.1、5.2.2，確認後執行 5.2.3 還原。
       restore-rc=0
