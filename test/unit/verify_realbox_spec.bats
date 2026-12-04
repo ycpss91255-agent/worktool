@@ -1539,7 +1539,7 @@ STUB
             run "${REALBOX}" --allow-real-box 5.2
         assert_equal "${status}" "3"
         assert_output --partial "[INCONCLUSIVE] item 5.2: graphical session graphical-test is not active"
-        assert_output --partial "switch back to it"
+        assert_output --partial "Next: just test realbox --allow-real-box 5.2"
         [ ! -e "$(_backup_dir)" ]
         run cat "${STATE}/calls.log"
         refute_output --partial "just box assemble"
@@ -1563,6 +1563,10 @@ STUB
     assert_equal "${status}" "3"
     assert_output --partial "[INCONCLUSIVE] item 5.2"
     assert_output --partial "graphical session graphical-test is not active"
+    assert_output --partial "setup-rc=0"
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+    assert_output --partial 'After restore succeeds: just test realbox --allow-real-box 5.2.1'
+    refute_output --partial "switch back to it and re-run"
     refute_output --partial "ghostty-reload=1"
 }
 
@@ -1786,7 +1790,11 @@ STUB
     export FAKE_ENGINE_EXEC_RC=1
     run _window_input 4242
     assert_equal "$(cat "${STATE}/window-rc")" "1"
-    assert_output --partial "cannot read dev mount namespace; check the container engine and re-run 5.2"
+    assert_output --partial "cannot read dev mount namespace; check the container engine"
+    refute_output --partial "and re-run 5.2"
+    assert_line 'cleanup-rc=0'
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2'
+    refute_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
     refute_output --partial "window-evidence: pid=4242"
     assert_output --partial "restore-ok=1"
     assert_output --partial "dev-gone=1"
@@ -2468,7 +2476,8 @@ STUB
     assert_line "setup-rc=0"
     assert_line "user-content after-apply: ghostty=intact config.ghostty=intact distrobox.conf=LOST"
     assert_output --partial "lost content the user had before this run"
-    assert_output --partial "the apply destroyed user content -- run 5.2.3 to restore it from the backup"
+    assert_output --partial "the apply destroyed user content"
+    refute_output --partial "run 5.2.3 to restore"
     # Damage must be detected before restore can hide it; skip the apply window.
     refute_line --partial 'window-evidence: pid=4242 comm=fish'
     assert_line "restore-files-ok=1"
@@ -2979,7 +2988,7 @@ EOF
         run _restore_input 4242
     assert_failure 1
     assert_line "box-state after-cleanup: home=1 herdr=0"
-    assert_output --partial 'fix the errors above and re-run 5.2.3'
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
     refute_output --partial 'backup-removed=1'
     [ -d "${_backup}" ]
     [ -f "${_home}/leftover" ]
@@ -3222,6 +3231,18 @@ STUB
     assert_output --partial 'restored type, content, mode or link mismatch'
     refute_line 'backup-removed=1'
     [ -d "$(_backup_dir)" ]
+}
+
+@test "#1235: full 5.2 retries restore verification before repeating the full run" {
+    FAKE_NO_WINDOW=1 run _window_input 4242
+    assert_equal "$(cat "${STATE}/window-rc")" "3"
+    assert_line 'restore-files-ok=1'
+    assert_line 'restore-window-ok=0'
+    assert_line 'dev-gone=1'
+    assert_line 'cleanup-rc=3'
+    assert_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+    assert_output --partial 'After restore succeeds: just test realbox --allow-real-box 5.2'
+    refute_output --partial 'it restores the config and removes the box'
 }
 
 @test "#471: restore cannot complete before reload evidence" {
