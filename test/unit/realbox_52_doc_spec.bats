@@ -116,3 +116,41 @@ _compare_52_doc() {
     run grep -E 'HERDR_SOCKET_PATH.*\.config/herdr/herdr\.sock.*herdr machine add ' <<<"${step}"
     assert_success
 }
+
+@test "#1216: human review explains where each 5.2 entry stops and how to retry" {
+    local entry expected_state guidance
+    while IFS='|' read -r entry expected_state guidance; do
+        run grep -F -- "- \`${entry}\` " "${REPO_ROOT}/doc/m3-human-review.md"
+        assert_output --partial '回 3'
+        assert_output --partial "${expected_state}"
+        assert_output --partial "${guidance}"
+    done <<'CASES'
+5.2|備份、建盒及改設定前|依 `cleanup-rc` 判斷
+5.2.1|只建立備份|補齊工具後重跑 5.2.1
+5.2.2|新盒、已套用的設定及備份均保留|先跑 5.2.3 完成還原，再從 5.2.1 重來
+5.2.3|磁碟設定已還原、本輪盒子已清理、備份保留|排除原因後重跑 5.2.3
+CASES
+}
+
+@test "#1216: human review ties recovery to apply and restore evidence" {
+    local doc="${REPO_ROOT}/doc/m3-human-review.md"
+    run grep -F -- "- \`5.2.2\` " "${doc}"
+    assert_output --regexp '此時若回 3.*先跑 5[.]2[.]3.*再從 5[.]2[.]1'
+
+    run grep -F -- "- \`5.2.3\` " "${doc}"
+    assert_output --partial 'restore-files-ok=1'
+    assert_output --partial 'restore-window-ok=0'
+    assert_output --partial 'cleanup-rc=3'
+
+    run grep -F -- "- \`5.2\` " "${doc}"
+    assert_output --partial 'cleanup-rc=0'
+    assert_output --partial 'cleanup-rc=3'
+}
+
+@test "#1216: acceptance 5.2 states what exit 3 means" {
+    run sed -n '/^  - \[ \] 5\.2 開終端/,/^  - \[ \] 5\.3 /p' "${REPO_ROOT}/doc/acceptance.md"
+    if [[ "${output}" != *'exit 3 代表未判定，不算通過或產品失敗。'* ]]; then
+        printf '%s\n' '5.2 must state that exit 3 is neither a pass nor a product failure.'
+        return 1
+    fi
+}
