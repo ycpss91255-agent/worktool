@@ -30,7 +30,10 @@ _54_cleanup() {
     fi
     if [[ -n "${_54_POLL_FD}" ]]; then exec {_54_POLL_FD}>&-; fi
     if [[ -n "${_54_W}" && "${_54_KEEP_EVIDENCE}" -eq 0 ]]; then
-        rm -rf -- "${_54_W}" || failed=1
+        if ! rm -rf -- "${_54_W}"; then
+            log_error "interrupt cleanup: cannot remove matrix evidence directory ${_54_W}"
+            failed=1
+        fi
     fi
     return "${failed}"
 }
@@ -392,10 +395,10 @@ item_54() {
     done
     _54_keep_record
     # Every finished matrix is recorded; a failed record never passes. A
-    # run that is not failed is recorded after its cleanup succeeded, so the
-    # record never claims a clean run that was not.
+    # run with no failed cells attempts cleanup before writing its record.
+    # A record does not prove that outer cleanup succeeded.
     if [[ "${rc}" -ne 1 ]]; then
-        _cleanup_pop_run || return 1
+        _cleanup_pop_run || rc=1
         _54_record || rc=1
         if [[ "${rc}" -eq 0 ]]; then
             printf 'interrupt-matrix: PASS (6/6)\n'
