@@ -12,7 +12,7 @@ if [[ "${phase}" == assemble ]]; then
     manifest="$(mktemp)"
     cat box/dev.ini >"${manifest}"
     box_home="${*: -1}"
-    mkdir -p "${box_home}/.config/herdr"
+    mkdir -p "${box_home}/.config/herdr" "${HOME}/.config/herdr"
     if [[ "${MATRIX_HERDR_SOCKET:-0}" == 1 ]]; then
         (
             cd "${box_home}/.config/herdr"
