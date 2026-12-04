@@ -16,9 +16,9 @@
 #   --dispatch  when no run of the sha exists or the newest one did not
 #               succeed, start one (`gh workflow run nightly.yml --ref main
 #               -f sha=SHA`) and report pending
-#   --wait N    while the newest run is pending, poll every
-#               WORKTOOL_FULL_RUN_POLL seconds (default 30) for at most N
-#               seconds
+#   --wait N    poll for a new matching run or for a pending run to finish,
+#               every WORKTOOL_FULL_RUN_POLL seconds (default 30) for at
+#               most N seconds
 # Stdout: one line `full-run: <sha> <status> <conclusion> run=<id>`, or
 #         `full-run: <sha> none` when no run of the sha exists.
 # Exit: 0 green, 1 not green (failed, none, or a query failed),
@@ -44,8 +44,8 @@ success and both architectures passed full-serial, isolation and checkout SHA
 verification; 1 when it did not (or none exists, or a query failed); 2 on bad
 arguments, including a SHA that is no commit of the repo; 3 while it is
 pending. --dispatch starts a run when none is green or pending; --wait N
-polls a pending run for at most N seconds; --exclude-run ID ignores that
-run (a run asking about its own sha).
+polls for a new matching run or for a pending run to finish for at most N
+seconds; --exclude-run ID ignores that run (a run asking about its own sha).
 EOF
 }
 
@@ -183,9 +183,20 @@ if [[ "${DISPATCH}" == 1 && "${rc}" -eq 1 && "${line}" != *query-failed* ]]; the
     printf 'full-run: %s dispatched\n' "${SHA}"
     exit 3
 fi
-deadline=$(( SECONDS + WAIT ))
-while [[ "${rc}" -eq 3 ]] && (( SECONDS < deadline )); do
-    sleep "${POLL}"
+# A dispatch can succeed before its run appears in the list. On a wait
+# starting from a non-green result, allow the list time to show a new run.
+baseline=""
+if [[ "${rc}" -eq 1 && "${line}" != *query-failed* ]]; then
+    baseline="${line}"
+fi
+deadline=$(( SECONDS + 10#${WAIT} ))
+while (( (remaining = deadline - SECONDS) > 0 )); do
+    if [[ "${rc}" -eq 3 ]]; then
+        baseline=""
+    elif [[ -z "${baseline}" || ( "${line}" != "${baseline}" && "${line}" != "full-run: ${SHA} none" ) ]]; then
+        break
+    fi
+    sleep "$(( POLL < remaining ? POLL : remaining ))"
     rc=0
     line="$(_judge)" || rc=$?
 done
