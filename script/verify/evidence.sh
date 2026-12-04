@@ -646,15 +646,41 @@ _item_6_3_follow_up() {
 }
 
 _item_6_3_fix_pr() {
-    if ! _gh_capture _prs pr list --repo "${EVIDENCE_REPO}" \
+    local prs candidates candidate body number prose matches rc
+    local -a candidate_lines=()
+    if ! _gh_capture prs pr list --repo "${EVIDENCE_REPO}" \
         --state merged --search "Closes #${_follow} in:body" \
-        --json number,body \
-        --jq ".[] | select(.body | test(\"^Closes #${_follow}\\\\b\"; \"m\")) | .number"; then
+        --json number,body; then
         printf '#%s gh-failed\n' "${_pr}"
         _fail=1
         return 1
     fi
-    _lines_into _pr_lines "${_prs}"
+    if ! _jq_capture candidates "${prs}" -c '.[]'; then
+        printf '#%s jq-failed\n' "${_pr}"
+        _fail=1
+        return 1
+    fi
+    _lines_into candidate_lines "${candidates}"
+    _pr_lines=()
+    for candidate in "${candidate_lines[@]}"; do
+        if ! _jq_capture body "${candidate}" -r '.body' \
+            || ! _jq_capture number "${candidate}" -r '.number'; then
+            printf '#%s jq-failed\n' "${_pr}"
+            _fail=1
+            return 1
+        fi
+        prose="$(_outside_fences "${body}")"
+        rc=0
+        _grep_capture matches "${prose}" -E "^Closes #${_follow}([^a-zA-Z0-9_]|$)" || rc=$?
+        if [[ "${rc}" -eq 2 ]]; then
+            printf '#%s grep-failed\n' "${_pr}"
+            _fail=1
+            return 1
+        fi
+        if [[ "${rc}" -eq 0 && -n "${matches}" ]]; then
+            _pr_lines+=("${number}")
+        fi
+    done
     if [[ "${#_pr_lines[@]}" -eq 0 ]]; then
         printf '#%s no-fix-pr\n' "${_pr}"
         _fail=1
@@ -706,7 +732,7 @@ item_6_3() {
         return "${_tool_rc}"
     fi
     local _fail=0 _pr _verdict _rc _word _claude _follow _matches _match
-    local _number _issue _prs _fix_pr _orig _fixed _ok
+    local _number _issue _fix_pr _orig _fixed _ok
     local -a _match_lines=() _pr_lines=()
     declare -A _follow_seen=() _follow_all=() _fix_all=()
 

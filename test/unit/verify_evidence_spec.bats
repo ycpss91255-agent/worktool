@@ -179,19 +179,13 @@ case "$1" in
             list)
                 kind=prlist
                 follow=""
-                filter=""
-                previous=""
                 for a in "$@"; do
-                    if [[ "${previous}" == --jq ]]; then
-                        filter="${a}"
-                    fi
                     case "$a" in
                         "Closes #"*" in:body")
                             follow="${a#Closes #}"
                             follow="${follow%% in:body}"
                             ;;
                     esac
-                    previous="${a}"
                 done
                 case "${follow}" in
                     # A different merged, mergeable PR closes the right issue.
@@ -206,17 +200,9 @@ case "$1" in
                     if [[ "${follow}" == 163 && "${FAKE_GH_FENCED_FIX:-0}" == 1 ]]; then
                         body="$(printf 'Example:\n\n```markdown\n%s\n```\n' "${body}")"
                     fi
-                    if [[ -z "${filter}" ]]; then
-                        out="$("${FAKE_REAL_JQ}" -cn --argjson number "${out}" --arg body "${body}" '[{number: $number, body: $body}]')"
-                    else
-                        # Model the legacy gojq filter's line anchors.
-                        [[ "${filter}" == ".[] | select(.body | test(\"^Closes #${follow}\\\\b\"; \"m\")) | .number" ]] || exit 3
-                        if ! "${FAKE_REAL_GREP}" -Eq "^Closes #${follow}\b" <<<"${body}"; then
-                            out=""
-                        fi
-                    fi
+                    out="$("${FAKE_REAL_JQ}" -cn --argjson number "${out}" --arg body "${body}" '[{number: $number, body: $body}]')"
                 else
-                    [[ -n "${filter}" ]] || out='[]'
+                    out='[]'
                 fi
                 ;;
         esac
@@ -259,7 +245,7 @@ STUB
 _stub_jq() {
     cat >"${BIN}/jq" <<'STUB'
 #!/usr/bin/env bash
-# Fake jq for verify_evidence_spec.bats; codex filters use real jq.
+# Fake jq for verify_evidence_spec.bats; item 6.3 filters use real jq.
 set -u
 filter="${!#}"
 input="$(cat)"
@@ -282,6 +268,7 @@ _names() {
 
 case "${filter}" in
     *'[codex]'*) out="$("${FAKE_REAL_JQ}" -r "${filter}" <<<"${input}")" || exit $? ;;
+    '.[]'|'.body'|'.number') out="$("${FAKE_REAL_JQ}" "$@" <<<"${input}")" || exit $? ;;
     type) out="array" ;;
     length) out="${FAKE_JQ_LENGTH:-$(_count '{"name"')}" ;;
     *'.bucket != "pass"'*)
@@ -922,7 +909,7 @@ STUB
 #!/usr/bin/env bash
 set -u
 case "$1:$2" in
-    pr:list) exit 0 ;;
+    pr:list) printf '[]\n'; exit 0 ;;
 esac
 if printf '%s\n' "$@" | "${FAKE_REAL_GREP}" -q -e '\[codex\]' -e '^--slurp$'; then
     printf '%s\n' '[[{"body":"[codex] review\n不可合併"}]]'
