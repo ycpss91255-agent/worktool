@@ -208,7 +208,8 @@ _trim() {
     _hook="$(_index_of --)"
     _installer="$(sed -n 's/^init_hooks=\(.*\/herdr-install.sh.*\)$/\1/p' "${REPO_ROOT}/box/dev.ini")"
     [[ -n "${_installer}" ]] || fail "the dev manifest has no Herdr installer hook"
-    [[ "$(_trim "${ARGV[$((_hook + 1))]}")" == *" && ${_installer}" ]] \
+    # Pad the chain so the exact hook can match at any position.
+    [[ " && $(_trim "${ARGV[$((_hook + 1))]}") && " == *" && ${_installer} && "* ]] \
         || fail "distrobox altered the Herdr installer hook: ${ARGV[$((_hook + 1))]}"
 }
 
