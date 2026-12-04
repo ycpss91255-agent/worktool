@@ -104,11 +104,14 @@ _write() {
 @test "#1102: first line that disagrees with the footer is refused even with a matching checksum" {
     run --separate-stderr _write
     assert_success
-    local f="${output}" t="${BATS_TEST_TMPDIR}/tampered"
-    sed -e "1s|head ${SHA}|head fedcba9876543210fedcba9876543210fedcba98|" "${f}" >"${t}"
-    run --separate-stderr realbox_record_check "${t}"
-    assert_failure 1
-    [[ "${stderr:?}" == *'first line'* ]]
+    local f="${output}" t="${BATS_TEST_TMPDIR}/tampered" edit
+    for edit in "1s|head ${SHA}|head fedcba9876543210fedcba9876543210fedcba98|" \
+        "1s|run ${RID}|run m3-51-20261201T010203Z-1|"; do
+        sed -e "${edit}" "${f}" >"${t}"
+        run --separate-stderr realbox_record_check "${t}"
+        assert_failure 1
+        [[ "${stderr:?}" == *'first line names a different run or head'* ]]
+    done
 }
 
 @test "#1242: a well-formed header still passes after editing the title or host" {
