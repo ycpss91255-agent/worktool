@@ -25,6 +25,8 @@
 - `5.2.2` 缺少前置工具而回 3 時，盒子、設定及 5.2.1 的備份維持原狀；補齊工具後重跑 5.2.2。前置檢查通過後依序建盒、首次初始化、套用設定，最後才檢查桌面與新視窗。此時若回 3，或套用後的 namespace 檢查失敗，新盒、已套用的設定及備份均保留。排除診斷指出的問題後，先跑 5.2.3 完成還原，再從 5.2.1 重來。對應命令依序為 `just test realbox --allow-real-box 5.2.3`、`just test realbox --allow-real-box 5.2.1`。
 - `5.2.3` 磁碟還原前置檢查要求 `distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id ps find cmp stat touch date sleep`，共用執行保護另要求 `mktemp`。缺少其中任何一項會在還原前回 3，已套用的設定維持套用，盒子及備份維持原狀。補齊工具後重跑 5.2.3。還原先停用 auto-enter 並還原磁碟設定；備份有 `processes-before` 時，接著以 `ghostty gapplication`、外部 `kill` 及共用的 `sleep` 與 `mktemp` 驗證還原後的視窗，再清理本輪盒子。若缺少視窗專用工具或視窗檢查因其他原因回 3，且清理成功，磁碟設定已還原、本輪盒子已清理、備份保留（`restore-files-ok=1`、`restore-window-ok=0`、`cleanup-rc=3`）。依診斷補齊開窗工具或回到解鎖的圖形桌面，排除原因後重跑 5.2.3，直到還原與清理成功。
 
+獨立執行 5.2.2 時，若 assemble 失敗且仍列得到盒子或已有 `created-box`，依 stderr 指引先跑 5.2.3 完成還原，再從 5.2.1 重來。5.2.3 會依備份還原磁碟設定及清理本輪建立的空 Herdr 掛載點，並只自動刪除與本輪已確認的盒子 ID 相符的盒子。無法確認盒子所有權時，依診斷人工確認並處理盒子後，再重跑 5.2.3。
+
 ## VM 遠端實機證據
 
 1. 在測試 VM 以 5.2.1、5.2.2 建好 dev 盒。準備一台與測試 VM 不同且可從盒內 SSH 連線的遠端主機，其 herdr 0.9.5 server 已執行，並有一個僅在該遠端存在的測試 agent。記下遠端 SSH alias、herdr session 名稱及 agent 名稱。

@@ -1053,8 +1053,9 @@ _52_apply_require_tools() {
 }
 
 _52_step2_apply() {
+    local _entry="${1:-5.2}"
     _52_FIRST_START_FAILED=0
-    _52_APPLY_STARTED=0
+    _52_RESTORE_NEEDED=0
     _52_apply_require_tools || return $?
     cfgbk_paths || return 1
     cfgbk_revalidate || return 1
@@ -1070,12 +1071,26 @@ _52_step2_apply() {
 
     # Persist confirmed ownership for step 3, including a fresh invocation.
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
-        _assemble_owned_box "${CFGBK_B}" >/dev/null || return 1
+        _assemble_owned_box "${CFGBK_B}" >/dev/null || {
+            if [[ "${_entry}" == 5.2.2 ]]; then
+                if [[ -e "${CFGBK_B}/created-box" ]]; then
+                    _52_RESTORE_NEEDED=1
+                elif [[ -e "${CFGBK_B}/assemble-started" ]]; then
+                    # A failed list cannot rule out a partially created box.
+                    local _box_rc=0
+                    guard_box_exists "${BOX}" "${TIMEOUT_SHORT}" || _box_rc=$?
+                    if [[ "${_box_rc}" -eq 0 || "${_box_rc}" -eq 2 ]]; then
+                        _52_RESTORE_NEEDED=1
+                    fi
+                fi
+            fi
+            return 1
+        }
     printf 'phase=first-start\n' >&2
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
         _just box enter --box "${BOX}" -- true </dev/null \
         || { _52_FIRST_START_FAILED=1; guard_fail "just box enter failed during first start"; return 1; }
-    _52_APPLY_STARTED=1
+    _52_RESTORE_NEEDED=1
     guard_timed "${TIMEOUT_SHORT}" ps -e -o pid=,comm= >"${CFGBK_B}/processes-before" \
         || { guard_fail "cannot inventory processes before setup"; return 1; }
     _just box setup --terminal ghostty --auto-enter yes --box "${MANIFEST_BOX}" \
@@ -1098,7 +1113,7 @@ _52_next() {
 _52_apply_only() {
     local _rc=0
     _cleanup_push 52-restore
-    _52_step2_apply || _rc=$?
+    _52_step2_apply 5.2.2 || _rc=$?
     if [[ "${_rc}" -eq 0 ]]; then
         _52_confirm_window || _rc=$?
     fi
@@ -1106,7 +1121,7 @@ _52_apply_only() {
         _cleanup_pop_run || _rc=1
     else
         _cleanup_drop
-        if [[ "${_rc}" -ne 0 && "${_52_APPLY_STARTED}" -eq 1 ]]; then
+        if [[ "${_rc}" -ne 0 && "${_52_RESTORE_NEEDED}" -eq 1 ]]; then
             _52_next 5.2.3
             log_warn "After restore succeeds: just test realbox --allow-real-box 5.2.1"
         fi

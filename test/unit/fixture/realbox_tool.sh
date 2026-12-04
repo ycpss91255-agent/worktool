@@ -90,7 +90,7 @@ _fake_distrobox_list() {
         printf 'ID | NAME | STATUS | IMAGE\n'
         while IFS= read -r _line; do
             [[ -n "${_line}" ]] || continue
-            printf '0000 | %s | Up | ubuntu:24.04\n' "${_line}"
+            printf '%s | %s | Up | ubuntu:24.04\n' "${FAKE_DBX_LIST_ID:-0000}" "${_line}"
         done <"${_DIR}/boxes"
     fi
     return "${_rc}"
@@ -248,7 +248,10 @@ _fake_just() {
             _rc="${FAKE_JUST_ASSEMBLE_RC:-0}"
             _out="${FAKE_JUST_ASSEMBLE_OUT-distrobox assemble create --file box/dev.ini}"
             [[ -n "${_out}" ]] && printf '%s\n' "${_out}"
-            [[ "${_rc}" -eq 0 && "${FAKE_JUST_ASSEMBLE_REGISTERS:-1}" -eq 1 ]] && _box_add "${_BOX}"
+            if [[ "${_rc}" -eq 0 && "${FAKE_JUST_ASSEMBLE_REGISTERS:-1}" -eq 1 ]] ||
+                [[ "${FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE:-0}" -eq 1 ]]; then
+                _box_add "${_BOX}"
+            fi
             return "${_rc}"
             ;;
         bench)

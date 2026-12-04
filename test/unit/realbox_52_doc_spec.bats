@@ -160,6 +160,15 @@ CASES
     fi
 }
 
+@test "#1273: acceptance and human review explain recovery after failed assemble" {
+    local doc
+    for doc in acceptance.md m3-human-review.md; do
+        run grep -E '5[.]2[.]2.*assemble 失敗.*先跑 5[.]2[.]3.*再從 5[.]2[.]1 重來.*已確認的盒子 ID.*人工確認' \
+            "${REPO_ROOT}/doc/${doc}"
+        assert_success
+    done
+}
+
 @test "#1275: acceptance lists sleep among 5.2.3 disk restore prerequisites" {
     run grep -F '5.2.3 磁碟還原前置檢查要求' "${REPO_ROOT}/doc/acceptance.md"
     assert_success
