@@ -111,6 +111,18 @@ _write() {
     [[ "${stderr:?}" == *'first line'* ]]
 }
 
+@test "#1242: a well-formed header still passes after editing the title or host" {
+    run --separate-stderr _write
+    assert_success
+    local f="${output}" t="${BATS_TEST_TMPDIR}/edited" edit
+    for edit in '1s/M3 5.1 real-machine bench/Edited title/' '1s/Linux x86_64/Edited host/'; do
+        sed -e "${edit}" "${f}" >"${t}"
+        ! cmp -s "${f}" "${t}" || { echo "case did not change the record: ${edit}" >&3; false; }
+        run --separate-stderr realbox_record_check "${t}"
+        assert_success
+    done
+}
+
 @test "#1102: a head that is not a full SHA, or an empty payload, is never written" {
     run --separate-stderr realbox_record_write "${DIR}" 5.1 t '' "${RID}" 0123456 h "${PAYLOAD}"
     assert_failure 1

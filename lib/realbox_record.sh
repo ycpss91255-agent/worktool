@@ -176,6 +176,9 @@ _comment_post_readback() {
             ;;
     esac
     guard_timed "${TIMEOUT_SHORT}" gh api "repos/${REPO}/issues/comments/${_cid}" \
-        --jq '.issue_url, .body' >"${_json}" || { guard_fail "re-reading comment ${_cid} failed"; return 1; }
+        --jq '.issue_url, .body' >"${_json}" || {
+        guard_fail "re-reading comment ${_cid} failed; check the published comment at ${_url} before retrying"
+        return 1
+    }
     printf '%s\n' "${_cid}"
 }
