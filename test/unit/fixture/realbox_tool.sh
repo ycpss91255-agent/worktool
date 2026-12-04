@@ -90,7 +90,7 @@ _fake_distrobox_list() {
         printf 'ID | NAME | STATUS | IMAGE\n'
         while IFS= read -r _line; do
             [[ -n "${_line}" ]] || continue
-            printf '0000 | %s | Up | ubuntu:24.04\n' "${_line}"
+            printf '%s | %s | Up | ubuntu:24.04\n' "${FAKE_DBX_LIST_ID:-0000}" "${_line}"
         done <"${_DIR}/boxes"
     fi
     return "${_rc}"
