@@ -193,7 +193,7 @@ Options:
 
 Exit: 0 pass, 1 a check failed, 2 bad command line or missing --allow-real-box,
 3 inconclusive or not runnable here, when any of these holds:
-  - a required tool is unavailable (including 5.2.3's window tools);
+  - a required tool is unavailable;
   - the 5.1 bench reports a busy host;
   - 5.2 needs an unlocked desktop with a usable display;
   - in 5.2, 5.2.2 or 5.2.3, the Ghostty window IPC is unavailable,
@@ -201,6 +201,15 @@ Exit: 0 pass, 1 a check failed, 2 bad command line or missing --allow-real-box,
     or window ownership cannot be determined;
   - a 5.4 bench cell is inconclusive (interrupt-matrix: INCONCLUSIVE).
 Cleanup failure takes precedence over an inconclusive bench (exit 1).
+
+5.2.3 tool preflight:
+  - Disk restore: distrobox just timeout awk sha256sum grep cut readlink cp rm
+    rmdir mkdir id ps find cmp stat touch date, plus mktemp for the run guard.
+    If any is missing, disk restore does not start and applied configs stay in place.
+  - Window verification: ghostty gapplication sleep and external kill (also
+    uses mktemp). This stage runs after disk restore only when the backup has
+    processes-before. A missing window tool leaves verification inconclusive
+    (restore-files-ok=1, restore-window-ok=0).
 EOF
 }
 
@@ -316,6 +325,55 @@ _prepare_owned_box_home() {
     fi
 }
 
+# Record only directories this run creates with a successful mkdir. The
+# backup directory keeps the identities available to a separate 5.2.3.
+_prepare_host_herdr_mount() (
+    trap '' INT TERM HUP
+    local dir="$1" path name identity
+    for name in config herdr; do
+        path="${HOME%/}/.config"
+        if [[ "${name}" == herdr ]]; then path+=/herdr; fi
+        [[ ! -d "${path}" ]] || continue
+        if ! mkdir -- "${path}"; then
+            [[ -d "${path}" ]] && continue
+            guard_fail "cannot prepare host Herdr mount directory: ${path}"
+            return 1
+        fi
+        if ! identity="$(stat -c '%d:%i' -- "${path}")" ||
+            ! printf '%s\n%s\0' "${identity}" "${path}" >"${dir}/host-herdr-${name}"; then
+            rmdir -- "${path}" || log_warn "could not remove ${path}"
+            guard_fail "cannot record ownership of ${path}"
+            return 1
+        fi
+    done
+)
+
+_cleanup_host_herdr_dir() {
+    local marker="$1/host-herdr-$2" path="${HOME%/}/.config" identity recorded recorded_path
+    [[ -e "${marker}" || -L "${marker}" ]] || return 0
+    if [[ "$2" == herdr ]]; then path+=/herdr; fi
+    if [[ ! -f "${marker}" || -L "${marker}" ]] ||
+        ! { IFS= read -r recorded && IFS= read -r -d '' recorded_path; } <"${marker}" ||
+        [[ "${recorded_path}" != "${path}" ]]; then
+        guard_fail "cannot verify the original host Herdr path from ${marker}"
+        return 1
+    fi
+    if [[ -e "${path}" || -L "${path}" ]]; then
+        if [[ ! -d "${path}" || -L "${path}" ]] ||
+            ! identity="$(stat -c '%d:%i' -- "${path}")" ||
+            [[ "${identity}" != "${recorded}" ]]; then
+            guard_fail "cannot confirm ownership of host Herdr directory: ${path}"
+            return 1
+        fi
+        rmdir -- "${path}" || { guard_fail "cannot remove host Herdr directory: ${path}"; return 1; }
+    fi
+    rm -f -- "${marker}"
+}
+
+_cleanup_host_herdr_mount() {
+    _cleanup_host_herdr_dir "$1" herdr && _cleanup_host_herdr_dir "$1" config
+}
+
 # Keep the actual assemble result even when supervision returns a signal.
 _assemble_owned_box() {
     # Only this invocation may finish confirmation after stopping its children.
@@ -328,6 +386,7 @@ _assemble_owned_box() {
         cd -- "${REPO_ROOT}" || exit 1
         _refuse_preexisting_box "No ownership without confirmed absence." || exit 1
         _prepare_owned_box_home "$1" || exit 1
+        _prepare_host_herdr_mount "$1" || exit 1
         : >"$1/assemble-started" || exit 1
         verify_run "${TIMEOUT_LONG}" bash -c "
             set -euo pipefail
@@ -392,7 +451,7 @@ _drop_owned_box() {
 # Address the confirmed container ID and the run-private default socket.
 # Wait for the socket to disappear before removal can hide a failed stop.
 _stop_owned_herdr() {
-    local dir="$1" home manager id current_id uid gid deadline rc=0
+    local dir="$1" allow_stale="${2:-}" home manager id current_id uid gid deadline state probe rc=0
     home="$(_owned_box_home "${dir}")"
     if [[ -f "${dir}/rootless-home" && ( -e "${home}" || -L "${home}" ) ]]; then
         _rootless_home_owned "${dir}" || return 1
@@ -415,9 +474,33 @@ _stop_owned_herdr() {
     # The explicit socket controls the local API and client targets in herdr
     # 0.9.5 once the named session override is removed. Drop HERDR_ENV too
     # so this invocation does not inherit the context of an existing pane.
-    guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
+    if ! guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
         env -u HERDR_SESSION -u HERDR_ENV "HERDR_SOCKET_PATH=${socket}" herdr server stop \
-        </dev/null >&2 || return 1
+        </dev/null >&2; then
+        [[ "${allow_stale}" == allow-stale ]] || return 1
+        # An exited container cannot run an exec probe or its herdr server.
+        if state="$(guard_timed "${TIMEOUT_SHORT}" "${manager}" inspect --format '{{.State.Status}}' "${id}" </dev/null)" &&
+            [[ "${state}" == exited || "${state}" == stopped ]]; then
+            log_info "owned box is stopped; removing the herdr socket with the box HOME"
+            return 0
+        fi
+        # Probe as the same user in the same container. Ubuntu's perl-base
+        # exposes the connect errno without relying on herdr's error wording.
+        # Use a relative socket name to stay within the Unix path limit.
+        probe="$(guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
+            perl -MSocket -MErrno=ECONNREFUSED -e "
+                chdir \$ARGV[0] or die \"chdir: \$!\";
+                my \$path = 'herdr.sock';
+                exit 1 if !-S \$path || -l \$path;
+                socket(my \$sock, AF_UNIX, SOCK_STREAM, 0) or die \"socket: \$!\";
+                exit 1 if connect(\$sock, sockaddr_un(\$path));
+                die \"connect: \$!\" unless \$! == ECONNREFUSED;
+                print \"connection-refused\n\";
+            " -- "${socket%/*}" </dev/null)" || return 1
+        [[ "${probe}" == connection-refused ]] || return 1
+        log_info "owned herdr socket refused the connection; removing it with the box HOME"
+        return 0
+    fi
     deadline=$((SECONDS + TIMEOUT_SHORT))
     while [[ -e "${socket}" || -L "${socket}" ]]; do
         ((SECONDS < deadline)) || return 1
@@ -605,6 +688,8 @@ _on_exit() {
     [[ "${BASHPID}" == "${REALBOX_OWNER_PID}" ]] || return "${_st}"
     trap '' INT TERM HUP
     trap - EXIT
+    # An interrupted supervisor does not publish a matrix record.
+    case "${_st}" in 129 | 130 | 143) _54_MATRIX_RC="" ;; esac
     # EXIT may run inside assemble's redirection or bench's pipeline.
     exec 1>&"${REALBOX_REPORT_FD}"
     # A signal may arrive while an isolated child call temporarily overrides
@@ -614,15 +699,19 @@ _on_exit() {
     else
         unset XDG_CACHE_HOME
     fi
-    verify_restore_allowed || exit 1
-    while [[ "${#CLEANUP_STACK[@]}" -gt 0 ]]; do
-        _cleanup_pop_run || _crc=1
-    done
-    rmdir -- "${VERIFY_RUN_GUARD_DIR}" || _crc=1
-    if [[ "${_52_REMIND:-0}" -eq 1 ]]; then
-        printf '請維護者自行判斷開窗是否順暢（主觀項目，不影響 rc）。\n'
+    if verify_restore_allowed; then
+        while [[ "${#CLEANUP_STACK[@]}" -gt 0 ]]; do
+            _cleanup_pop_run || _crc=1
+        done
+        rmdir -- "${VERIFY_RUN_GUARD_DIR}" || _crc=1
+        if [[ "${_52_REMIND:-0}" -eq 1 ]]; then
+            printf '請維護者自行判斷開窗是否順暢（主觀項目，不影響 rc）。\n'
+        fi
+    else
+        _crc=1
     fi
-    [[ "${_crc}" -eq 0 ]] || exit 1
+    [[ "${_crc}" -eq 0 ]] || _st=1
+    _54_finalize "${_st}" || _st=$?
     exit "${_st}"
 }
 
@@ -647,6 +736,7 @@ _51_cleanup() {
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _owned_box_home_cleanup "${_51_W}" || _crc=1
         _host_state_cleanup "${_51_W}" || _crc=1
+        _cleanup_host_herdr_mount "${_51_W}" || _crc=1
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         rm -rf -- "${_51_W}" || _crc=1
@@ -749,6 +839,13 @@ _record_emit() {
     local _item="$1" _title="$2" _run_id="$3" _head="$4" _payload="$5" _host _tmp _path _dir
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
     _dir="${RECORD_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/worktool/realbox-records}"
+    if [[ "${_item}" == 5.4 ]]; then
+        # Once the final verdict is published, there is no payload file to clean up.
+        _path="$(realbox_record_write "${_dir}" "${_item}" "${_title}" "${COMMENT_TAG}" "${_run_id}" \
+            "${_head}" "${_host}" /dev/stdin distrobox just git <<<"${_payload}")" || return 1
+        printf 'record=%s run=%s head=%s\n' "${_path}" "${_run_id}" "${_head}"
+        return
+    fi
     _tmp="$(mktemp "${TMPDIR:-/tmp}/wt-record-payload.XXXXXXXX")" \
         || { guard_fail "mktemp failed"; return 1; }
     if ! printf '%s\n' "${_payload}" >"${_tmp}"; then
@@ -779,7 +876,7 @@ _51_prepare_config() {
             || { guard_fail "linking user config '${_entry}' failed"; return 1; }
     done
     # Keep the alias to the masked host Herdr root even on a clean host.
-    # Assemble creates the mount point if it does not exist yet.
+    # The assemble wrapper creates the mount point if it does not exist yet.
     if [[ "${_config}" == "${HOME%/}/.config" && ! -L "${_51_W}/config/herdr" ]]; then
         ln -s -- "${HOME%/}/.config/herdr" "${_51_W}/config/herdr" \
             || { guard_fail "linking the default Herdr config root failed"; return 1; }
@@ -827,7 +924,7 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm find cmp git sha256sum mv id sleep
+        cat rm rmdir find cmp git sha256sum mv id sleep stat
 }
 
 # The commit this checkout measures, resolved before anything is created:
@@ -928,7 +1025,7 @@ _52_step1_backup() {
 
 # --- step 2 ------------------------------------------------------------------
 _52_apply_require_tools() {
-    guard_require ghostty distrobox just timeout awk sha256sum grep cut readlink id ps realpath date stat || return $?
+    guard_require ghostty distrobox just timeout awk sha256sum grep cut readlink id ps realpath date stat mkdir rmdir || return $?
     _52_window_require_tools
 }
 
@@ -1015,7 +1112,7 @@ EOF
 # Request reload through the GTK action before requesting the new window.
 # IPC delivery alone is insufficient: the new shell must pass namespace checks.
 _52_window_require_tools() {
-    guard_require gapplication mktemp sleep || return $?
+    guard_require ghostty gapplication mktemp sleep || return $?
     type -P kill >/dev/null || {
         printf '[UNAVAILABLE] %s: kill not found on PATH (external binary required)\n' "${0##*/}" >&2
         return 3
@@ -1462,7 +1559,7 @@ _52_remove_owned_box() {
         fi
         return 0
     fi
-    _stop_owned_herdr "${CFGBK_B}" \
+    _stop_owned_herdr "${CFGBK_B}" allow-stale \
         || { guard_fail "cannot confirm the owned herdr server stopped"; return 1; }
     if XDG_DATA_HOME="${CFGBK_B}/data" _drop_owned_box; then
         printf 'dev-gone=1\n'
@@ -1555,7 +1652,7 @@ _52_report_restore_window() {
 }
 
 _52_restore_require_tools() {
-    guard_require ghostty distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id \
+    guard_require distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id \
         ps find cmp stat touch date || return $?
 }
 
@@ -1575,7 +1672,7 @@ _52_step3_restore() {
     local _rc=0 _rrc
     if [[ ! -d "${CFGBK_B}" ]]; then
         printf 'no-backup=1\n'
-        log_info "${CFGBK_B} absent; already restored, or step 1 never ran"
+        log_info "${CFGBK_B} absent; compare this path with the backup path saved from 5.2.1 and retry with the original UID and TMPDIR if they differ"
         return 0
     fi
     if [[ ! -f "${CFGBK_B}/manifest" ]]; then
@@ -1598,7 +1695,7 @@ _52_step3_restore() {
     printf 'restore-rc=%s\n' "${_rrc}"
     [[ "${_rrc}" -eq 0 ]] \
         || { guard_fail "just box setup --auto-enter no exited ${_rrc}"; _rc=1; }
-    cfgbk_restore_all || _rc=1
+    cfgbk_restore_all_with_cleanup _cleanup_host_herdr_mount "${CFGBK_B}" || _rc=1
     if [[ "${_rc}" -eq 0 ]]; then printf 'restore-files-ok=1\n'; else printf 'restore-files-ok=0\n'; fi
     if [[ "${_rc}" -eq 0 ]]; then
         _52_report_restore_window || _rc=$?

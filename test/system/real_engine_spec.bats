@@ -297,6 +297,31 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     assert_line --regexp '^ripgrep [0-9]+\.[0-9]+'
 }
 
+@test "real engine (#1231): box/dev.ini installs the SSH guard and refuses a host alias" {
+    local config=/etc/ssh/ssh_config.d/00-worktool-host-guard.conf
+    local guard=/usr/local/libexec/worktool/ssh-host-guard
+    local alias=worktool-ssh-host.test
+
+    run timeout -k 5 "${FIRST_ENTER_TIMEOUT}" "${ENTER}" --box dev -- test -r "${config}" </dev/null
+    [[ "${status}" -eq 0 ]] || _diag
+    [[ "${status}" -eq 0 ]] || fail "box/dev.ini did not install a readable ${config}: ${output}"
+    run _docker exec dev test -x "${guard}"
+    assert_success
+
+    # Distrobox mounts the runner hosts file read-only in dev.
+    printf '127.0.0.1 %s\n' "${alias}" >"${BATS_TEST_TMPDIR}/ssh-host-alias"
+    cat "${BATS_TEST_TMPDIR}/ssh-host-alias" >>/etc/hosts
+    run _docker exec dev getent ahostsv4 "${alias}"
+    assert_success
+    assert_output --partial '127.0.0.1'
+    run timeout -k 5 "${ENTER_TIMEOUT}" "${ENTER}" --box dev -- \
+        fish -lc "exec ssh -o BatchMode=yes -o ConnectTimeout=5 ${alias}" </dev/null
+    refute_output --partial 'Shell "fish" is not executable'
+    assert_failure 255
+    assert_output --partial "ssh: refused to connect to ${alias}: it resolves to this machine"
+    assert_output --partial "${config}"
+}
+
 @test "real engine: distrobox enter dev -- fzf --version prints a version" {
     cd "${REPO_ROOT}"
     run timeout "${ENTER_TIMEOUT}" distrobox enter dev -- fzf --version </dev/null
@@ -874,6 +899,16 @@ _start_host_herdr() {
 # namespace before signaling a PID from the shared process namespace.
 teardown() {
     local cleanup_rc=0
+    local ssh_host_alias="${BATS_TEST_TMPDIR}/ssh-host-alias"
+    if [[ -s "${ssh_host_alias}" ]]; then
+        # Rewrite the runner's mounted hosts file in place.
+        local hosts_without_alias="${BATS_TEST_TMPDIR}/hosts-without-ssh-alias"
+        if awk -v entry="$(cat "${ssh_host_alias}")" '$0 != entry' /etc/hosts >"${hosts_without_alias}"; then
+            cat "${hosts_without_alias}" >/etc/hosts || cleanup_rc=$?
+        else
+            cleanup_rc=$?
+        fi
+    fi
     if [[ -n "${HOST_SSH_GUARD_PROBE:-}" ]]; then
         _docker exec dev mv -T "${HOST_SSH_GUARD_PROBE}.original" "${HOST_SSH_GUARD_PROBE}" || cleanup_rc=$?
     fi
