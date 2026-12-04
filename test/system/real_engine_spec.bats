@@ -315,6 +315,7 @@ source "${BATS_TEST_DIRNAME}/../helper/cold_pty.bash"
     assert_output --partial '127.0.0.1'
     run timeout -k 5 "${ENTER_TIMEOUT}" "${ENTER}" --box dev -- \
         ssh -o BatchMode=yes -o ConnectTimeout=5 "${alias}" </dev/null
+    refute_output --partial 'Shell "fish" is not executable'
     assert_failure 255
     assert_output --partial "ssh: refused to connect to ${alias}: it resolves to this machine"
     assert_output --partial "${config}"
