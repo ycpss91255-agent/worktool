@@ -1030,6 +1030,7 @@ _52_apply_require_tools() {
 }
 
 _52_step2_apply() {
+    local _entry="${1:-5.2}"
     _52_FIRST_START_FAILED=0
     _52_RESTORE_NEEDED=0
     _52_apply_require_tools || return $?
@@ -1049,8 +1050,9 @@ _52_step2_apply() {
     XDG_DATA_HOME="${CFGBK_B}/data" XDG_CACHE_HOME="${CFGBK_B}/cache" \
         _assemble_owned_box "${CFGBK_B}" >/dev/null || {
             # A listed box still needs attention even if its ID could not be recorded.
-            if [[ -e "${CFGBK_B}/created-box" ]] ||
-                { [[ -e "${CFGBK_B}/assemble-started" ]] && guard_box_exists "${BOX}" "${TIMEOUT_SHORT}"; }; then
+            if [[ "${_entry}" == 5.2.2 ]] &&
+                { [[ -e "${CFGBK_B}/created-box" ]] ||
+                    { [[ -e "${CFGBK_B}/assemble-started" ]] && guard_box_exists "${BOX}" "${TIMEOUT_SHORT}"; }; }; then
                 _52_RESTORE_NEEDED=1
             fi
             return 1
@@ -1082,7 +1084,7 @@ _52_next() {
 _52_apply_only() {
     local _rc=0
     _cleanup_push 52-restore
-    _52_step2_apply || _rc=$?
+    _52_step2_apply 5.2.2 || _rc=$?
     if [[ "${_rc}" -eq 0 ]]; then
         _52_confirm_window || _rc=$?
     fi
