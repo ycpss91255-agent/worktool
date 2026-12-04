@@ -2207,6 +2207,18 @@ _apply_rejects_unrestorable_backup() {
     [ -e "$(_backup_dir)/assemble-started" ]
 }
 
+@test "#1273: full 5.2 retries the full run after cleaning up a failed assemble" {
+    FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.2
+    assert_failure 1
+    assert_line 'dev-gone=1'
+    assert_line 'backup-removed=1'
+    assert_line 'cleanup-rc=0'
+    local output="${stderr}"
+    assert_output --partial $'[WARN] Next: just test realbox --allow-real-box 5.2\n'
+    refute_output --partial 'Next: just test realbox --allow-real-box 5.2.3'
+}
+
 @test "#1273: 5.2.2 points to restore after assemble fails with a recorded box" {
     _realbox_quiet 5.2.1
     FAKE_JUST_ASSEMBLE_REGISTERS_ON_FAILURE=1 FAKE_JUST_ASSEMBLE_RC=1 \
