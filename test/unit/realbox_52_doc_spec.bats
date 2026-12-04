@@ -131,3 +131,26 @@ _compare_52_doc() {
 5.2.3|磁碟設定已還原、本輪盒子已清理、備份保留|排除原因後重跑 5.2.3
 CASES
 }
+
+@test "#1216: human review ties recovery to apply and restore evidence" {
+    local doc="${REPO_ROOT}/doc/m3-human-review.md"
+    run grep -F -- "- \`5.2.2\` " "${doc}"
+    assert_output --regexp '此時若回 3.*先跑 5[.]2[.]3.*再從 5[.]2[.]1'
+
+    run grep -F -- "- \`5.2.3\` " "${doc}"
+    assert_output --partial 'restore-files-ok=1'
+    assert_output --partial 'restore-window-ok=0'
+    assert_output --partial 'cleanup-rc=3'
+
+    run grep -F -- "- \`5.2\` " "${doc}"
+    assert_output --partial 'cleanup-rc=0'
+    assert_output --partial 'cleanup-rc=3'
+}
+
+@test "#1216: acceptance 5.2 states what exit 3 means" {
+    run sed -n '/^  - \[ \] 5\.2 開終端/,/^  - \[ \] 5\.3 /p' "${REPO_ROOT}/doc/acceptance.md"
+    if [[ "${output}" != *'exit 3 代表未判定，不算通過或產品失敗。'* ]]; then
+        printf '%s\n' '5.2 must state that exit 3 is neither a pass nor a product failure.'
+        return 1
+    fi
+}
