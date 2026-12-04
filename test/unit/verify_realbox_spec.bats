@@ -2199,8 +2199,30 @@ _apply_rejects_unrestorable_backup() {
     assert_success
     assert_line "no-backup=1"
     assert_output "no-backup=1"
-    assert_equal "${stderr:-}" "[INFO] $(_backup_dir) absent; already restored, or step 1 never ran"
+    assert_equal "${stderr:-}" "[INFO] $(_backup_dir) absent; compare this path with the backup path saved from 5.2.1 and retry with the original UID and TMPDIR if they differ"
     assert_equal "$(_count_calls just)" "0"
+}
+
+@test "#1234: restore with a different TMPDIR asks to verify the saved backup path" {
+    local backup alternate_tmp
+    backup="$(_backup_dir)"
+    alternate_tmp="${BATS_TEST_TMPDIR}/other-tmp"
+    mkdir -p "${alternate_tmp}"
+    run "${REALBOX}" --allow-real-box 5.2.1
+    assert_success
+    assert_line "backup=${backup} ok=1"
+
+    run --separate-stderr env TMPDIR="${alternate_tmp}" "${REALBOX}" --allow-real-box 5.2.3
+    assert_success
+    assert_output "no-backup=1"
+    assert_equal "${stderr:-}" "[INFO] ${alternate_tmp}/${backup##*/} absent; compare this path with the backup path saved from 5.2.1 and retry with the original UID and TMPDIR if they differ"
+    assert [ -f "${backup}/manifest" ]
+
+    run "${REALBOX}" --allow-real-box 5.2.3
+    assert_success
+    assert_line "restore-ok=1"
+    assert_line "backup-removed=1"
+    assert [ ! -e "${backup}" ]
 }
 
 @test "5.2.3: a backup dir with no published manifest is reported, not restored" {
