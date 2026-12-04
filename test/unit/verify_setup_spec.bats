@@ -1527,3 +1527,42 @@ INJECT
         done
     done
 }
+
+@test "#1243: both checks reject any missing HERDR unset or isolation applied to other boxes" {
+    local repo item variable failures=()
+    local variables=(HERDR_ENV HERDR_SOCKET_PATH HERDR_SESSION HERDR_WORKSPACE_ID
+        HERDR_TAB_ID HERDR_PANE_ID HERDR_BIN_PATH)
+    repo="$(_repo_copy)"
+
+    for item in 3.2 3.7; do
+        run "${repo}/script/verify/setup.sh" "${item}"
+        assert_success
+    done
+
+    for variable in "${variables[@]}"; do
+        # Substitute a different name so even the first and last unset
+        # arguments can be removed without changing the command's syntax.
+        sed "/^_worktool_n=/s/ ${variable}/ HERDR_REGRESSION_UNUSED/" \
+            "${REPO_ROOT}/lib/enter.sh" >"${repo}/lib/enter.sh"
+        for item in 3.2 3.7; do
+            run "${repo}/script/verify/setup.sh" "${item}"
+            if [[ "${status}" -ne 1 ]]; then
+                failures+=("${item} with ${variable} omitted returned ${status}, expected 1")
+            fi
+        done
+    done
+
+    sed '/^_worktool_n=/s/ != @BOX@ / = never-selected /' \
+        "${REPO_ROOT}/lib/enter.sh" >"${repo}/lib/enter.sh"
+    for item in 3.2 3.7; do
+        run "${repo}/script/verify/setup.sh" "${item}"
+        if [[ "${status}" -ne 1 ]]; then
+            failures+=("${item} with other boxes affected returned ${status}, expected 1")
+        fi
+    done
+
+    if [[ "${#failures[@]}" -ne 0 ]]; then
+        printf '%s\n' "${failures[@]}"
+        return 1
+    fi
+}
