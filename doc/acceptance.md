@@ -477,7 +477,8 @@ prereq-ok
     指向該 issue（此查詢未分頁，唯一性限於回傳集合），
     且須符合上述固定配對。四個 follow-up 與四個修復 PR 各不相同
     （`distinct-follow-ups=4`、`distinct-fix-prs=4`）。留言查詢涵蓋
-    所有分頁；逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
+    所有分頁，判決取自最後一則含判決行的 `[codex]` 留言。
+    逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
     合法修復鏈可包含 `blocked`；必要判決為 `blocked` 或 `NOT`、鏈為 `BAD`，
     或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
