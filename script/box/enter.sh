@@ -9,22 +9,21 @@
 # timeout. This wrapper is what the managed terminal command runs (see
 # setup.sh), so a first launch is never silent:
 #
-#   1. First initialisation is detected with `docker inspect` State.StartedAt
+#   1. First initialisation is detected with the selected engine's State.StartedAt
 #      at its zero value (0001-01-01...): a container that was never
 #      started. (`docker exec ... /.containersetupdone` cannot tell - exec
 #      fails on a container that is not running.) Anything else - a started
-#      box, no such box, no docker - goes straight to step 4, so an
-#      everyday enter costs one `docker inspect`.
+#      box, no such box, no supported engine - goes straight to step 4.
 #   2. First launch: stderr says the first start installs packages and can
-#      take several minutes, gives `docker logs -f <box>` and the host log
+#      take several minutes, gives the engine log command and the host log
 #      ${XDG_CACHE_HOME:-~/.cache}/worktool/<box>-init.log. The box is
-#      started with `docker start`, `docker logs -f` is followed into that
+#      started by the selected engine, whose logs are followed into that
 #      log in the background, and every interval (10 s) one progress line
 #      shows the stage (the last `distrobox: ...` line), the elapsed time
 #      and the latest init output line - overwritten in place when stderr
 #      is a TTY, one line per update otherwise.
 #   3. `container_setup_done` in the log is success. An `Error:` line, a
-#      container that stops, a failing `docker start`, a log follower that
+#      container that stops, a failed container start, a log follower that
 #      exits early (engine error, permission, lost connection) or the timeout
 #      (15 min by default) is a failure: the reason, the log path, the last 20 log
 #      lines and the recovery (`distrobox rm -f <box>`, then a new terminal)
@@ -68,6 +67,8 @@ LIB_DIR="${REPO_ROOT}/lib"
 source "${LIB_DIR}/log.sh"
 # shellcheck source=enter.sh
 source "${LIB_DIR}/enter.sh"
+# shellcheck source=distrobox_manager.sh
+source "${LIB_DIR}/distrobox_manager.sh"
 
 # --- Defaults ----------------------------------------------------------------
 ENTER_DEFAULT_TIMEOUT=900   # 15 min: ~4x the ~3.5 min a real first launch took
@@ -87,6 +88,7 @@ CMD=()
 DISTROBOX="" TIMEOUT="" INTERVAL=""
 
 # --- Run state (first launch only) -------------------------------------------
+ENTER_ENGINE=""
 INIT_LOG=""
 LOGS_PID=""
 FOLLOWER_GONE=""
@@ -101,11 +103,11 @@ Usage: enter.sh [--box <name>] [--distrobox <path>] [--timeout <seconds>]
                 [-- <command>...]
 
 Enter the worktool box: `<distrobox> enter <box> [-- <command>...]`.
-On the box's FIRST launch (never started: docker inspect State.StartedAt
+On the box's FIRST launch (never started: the selected engine's State.StartedAt
 is 0001-01-01), distrobox-init installs packages first; this prints what is
 going on instead of two static lines:
 
-  - a notice that it can take several minutes, `docker logs -f <box>` and
+  - a notice that it can take several minutes, the engine log command and
     the full init log ${XDG_CACHE_HOME:-~/.cache}/worktool/<box>-init.log;
   - every 10 s: the stage, the elapsed time and the latest init output
     line (overwritten in place on a terminal);
@@ -217,12 +219,16 @@ _resolve_settings() {
 
 # --- First-launch detection --------------------------------------------------
 
-# 0 when box $1 exists and was never started. No docker, no such box or an
-# engine error is "not a first launch": distrobox enter reports those itself.
+# 0 when box $1 exists on the selected engine and was never started.
+# Let distrobox enter report unavailable engines, missing boxes and probe errors.
 _first_launch() {
     local _started
-    command -v docker >/dev/null 2>&1 || return 1
-    _started="$(docker inspect --type container -f '{{.State.StartedAt}}' "$1" 2>/dev/null)" \
+    ENTER_ENGINE="$(distrobox_manager "${XDG_CONFIG_HOME:-${HOME}/.config}")" || return 1
+    case "${ENTER_ENGINE}" in
+        docker|podman|podman-launcher) ;;
+        *) return 1 ;;
+    esac
+    _started="$("${ENTER_ENGINE}" inspect --type container -f '{{.State.StartedAt}}' "$1" 2>/dev/null)" \
         || return 1
     [[ "${_started}" == "${ENTER_ZERO_STARTED}"* ]]
 }
@@ -323,7 +329,7 @@ _cleanup() {
 _on_signal() {
     _progress_end
     _cleanup
-    log_warn "interrupted: box '${OPT_BOX}' keeps initialising in the background (not stopped); follow it with: docker logs -f ${OPT_BOX}; init log: ${INIT_LOG}"
+    log_warn "interrupted: box '${OPT_BOX}' keeps initialising in the background (not stopped); follow it with: ${ENTER_ENGINE} logs -f ${OPT_BOX}; init log: ${INIT_LOG}"
     trap - EXIT
     exit "$1"
 }
@@ -339,7 +345,7 @@ _init_problem() {
         printf 'distrobox-init reported: %s\n' "${_error%$'\r'}"
         return 0
     fi
-    _running="$(docker inspect --type container -f '{{.State.Running}}' "${OPT_BOX}" 2>/dev/null)" \
+    _running="$("${ENTER_ENGINE}" inspect --type container -f '{{.State.Running}}' "${OPT_BOX}" 2>/dev/null)" \
         || _running="unknown"
     if [[ "${_running}" != "true" ]]; then
         printf 'the container stopped during initialisation (State.Running=%s)\n' "${_running}"
@@ -348,7 +354,7 @@ _init_problem() {
     return 1
 }
 
-# Sample the background `docker logs -f` follower: while it runs FOLLOWER_GONE
+# Sample the background log follower: while it runs FOLLOWER_GONE
 # stays empty; once it is gone it is reaped and FOLLOWER_GONE says why.
 # Without this check a follower that died early (engine error, permission,
 # lost connection) never delivers container_setup_done and the wait ends as
@@ -360,7 +366,7 @@ _follower_check() {
     kill -0 "${LOGS_PID}" 2>/dev/null && return 0
     wait "${LOGS_PID}" 2>/dev/null || _status=$?
     LOGS_PID=""
-    FOLLOWER_GONE="the log follower (docker logs -f ${OPT_BOX}) exited with status ${_status} before container_setup_done"
+    FOLLOWER_GONE="the log follower (${ENTER_ENGINE} logs -f ${OPT_BOX}) exited with status ${_status} before container_setup_done"
 }
 
 # Poll the init log once a second until setup is done (0), something failed
@@ -387,7 +393,7 @@ _wait_for_setup() {
             return 1
         fi
         if [[ "${_elapsed}" -ge "${TIMEOUT}" ]]; then
-            _fail "timed out after $(_fmt_duration "${TIMEOUT}") without container_setup_done (the box may still be installing: docker logs -f ${OPT_BOX})"
+            _fail "timed out after $(_fmt_duration "${TIMEOUT}") without container_setup_done (the box may still be installing: ${ENTER_ENGINE} logs -f ${OPT_BOX})"
             return 1
         fi
         if [[ "${_elapsed}" -ge "${_next}" ]]; then
@@ -407,7 +413,7 @@ _init_notice() {
         return 1
     fi
     log_info "first launch of box '${OPT_BOX}': distrobox installs its packages first - this can take several minutes (timeout $(_fmt_duration "${TIMEOUT}"))"
-    log_info "follow the full output in another terminal: docker logs -f ${OPT_BOX}"
+    log_info "follow the full output in another terminal: ${ENTER_ENGINE} logs -f ${OPT_BOX}"
     log_info "full init log: ${INIT_LOG}"
 }
 
@@ -420,11 +426,11 @@ _first_init() {
     trap '_on_signal 130' INT
     trap '_on_signal 143' TERM
     trap _cleanup EXIT
-    if ! docker start "${OPT_BOX}" >>"${INIT_LOG}" 2>&1; then
-        _fail "docker start ${OPT_BOX} failed"
+    if ! "${ENTER_ENGINE}" start "${OPT_BOX}" >>"${INIT_LOG}" 2>&1; then
+        _fail "${ENTER_ENGINE} start ${OPT_BOX} failed"
         return 1
     fi
-    docker logs -f "${OPT_BOX}" >>"${INIT_LOG}" 2>&1 &
+    "${ENTER_ENGINE}" logs -f "${OPT_BOX}" >>"${INIT_LOG}" 2>&1 &
     LOGS_PID=$!
     _wait_for_setup || _rc=$?
     _cleanup
