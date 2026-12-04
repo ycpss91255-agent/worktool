@@ -2978,6 +2978,24 @@ STUB
     [ ! -e "${_home}" ]
 }
 
+@test "5.2.3: a stopped owned box with a stale default herdr socket can be removed" {
+    local repo copied_realbox
+    repo="$(_repo_copy)"
+    copied_realbox="${repo}/script/verify/realbox.sh"
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.1
+    REALBOX="${copied_realbox}" _realbox_quiet 5.2.2
+    _herdr_failure_fixture "${copied_realbox}" "${STUBS}"
+    sed -i '/^exit 2$/i if [[ "$*" == "inspect --format {{.State.Status}} 0000" ]]; then printf "exited\\n"; exit 0; fi' \
+        "${STUBS}/docker"
+
+    REALBOX="${copied_realbox}" HERDR_STOP_FAILURE=exec run _restore_input 4242
+    assert_success
+    assert_line 'dev-gone=1'
+    assert_line 'box-state after-cleanup: home=0 herdr=0'
+    assert_line 'backup-removed=1'
+    [ ! -s "${STATE}/boxes" ]
+}
+
 @test "5.2.3: unrelated host file and socket survive while owned HOME is removed" {
     _realbox_quiet 5.2.1
     _realbox_quiet 5.2.2
