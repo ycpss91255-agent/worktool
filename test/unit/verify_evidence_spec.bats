@@ -118,7 +118,12 @@ _body_of() {
             153) issue=151 ;;
         esac
     fi
-    printf 'What this PR does.\n\nCloses #%s\n' "${issue}"
+    printf 'What this PR does.\n\n'
+    if [[ "$1" == 152 && -n "${FAKE_GH_FIRST_BODY:-}" ]]; then
+        printf '%s\n' "${FAKE_GH_FIRST_BODY}"
+    else
+        printf 'Closes #%s\n' "${issue}"
+    fi
 }
 
 # FAKE_GH_ONE_FOLLOWUP=1 points all four blocked PRs at the SAME follow-up
@@ -451,6 +456,16 @@ _run_evidence_item() {
     FAKE_GH_CLOSES=151oops run "${EVIDENCE}" 6.1
     assert_failure 1
     assert_line "#152 total=8 nonpass=0 amd=0 arm=0 both=0 closes=0 issue="
+}
+
+@test "6.1: ignores Closes references inside fenced code blocks" {
+    _stub_all_ok
+    FAKE_GH_FIRST_BODY=$'   ````markdown\n```\nCloses #151\n````\n~~~text\nCloses #151\n~~~~' run "${EVIDENCE}" 6.1
+    assert_failure 1
+    assert_line "#152 total=8 nonpass=0 amd=0 arm=0 both=0 closes=0 issue="
+    FAKE_GH_FIRST_BODY=$'~~~\nCloses #149\n~~~\nCloses #151  \r' run "${EVIDENCE}" 6.1
+    assert_success
+    assert_line "#152 total=8 nonpass=0 amd=0 arm=0 both=0 closes=1 issue=#151"
 }
 
 @test "6.1: gh missing from PATH fails and says the check cannot run here" {
