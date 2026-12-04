@@ -1202,3 +1202,30 @@ _matrix_assert_recorded_cells() {
     assert_output --partial "record: cannot create ${BATS_TEST_TMPDIR}/ro/notadir"
     refute_output --partial 'cannot snapshot issue comments'
 }
+
+@test "#1239: shared EXIT cleanup failure is the recorded final matrix result" {
+    _matrix_response_clock
+    cat >"${MATRIX_STATE}/bin/rmdir" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+target="${*: -1}"
+if [[ "${target}" == "${TMPDIR}"/wt-verify-guard.* && "${TMPDIR}" == "${BATS_TEST_TMPDIR}/tmp" ]]; then
+    printf 'fixture: shared guard cleanup failed\n' >&2
+    exit 1
+fi
+exec /bin/rmdir "$@"
+STUB
+    chmod +x "${MATRIX_STATE}/bin/rmdir"
+
+    run --separate-stderr "${REALBOX}" --allow-real-box 5.4
+    assert_failure 1
+    assert_line --partial 'interrupt bench HUP: rc=129 cleanup-rc=0'
+    [[ "${stderr}" == *'fixture: shared guard cleanup failed'* ]]
+    assert_line 'interrupt-matrix: FAIL'
+    refute_output --partial 'interrupt-matrix: PASS'
+
+    local record
+    record="$(_matrix_record_path "${lines[@]}")"
+    grep -qFx 'interrupt-matrix: FAIL' "${record}"
+    grep -qFx "exit-code=${status}" "${record}"
+}
