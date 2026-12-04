@@ -29,6 +29,10 @@ if [[ "$1 $2" == 'issue comment' ]]; then
     printf '%s\n' "${FAKE_GH_URL:-https://github.com/ycpss91255/worktool/issues/$3#issuecomment-9001}"
 elif [[ "$1" == api ]]; then
     [[ "${FAKE_GH_API_RC:-0}" -eq 0 ]] || exit "${FAKE_GH_API_RC}"
+    case "${FAKE_GH_READBACK_FAILURE:-}" in
+        issue) exit 0 ;;
+        save) mkdir -- "$(dirname "$(readlink "/proc/$$/fd/1")")/read.md" ;;
+    esac
     sed -e "${FAKE_GH_TAMPER:-}" "${FAKE_GH_STATE}/posted" >"${FAKE_GH_STATE}/read"
     # GitHub stores a comment body without its trailing newlines.
     if [[ "${FAKE_GH_TRIM:-0}" -eq 1 ]]; then
@@ -49,6 +53,14 @@ else
 fi
 STUB
     chmod +x "${BIN}/gh"
+    cat >"${BIN}/cat" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$#" -eq 0 && "${FAKE_GH_READBACK_FAILURE:-}" == body ]]; then
+    exit 1
+fi
+exec /bin/cat "$@"
+STUB
+    chmod +x "${BIN}/cat"
     PATH="${BIN}:${PATH}"
     # shellcheck source=../../lib/guard.sh
     source "${LIB_DIR}/guard.sh"
@@ -138,10 +150,33 @@ STUB
     FAKE_GH_API_RC=1 run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
     [[ "${stderr:?}" == *'re-reading comment 9001 failed'* ]]
+    [[ "${stderr}" == *'check the published comment at https://github.com/ycpss91255/worktool/issues/22#issuecomment-9001 before retrying'* ]]
     refute_output --partial 'posted=1'
     FAKE_GH_URL=https://github.com/ycpss91255/worktool/issues/22 run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
     [[ "${stderr:?}" == *'cannot parse a comment id'* ]]
+    [[ "${stderr}" == *'https://github.com/ycpss91255/worktool/issues/22'*'before retrying'* ]]
+}
+
+_assert_local_readback_failure() {
+    local url='https://github.example/o/r/issues/7#issuecomment-9001'
+    FAKE_GH_URL="${url}" FAKE_GH_READBACK_FAILURE="$1" run --separate-stderr "${PUBLISH}" --repo o/r --issue 7 "${REC}"
+    assert_failure 1
+    [[ "${stderr:?}" == *"$2"* ]]
+    refute_output --partial 'posted=1'
+    [[ "${stderr}" == *"check the published comment at ${url} before retrying"* ]]
+}
+
+@test "#1242: an unreadable issue line identifies the published comment before retrying" {
+    _assert_local_readback_failure issue 'reading the issue of comment 9001 failed'
+}
+
+@test "#1242: an unreadable body identifies the published comment before retrying" {
+    _assert_local_readback_failure body 'reading the body of comment 9001 failed'
+}
+
+@test "#1242: an unsavable body identifies the published comment before retrying" {
+    _assert_local_readback_failure save 'saving the body of comment 9001 failed'
 }
 
 @test "#1102: usage errors exit 2 without calling gh; --help exits 0" {
