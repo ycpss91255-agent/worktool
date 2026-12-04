@@ -340,9 +340,35 @@ _item_6_1_architectures() {
     return 0
 }
 
+_outside_fences() {
+    local line marker rest fence=""
+    local fence_pattern='^ {0,3}(`{3,}|~{3,})(.*)$'
+    while IFS= read -r line; do
+        if [[ "${line}" =~ ${fence_pattern} ]]; then
+            marker="${BASH_REMATCH[1]}"
+            rest="${BASH_REMATCH[2]}"
+            if [[ -z "${fence}" ]]; then
+                # A backtick fence cannot have backticks in its info string.
+                if [[ "${marker}" == ~* || "${rest}" != *'`'* ]]; then
+                    fence="${marker}"
+                    continue
+                fi
+            elif [[ "${marker}" == "${fence}"* && "${rest}" != *[![:space:]]* ]]; then
+                fence=""
+                continue
+            fi
+        fi
+        if [[ -z "${fence}" ]]; then
+            printf '%s\n' "${line}"
+        fi
+    done <<<"$1"
+}
+
 _item_6_1_closes() {
+    local prose
+    prose="$(_outside_fences "${_body}")"
     _rc=0
-    _grep_capture _matches "${_body}" -o '^Closes #[0-9][0-9]*' || _rc=$?
+    _grep_capture _matches "${prose}" -E '^Closes #[0-9]+[[:space:]]*$' || _rc=$?
     if [[ "${_rc}" -eq 2 ]]; then
         printf '#%s grep-failed\n' "${_pr}"
         _fail=1
@@ -353,6 +379,7 @@ _item_6_1_closes() {
     _issue=""
     for _match in "${_match_lines[@]}"; do
         _number="${_match##*#}"
+        _number="${_number%%[[:space:]]*}"
         if ! _is_count "${_number}"; then
             _issue=""
             break
@@ -536,10 +563,10 @@ _ITEM_6_3_BLOCKED_PRS=(152 153 154 155)
 declare -A _ITEM_6_3_FOLLOW_UPS=([152]=163 [153]=164 [154]=162 [155]=161)
 declare -A _ITEM_6_3_FIX_PRS=([152]=166 [153]=165 [154]=169 [155]=168)
 
-# Verdict line of the last [codex] comment on issue/PR $1 into variable $2.
+# Last verdict line across [codex] comments on issue/PR $1 into variable $2.
 # Return codes are kept apart on purpose:
 #   0  a verdict line was read
-#   1  the last [codex] comment has no verdict line
+#   1  [codex] comments exist but none has a verdict line
 #   2  the query itself failed (or grep contradicted itself)
 #   3  there is no [codex] comment at all
 _item_6_3_verdict() {
@@ -550,21 +577,18 @@ _item_6_3_verdict() {
         "repos/${EVIDENCE_REPO}/issues/$1/comments" --paginate --slurp; then
         return 2
     fi
-    if ! _jq_capture _body "${_pages}" -r '[.[][].body | select(startswith("[codex]"))] | last'; then
+    if ! _jq_capture _body "${_pages}" -r '[.[][].body | select(startswith("[codex]"))] | join("\n")'; then
         return 2
     fi
-    # `last` over an empty array is the four characters `null`, which is not
-    # a review: a PR nobody reviewed must not read like one whose review says
-    # nothing.
-    if [[ -z "${_body}" || "${_body}" == "null" ]]; then
+    if [[ -z "${_body}" ]]; then
         return 3
     fi
     _rc=0
     _grep_capture _line "${_body}" -E '^(可合併|不可合併|mergeable|blocked)' || _rc=$?
     [[ "${_rc}" -eq 2 ]] && return 2
     [[ "${_rc}" -eq 1 ]] && return 1
-    # The verdict is the LAST such line (a comment may quote earlier ones).
-    # Taken in the shell, so no `tail` can swallow an upstream failure.
+    # Comments are in API order, so the final match is the last verdict line
+    # of the most recent comment containing one.
     _verdict_ref="${_line##*$'\n'}"
     return 0
 }

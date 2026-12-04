@@ -455,6 +455,7 @@ prereq-ok
     其餘 PR 需兩種架構。對應 issue 依序為 #151、#149、#150、#21、
     #23、#164、#163、#160、#161、#162。每個 PR 的 checks 非空且全部 pass，
     並恰有一行 `Closes #` 指向對應 issue，十個 issue 互異（`distinct=10`）。
+    參照須單獨成行，issue 編號後僅可接空白。程式碼圍欄內的行不計入。
     #153 起 amd64 與 arm64 的相異 check 名稱數均大於零且相等，兩組名稱不重疊。
     各列印 `total`、`nonpass`、`amd`、`arm`、`both`、`closes` 與 `issue`；
     查詢或解析失敗會印 `gh-failed`、`jq-failed`、`grep-failed`，空回應、
@@ -476,7 +477,8 @@ prereq-ok
     指向該 issue（此查詢未分頁，唯一性限於回傳集合），
     且須符合上述固定配對。四個 follow-up 與四個修復 PR 各不相同
     （`distinct-follow-ups=4`、`distinct-fix-prs=4`）。留言查詢涵蓋
-    所有分頁；逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
+    所有分頁，判決取自最後一則含判決行的 `[codex]` 留言。
+    逐列印原判決、follow-up、修復 PR 與鏈的 `ok`／`BAD`。
     合法修復鏈可包含 `blocked`；必要判決為 `blocked` 或 `NOT`、鏈為 `BAD`，
     或出現 `gh-failed`、`no-codex`、`no-follow-up`、`no-fix-pr`、
     `no-claude-comment`、`grep-failed`、`bad-fix-pr` 均不通過。
