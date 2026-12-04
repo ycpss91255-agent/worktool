@@ -75,7 +75,7 @@ ENTER_DEFAULT_TIMEOUT=900   # 15 min: ~4x the ~3.5 min a real first launch took
 ENTER_DEFAULT_INTERVAL=10   # seconds between two progress lines
 ENTER_TAIL_LINES=20         # log lines shown on failure
 ENTER_LATEST_MAX=60         # characters of the latest output line shown
-ENTER_ZERO_STARTED='0001-01-01T00:00:00'
+ENTER_ZERO_STARTED='0001-01-01'
 
 # --- Option state (set by _parse_args / _resolve_settings) -------------------
 # The default box is NOT written here: it is `enter_default box` from
@@ -230,7 +230,7 @@ _first_launch() {
     esac
     _started="$("${ENTER_ENGINE}" inspect --type container -f '{{.State.StartedAt}}' "$1" 2>/dev/null)" \
         || return 1
-    [[ "${_started}" == "${ENTER_ZERO_STARTED}"* ]]
+    [[ "${_started}" == "${ENTER_ZERO_STARTED}"[T\ ]00:00:00* ]]
 }
 
 # --- Formatting --------------------------------------------------------------

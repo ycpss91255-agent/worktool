@@ -452,7 +452,8 @@ distrobox.conf 的受管區塊會清除呼叫端帶入的 herdr 環境。首次�
 
 1. **判斷首次初始化**。依 [distrobox 的引擎選擇規則](manifest.md)取得 Docker 或 Podman，
    用 `<引擎> inspect --type container -f '{{.State.StartedAt}}' <盒>` 檢查啟動時間。
-   零值（以 `0001-01-01T00:00:00` 開頭）表示盒子從未啟動。盒子已啟動過、查不到盒子，
+   Docker 的 `0001-01-01T00:00:00Z` 和 Podman 的 `0001-01-01 00:00:00 +0000 UTC`
+   都是零值，表示盒子從未啟動。盒子已啟動過、查不到盒子，
    或無法判定啟動時間時，直接交給 `distrobox enter`。
 2. **首次啟動**:stderr 先印說明、查 log 的指令與 host log 路徑,再
    `<引擎> start <盒>`,並在背景把 `<引擎> logs -f <盒>` 完整寫進
