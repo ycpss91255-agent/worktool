@@ -138,6 +138,7 @@ STUB
     FAKE_GH_API_RC=1 run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
     [[ "${stderr:?}" == *'re-reading comment 9001 failed'* ]]
+    [[ "${stderr}" == *'check the published comment at https://github.com/ycpss91255/worktool/issues/22#issuecomment-9001 before retrying'* ]]
     refute_output --partial 'posted=1'
     FAKE_GH_URL=https://github.com/ycpss91255/worktool/issues/22 run --separate-stderr "${PUBLISH}" "${REC}"
     assert_failure 1
