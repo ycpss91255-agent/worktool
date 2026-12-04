@@ -204,10 +204,10 @@ Cleanup failure takes precedence over an inconclusive bench (exit 1).
 
 5.2.3 tool preflight:
   - Disk restore: distrobox just timeout awk sha256sum grep cut readlink cp rm
-    rmdir mkdir id ps find cmp stat touch date, plus mktemp for the run guard.
+    rmdir mkdir id ps find cmp stat touch date sleep, plus mktemp for the run guard.
     If any is missing, disk restore does not start and applied configs stay in place.
-  - Window verification: ghostty gapplication sleep and external kill (also
-    uses mktemp). This stage runs after disk restore only when the backup has
+  - Window verification: ghostty gapplication and external kill (also
+    uses sleep and mktemp). This stage runs after disk restore only when the backup has
     processes-before. A missing window tool leaves verification inconclusive
     (restore-files-ok=1, restore-window-ok=0).
 EOF
@@ -722,16 +722,39 @@ _51_W=""
 _51_RUN_ID=""
 _51_PAYLOAD=""
 
+_51_drop_owned_box() {
+    local dir="$1" current_id recorded_id rc=0
+    current_id="$(guard_box_id "${BOX}" "${TIMEOUT_SHORT}")" || rc=$?
+    if [[ "${rc}" -eq 1 ]]; then
+        return 0
+    fi
+    if [[ "${rc}" -ne 0 || ! "${current_id}" =~ ^[0-9a-fA-F]+$ ]] ||
+        ! read -r recorded_id <"${dir}/created-box"; then
+        guard_fail "cannot confirm box '${BOX}' ownership before removal; keeping ownership evidence"
+        return 1
+    fi
+    if [[ "${recorded_id}" != "${current_id}" ]]; then
+        guard_fail "box '${BOX}' ID differs from this run; keeping ownership evidence"
+        return 1
+    fi
+    XDG_DATA_HOME="${dir}/data" _drop_owned_box || {
+        guard_fail "box '${BOX}' survived cleanup -- remove it by hand"
+        return 1
+    }
+}
+
 _51_cleanup() {
     local _crc=0
     if [[ -n "${_51_W}" ]]; then
         _finish_box_confirmation "${_51_W}" || _crc=1
     fi
     if [[ "${_crc}" -eq 0 && -e "${_51_W}/created-box" ]]; then
-        XDG_CONFIG_HOME="${_51_W}/config" _stop_owned_herdr "${_51_W}" \
-            || { guard_fail "cannot confirm the owned herdr server stopped"; _crc=1; }
-        XDG_DATA_HOME="${_51_W}/data" _drop_owned_box \
-            || { guard_fail "box '${BOX}' survived cleanup -- remove it by hand"; _crc=1; }
+        if XDG_CONFIG_HOME="${_51_W}/config" _stop_owned_herdr "${_51_W}"; then
+            _51_drop_owned_box "${_51_W}" || _crc=1
+        else
+            guard_fail "cannot confirm the owned herdr server stopped"
+            _crc=1
+        fi
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _owned_box_home_cleanup "${_51_W}" || _crc=1
@@ -1653,7 +1676,7 @@ _52_report_restore_window() {
 
 _52_restore_require_tools() {
     guard_require distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id \
-        ps find cmp stat touch date || return $?
+        ps find cmp stat touch date sleep || return $?
 }
 
 _52_windows_closed() {

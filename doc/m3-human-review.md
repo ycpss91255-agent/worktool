@@ -2,7 +2,7 @@
 
 此清單供維護者記錄人工審閱；未勾選不代表通過。完整驗收判準與實機輸出見 [驗收文件](acceptance.md)。
 
-- [ ] 在 GitHub README 逐張檢視[架構圖](diagram/architecture.drawio.svg)、[流程圖](diagram/flow.drawio.svg)及 [milestone 圖](diagram/milestone.drawio.svg)：文字可見、沒有「Text is not SVG」；流程圖顯示的階段與連線符合內嵌圖源。
+- [ ] 記下本輪審查的完整 commit SHA，將 `https://github.com/ycpss91255/worktool/blob/<SHA>/README.md#架構與流程` 的 `<SHA>` 換成該 SHA 後開啟。逐張檢視[架構圖](diagram/architecture.drawio.svg)、[流程圖](diagram/flow.drawio.svg)及 [milestone 圖](diagram/milestone.drawio.svg)，確認文字可見且沒有「Text is not SVG」。逐一核對 README 的三組圖檔與編輯連結，將編輯連結中圖檔網址的分支名稱換成同一個 SHA，再確認各連結可用且指向對應的 `doc/diagram/*.drawio.svg`。從同一 SHA 取得三張 SVG，用 draw.io 逐一開啟內嵌圖源，確認三份均可編輯，並核對流程圖顯示的階段與連線與圖源一致。任何圖源無法開啟或連結指錯檔案，本項不通過。
 - [ ] 審閱 #152–#156、#165–#169 的 RED／GREEN 證據內容。自動檢查只驗非空區塊、次序及完整集合；#156 的 RED 是事後 mutation，不代表原始 test-first。
 - [ ] 審閱 3.2 與 3.7 的輸出，確認兩項皆從寫入的 `distrobox.conf` 驗證 `dev` 的七個 `HERDR_*` 均未設定，`other` 的七個均保留原值。見[驗收文件](acceptance.md#自動測試驗收)。
 - [ ] 在 Ghostty 實機判斷開窗是否主觀順暢，並完成以下流程及記錄結果：
@@ -23,7 +23,7 @@
 - `5.2` 完整入口先檢查工具與桌面，在備份、建盒及改設定前回 3 時，盒子、設定及備份都維持原狀。補齊工具或回到解鎖的圖形桌面後重跑 5.2。套用後的開窗檢查回 3 時，完整入口仍會執行還原；還原後的視窗檢查也可能讓整輪回 3。依 `cleanup-rc` 判斷。`cleanup-rc=0` 時設定已還原，本輪盒子與備份已清除，排除原因後可重跑 5.2。還原視窗檢查回 3 且 `cleanup-rc=3` 時，設定已還原、本輪盒子已清理、備份保留，先排除原因並執行 `just test realbox --allow-real-box 5.2.3` 完成還原視窗驗證及備份清理，再執行 `just test realbox --allow-real-box 5.2`。
 - `5.2.1` 工具與備份前置檢查通過後只建立備份，盒子及真實設定維持原狀。缺工具時在建立備份前回 3，既有備份維持原狀；補齊工具後重跑 5.2.1。設定根不受支援時在建立備份前回 1 並指出原因，修正設定根後重跑 5.2.1。
 - `5.2.2` 缺少前置工具而回 3 時，盒子、設定及 5.2.1 的備份維持原狀；補齊工具後重跑 5.2.2。前置檢查通過後依序建盒、首次初始化、套用設定，最後才檢查桌面與新視窗。此時若回 3，或套用後的 namespace 檢查失敗，新盒、已套用的設定及備份均保留。排除診斷指出的問題後，先跑 5.2.3 完成還原，再從 5.2.1 重來。對應命令依序為 `just test realbox --allow-real-box 5.2.3`、`just test realbox --allow-real-box 5.2.1`。
-- `5.2.3` 磁碟還原前置檢查要求 `distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id ps find cmp stat touch date`，共用執行保護另要求 `mktemp`。缺少其中任何一項會在還原前回 3，已套用的設定維持套用，盒子及備份維持原狀。補齊工具後重跑 5.2.3。還原先停用 auto-enter 並還原磁碟設定；備份有 `processes-before` 時，接著以 `ghostty gapplication sleep`、外部 `kill` 及共用的 `mktemp` 驗證還原後的視窗，再清理本輪盒子。若缺少視窗專用工具或視窗檢查因其他原因回 3，且清理成功，磁碟設定已還原、本輪盒子已清理、備份保留（`restore-files-ok=1`、`restore-window-ok=0`、`cleanup-rc=3`）。依診斷補齊開窗工具或回到解鎖的圖形桌面，排除原因後重跑 5.2.3，直到還原與清理成功。
+- `5.2.3` 磁碟還原前置檢查要求 `distrobox just timeout awk sha256sum grep cut readlink cp rm rmdir mkdir id ps find cmp stat touch date sleep`，共用執行保護另要求 `mktemp`。缺少其中任何一項會在還原前回 3，已套用的設定維持套用，盒子及備份維持原狀。補齊工具後重跑 5.2.3。還原先停用 auto-enter 並還原磁碟設定；備份有 `processes-before` 時，接著以 `ghostty gapplication`、外部 `kill` 及共用的 `sleep` 與 `mktemp` 驗證還原後的視窗，再清理本輪盒子。若缺少視窗專用工具或視窗檢查因其他原因回 3，且清理成功，磁碟設定已還原、本輪盒子已清理、備份保留（`restore-files-ok=1`、`restore-window-ok=0`、`cleanup-rc=3`）。依診斷補齊開窗工具或回到解鎖的圖形桌面，排除原因後重跑 5.2.3，直到還原與清理成功。
 
 ## VM 遠端實機證據
 
