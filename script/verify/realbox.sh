@@ -429,15 +429,15 @@ _stop_owned_herdr() {
         # exposes the connect errno without relying on herdr's error wording.
         # Use a relative socket name to stay within the Unix path limit.
         probe="$(guard_timed "${TIMEOUT_SHORT}" "${manager}" exec --user "${uid}:${gid}" "${id}" \
-            perl -MSocket -MErrno=ECONNREFUSED -e '
-                chdir $ARGV[0] or die "chdir: $!";
-                my $path = "herdr.sock";
-                exit 1 if !-S $path || -l $path;
-                socket(my $sock, AF_UNIX, SOCK_STREAM, 0) or die "socket: $!";
-                exit 1 if connect($sock, sockaddr_un($path));
-                die "connect: $!" unless $! == ECONNREFUSED;
-                print "connection-refused\n";
-            ' -- "${socket%/*}" </dev/null)" || return 1
+            perl -MSocket -MErrno=ECONNREFUSED -e "
+                chdir \$ARGV[0] or die \"chdir: \$!\";
+                my \$path = 'herdr.sock';
+                exit 1 if !-S \$path || -l \$path;
+                socket(my \$sock, AF_UNIX, SOCK_STREAM, 0) or die \"socket: \$!\";
+                exit 1 if connect(\$sock, sockaddr_un(\$path));
+                die \"connect: \$!\" unless \$! == ECONNREFUSED;
+                print \"connection-refused\n\";
+            " -- "${socket%/*}" </dev/null)" || return 1
         [[ "${probe}" == connection-refused ]] || return 1
         log_info "owned herdr socket refused the connection; removing it with the box HOME"
         return 0
